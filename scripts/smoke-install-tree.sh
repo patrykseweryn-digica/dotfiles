@@ -20,6 +20,8 @@ install_tree() {
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
+# Name the failed line; a failed command alone ends the script silently.
+trap 'echo "[ERROR] smoke-install-tree.sh line ${LINENO} failed" >&2' ERR
 
 # The real tree converts to JSON that jq reads.
 install_tree json >"${tmp_dir}/tree.json"
@@ -42,11 +44,18 @@ done
 install_tree check >/dev/null || fail "check must pass on this checkout"
 
 # Copy the checkout files that Git sees once; each case gets a fresh copy.
+# Use only portable cp options: CI runs this on macOS with BSD tools.
+# Skip deleted files and directories such as submodules; keep symlinks.
 base="${tmp_dir}/base"
 mkdir -p "$base"
-git -C "$DOTFILES_DIR" ls-files -z --cached --others --exclude-standard |
-    tar -C "$DOTFILES_DIR" --null --ignore-failed-read -T - -cf - 2>/dev/null |
-    tar -C "$base" -xf -
+while IFS= read -r -d '' path; do
+    source_path="${DOTFILES_DIR}/${path}"
+    if [ ! -L "$source_path" ] && [ ! -f "$source_path" ]; then
+        continue
+    fi
+    mkdir -p "${base}/$(dirname "$path")"
+    cp -P "$source_path" "${base}/${path}"
+done < <(git -C "$DOTFILES_DIR" ls-files -z --cached --others --exclude-standard)
 fixture=""
 new_fixture() {
     fixture="${tmp_dir}/case-$1"
@@ -149,7 +158,10 @@ expect_error "agents/plugins/${marketplace}: no plugin has this marketplace"
 
 server="$(jq -r 'keys | first' "${base}/.agents/mcp-servers.json")"
 new_fixture mcp-without-branch
-sed -i '/^\["agents\/mcp"\]$/,/^$/d' "${fixture}/config/install-tree.toml"
+# BSD sed has no GNU-style -i; write a new file instead.
+sed '/^\["agents\/mcp"\]$/,/^$/d' "${fixture}/config/install-tree.toml" \
+    >"${fixture}/tree.toml"
+mv "${fixture}/tree.toml" "${fixture}/config/install-tree.toml"
 expect_error "MCP server \"${server}\" has no tree node"
 
 new_fixture node-below-derived-branch

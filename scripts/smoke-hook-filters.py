@@ -92,7 +92,8 @@ INPUTS = {
     "pi-config-check": f"{SYNC} {PI_RESOURCES} scripts/smoke-pi-*.mjs config/pi/*.json config/pi/*.mjs config/codex/settings.toml config/opencode/opencode.json .agents/mcp-servers.json .gitignore",
     "agent-tools-smoke": f"""{HOST} {AGENT_TOOLS} {NODE} scripts/smoke-agent-tools.sh
         scripts/claude-herdr-hook.jq sync-agents.sh .agents/tool-versions.json""",
-    "hook-filters-smoke": "scripts/smoke-hook-filters.py .pre-commit-config.yaml justfile",
+    "hook-filters-smoke": """scripts/smoke-hook-filters.py .pre-commit-config.yaml justfile
+        config/managed-links.tsv config/install-tree.toml""",
     "menu-smoke": "scripts/smoke-menu.sh scripts/menu.sh scripts/groups.sh justfile Makefile",
     "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py
         config/install-tree.toml config/managed-links.tsv Brewfile .agents/tool-versions.json

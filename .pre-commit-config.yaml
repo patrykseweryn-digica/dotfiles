@@ -433,6 +433,7 @@ repos:
       - id: hook-filters-smoke
         files: >-
           (?x)^(?:(?:\.pre-commit-config\.yaml|justfile)|
+          config/(?:install-tree\.toml|managed-links\.tsv)|
           scripts/smoke-hook-filters\.py)$
         name: Hook filter smoke test
         entry: uv run --no-project --script scripts/smoke-hook-filters.py
