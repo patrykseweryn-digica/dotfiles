@@ -27,14 +27,14 @@ AGENT_TOOLS = (
     f"{OPERATION} scripts/agent-tools.sh bootstrap.d/05-tools.sh scripts/groups.sh"
 )
 AGENT_DATA = """.agents/mcp-servers.json .agents/plugin-manifest.json
-config/claude/settings.json config/codex/settings.toml config/opencode/opencode.json
+config/claude/settings.json config/codex/settings.toml
 config/pi/settings.json config/pi/models.json config/pi/billion-context.json"""
 PI_RESOURCES = "config/pi/themes/* config/pi/extensions/*"
 AGENT_LINKS = """.agents/AGENTS.md config/claude/CLAUDE.md config/codex/AGENTS.md
-config/opencode/AGENTS.md config/pi/AGENTS.md"""
+config/pi/AGENTS.md"""
 SYNC = f"{OPERATION} sync-agents.sh scripts/groups.sh {AGENT_LINKS}"
 SYNC_TEMPLATES = (
-    "config/codex/settings.toml config/opencode/opencode.json config/pi/settings.json"
+    "config/codex/settings.toml config/pi/settings.json"
 )
 LINKS = "config/managed-links.tsv .agents/AGENTS.md"
 MANAGED_LINK_HOOKS = {"install-dotfiles-smoke", "doctor-smoke", "install-groups-smoke"}
@@ -74,12 +74,12 @@ INPUTS = {
     "treehouse-smoke": "scripts/smoke-treehouse.sh bootstrap.d/05-tools.sh",
     "codex-native-smoke": f"{HOST} {AGENT_TOOLS} scripts/smoke-codex-native.sh",
     "codex-settings-smoke": f"""{SYNC} scripts/smoke-codex-settings.py scripts/codex-toml.py
-        config/opencode/opencode.json config/pi/settings.json""",
+        config/pi/settings.json""",
     "claude-plugin-sync-smoke": f"{HOST} {SYNC} {SYNC_TEMPLATES} scripts/smoke-claude-plugin-sync.sh",
     "doctor-smoke": f"""{HOST} {INSTALL} {SYNC} {PLANNERS} {LINKS} {PI_RESOURCES} {AGENT_TOOLS}
         scripts/sync-local.sh scripts/update-local.sh scripts/smoke-doctor.sh scripts/codex-toml.py scripts/claude-herdr-hook.jq .pre-commit-config.yaml
         .agents/skill-lock.json .agents/tool-versions.json .gitignore config/claude/settings.json
-        config/codex/settings.toml config/opencode/opencode.json config/pi/*.json""",
+        config/codex/settings.toml config/pi/*.json""",
     "operation-smoke": f"{OPERATION} scripts/smoke-operation.sh",
     "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
         scripts/groups.sh scripts/sync-local.sh scripts/update-local.sh""",
@@ -89,7 +89,7 @@ INPUTS = {
         scripts/smoke-export.sh scripts/codex-toml.py scripts/claude-herdr-hook.jq
         .agents/skill-lock.json .agents/tool-versions.json justfile""",
     "agent-sync-interface-smoke": f"{HOST} {SYNC} {SYNC_TEMPLATES} scripts/smoke-agent-sync-interface.sh scripts/codex-toml.py",
-    "pi-config-check": f"{SYNC} {PI_RESOURCES} scripts/smoke-pi-*.mjs config/pi/*.json config/pi/*.mjs config/codex/settings.toml config/opencode/opencode.json .agents/mcp-servers.json .gitignore",
+    "pi-config-check": f"{SYNC} {PI_RESOURCES} scripts/smoke-pi-*.mjs config/pi/*.json config/pi/*.mjs config/codex/settings.toml .agents/mcp-servers.json .gitignore",
     "agent-tools-smoke": f"""{HOST} {AGENT_TOOLS} {NODE} scripts/smoke-agent-tools.sh
         scripts/claude-herdr-hook.jq sync-agents.sh .agents/tool-versions.json""",
     "hook-filters-smoke": """scripts/smoke-hook-filters.py .pre-commit-config.yaml justfile

@@ -134,10 +134,10 @@ cat >"$manifest" <<'JSON'
       "update": ["claude", "install", "latest"]
     },
     {
-      "name": "OpenCode",
-      "command": "opencode",
-      "package": "opencode-ai",
-      "allow_builds": ["opencode-ai"],
+      "name": "Builder",
+      "command": "builder",
+      "package": "example-builder",
+      "allow_builds": ["example-builder"],
       "channel": "latest",
       "group": "agents",
       "installer": "npm"
@@ -181,7 +181,7 @@ if AGENT_TOOL_VERSIONS="${tmp_dir}/native-low-downloads.json" \
   fail "manifest accepted a low-download approval for a native tool"
 fi
 
-for command_name in pi codex claude opencode skills; do
+for command_name in pi codex claude builder skills; do
   cat >"${stub_dir}/${command_name}" <<'STUB'
 #!/bin/bash
 if [ "$(basename "$0")" = claude ] && [ "$*" = "install latest" ]; then
@@ -238,7 +238,7 @@ outdated_report="$("$AGENT_TOOLS" outdated)"
 rm "$VERSION_MARKER"
 grep -F 'No outdated tools found' <<<"$outdated_report" >/dev/null ||
   fail "outdated did not report a current tool set"
-if grep -F 'OpenCode' <<<"$outdated_report" >/dev/null; then
+if grep -F 'Builder' <<<"$outdated_report" >/dev/null; then
   fail "outdated included a current tool"
 fi
 
@@ -247,7 +247,7 @@ export TEST_AGENT_CODEX_VERSION
 outdated_report="$("$AGENT_TOOLS" outdated)"
 grep -F 'Codex' <<<"$outdated_report" >/dev/null ||
   fail "outdated omitted a stale tool"
-if grep -F 'OpenCode' <<<"$outdated_report" >/dev/null; then
+if grep -F 'Builder' <<<"$outdated_report" >/dev/null; then
   fail "outdated included a current tool beside a stale tool"
 fi
 REGISTRY_FAIL=true "$AGENT_TOOLS" check >"${tmp_dir}/offline.log" ||
@@ -268,9 +268,9 @@ mv "${stub_dir}/codex.missing" "${stub_dir}/codex"
 TEST_AGENT_PI_VERSION=1.0.0
 TEST_AGENT_CODEX_VERSION=1.0.0
 TEST_AGENT_CLAUDE_VERSION=1.0.0
-TEST_AGENT_OPENCODE_VERSION=1.0.0
+TEST_AGENT_BUILDER_VERSION=1.0.0
 TEST_AGENT_SKILLS_VERSION=1.0.0
-export TEST_AGENT_PI_VERSION TEST_AGENT_CODEX_VERSION TEST_AGENT_CLAUDE_VERSION TEST_AGENT_OPENCODE_VERSION TEST_AGENT_SKILLS_VERSION
+export TEST_AGENT_PI_VERSION TEST_AGENT_CODEX_VERSION TEST_AGENT_CLAUDE_VERSION TEST_AGENT_BUILDER_VERSION TEST_AGENT_SKILLS_VERSION
 : >"$npm_log"
 : >"$mise_log"
 : >"$native_log"
@@ -286,14 +286,14 @@ grep -Fx '"npm:skills" = { version = "latest", allow_low_downloads = true }' \
   "$mise_config" >/dev/null || fail "Skill manager low-download approval is missing"
 grep -Fx '"npm:@example/codex" = "latest"' "$mise_config" >/dev/null ||
   fail "Codex mise declaration is not latest"
-grep -F '"npm:opencode-ai" = { version = "latest", allow_builds = ["opencode-ai"] }' \
-  "$mise_config" >/dev/null || fail "OpenCode build allowlist is missing"
+grep -F '"npm:example-builder" = { version = "latest", allow_builds = ["example-builder"] }' \
+  "$mise_config" >/dev/null || fail "Builder build allowlist is missing"
 
 cp "$manifest" "$manifest.before"
 : >"$mise_log"
 LATEST_VERSION=2.0.0 "$AGENT_TOOLS" update
 cmp "$manifest" "$manifest.before" || fail "update changed the tool inventory"
-for package in @example/pi @example/codex opencode-ai skills; do
+for package in @example/pi @example/codex example-builder skills; do
   grep -Fx "upgrade --global --no-prune npm:${package}" "$mise_log" \
     >/dev/null || fail "latest npm tool was not upgraded: $package"
 done
@@ -301,7 +301,7 @@ grep -Fx 'claude install latest' "$native_log" >/dev/null ||
   fail "Claude native updater was not used"
 
 export TEST_AGENT_PI_VERSION=2.0.0 TEST_AGENT_CODEX_VERSION=2.0.0 TEST_AGENT_CLAUDE_VERSION=2.0.0
-export TEST_AGENT_OPENCODE_VERSION=2.0.0 TEST_AGENT_SKILLS_VERSION=2.0.0
+export TEST_AGENT_BUILDER_VERSION=2.0.0 TEST_AGENT_SKILLS_VERSION=2.0.0
 : >"$npm_log"
 : >"$mise_log"
 : >"$native_log"

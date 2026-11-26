@@ -242,7 +242,7 @@ run_doctor core || {
     cat "${tmp_dir}/doctor.log" >&2
     fail "core-only doctor failed with only skipped groups"
 }
-for category in settings:codex settings:claude settings:opencode \
+for category in settings:codex settings:claude \
     settings:pi mcp skills plugins hooks node; do
     grep -E "^\[SKIP\] ${category}: .*group agents is not selected$" \
         "${tmp_dir}/doctor.log" >/dev/null ||

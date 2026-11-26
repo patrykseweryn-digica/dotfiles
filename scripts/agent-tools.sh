@@ -177,6 +177,15 @@ write_mise_agent_tools_config() {
     fi
 }
 
+retire_opencode() {
+    local tool='npm:opencode-ai'
+    if [ -f "$MISE_AGENT_TOOLS_FILE" ] &&
+        grep -F "\"$tool\"" "$MISE_AGENT_TOOLS_FILE" >/dev/null; then
+        operation_run "OpenCode" "uninstall retired tool" install -- \
+            run_global_mise uninstall --all "$tool" || return 1
+    fi
+}
+
 platform_key() {
     local os arch
     os="$(uname -s)"
@@ -666,6 +675,7 @@ install | update)
         echo "[ERROR] Required Node unavailable; run install.sh before installing tools" >&2
         exit 1
     }
+    retire_opencode || exit 1
     write_mise_agent_tools_config || exit 1
     install_declared_tools "$refresh"
     ;;

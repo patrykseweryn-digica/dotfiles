@@ -35,8 +35,6 @@ export CLAUDE_SETTINGS_FILE="${home_dir}/.claude/settings.json"
 export CLAUDE_USER_CONFIG="${home_dir}/.claude.json"
 export CLAUDE_TEMPLATE_FILE="${tmp_dir}/claude-settings.json"
 export CLAUDE_CONFIG_DIR="${home_dir}/.claude"
-export OPENCODE_CONFIG_DIR="${home_dir}/.config/opencode"
-export OPENCODE_CONFIG="${OPENCODE_CONFIG_DIR}/opencode.json"
 export PI_CODING_AGENT_DIR="${home_dir}/.pi/agent"
 export PI_SETTINGS_FILE="${PI_CODING_AGENT_DIR}/settings.json"
 export PI_SKILLS_DIR="${PI_CODING_AGENT_DIR}/skills"
@@ -56,7 +54,6 @@ mkdir -p \
     "${home_dir}/.agents/skills" \
     "${home_dir}/.claude/skills" \
     "${home_dir}/.codex" \
-    "${home_dir}/.config/opencode/skills" \
     "$PI_CODING_AGENT_DIR" \
     "$stub_dir"
 ln -s "${home_dir}/.agents/skills" "$PI_SKILLS_DIR"
@@ -98,7 +95,6 @@ export) printf 'EXPORT\tsettings:codex\texport\tCodex settings have portable cha
 fail) printf 'FAIL\tsettings:codex\tupdate\tCodex settings are invalid\n' ;;
 esac
 printf 'PASS\tsettings:claude\tnone\tClaude settings match\n'
-printf 'PASS\tsettings:opencode\tnone\tOpenCode settings match\n'
 printf 'PASS\tsettings:pi\tnone\tPi settings match\n'
 printf 'PASS\tmcp\tnone\tMCP matches\n'
 printf 'PASS\tskills\tnone\tSkills match\n'
@@ -318,7 +314,7 @@ sync_real() {
         >"${tmp_dir}/sync.log" 2>&1
 }
 
-for component in codex opencode pi claude; do
+for component in codex pi claude; do
     sync_real "${component}-install" || {
         cat "${tmp_dir}/sync.log"
         fail "install $component"
@@ -371,14 +367,14 @@ DOCTOR_READ_LOG="$read_log" machine_offline || {
 }
 for config in "$CLAUDE_SETTINGS_FILE" "$CLAUDE_USER_CONFIG" \
     "$plugin_dir/installed_plugins.json" "$plugin_dir/known_marketplaces.json" \
-    "$OPENCODE_CONFIG" "$PI_SETTINGS_FILE" "$PI_MCP_CONFIG" "$SKILL_LOCK_LIVE"; do
+    "$PI_SETTINGS_FILE" "$PI_MCP_CONFIG" "$SKILL_LOCK_LIVE"; do
     reads="$(grep -Fxc -- "$config" "$read_log" || true)"
     [ "$reads" = 1 ] || fail "expected one read of ${config#"$home_dir"/}; got $reads"
 done
 grep -E '^\[PASS\] settings:codex:' "${tmp_dir}/doctor.log" ||
     fail "offline machine did not pass matching Codex settings"
 real_plan || fail "real state plan failed"
-for category in settings:codex settings:claude settings:opencode hooks mcp skills plugins; do
+for category in settings:codex settings:claude hooks mcp skills plugins; do
     grep -E "^PASS[[:space:]]+${category}[[:space:]]" \
         "${tmp_dir}/real-plan" >/dev/null || fail "real plan omitted PASS: $category"
 done

@@ -99,7 +99,7 @@ home="$task_dir/fresh home"
 mkdir -p "$home"
 printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$task_dir/all-groups.env"
 run_sync_agents() {
-    env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+    env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
         -u PI_SKILLS_DIR -u CLAUDE_SETTINGS_FILE HOME="$home" \
         SKILL_LOCK_LIVE="$home/.agents/.skill-lock.json" \
         SKILL_LOCK_REPO="$task_dir/lock.json" \
@@ -167,8 +167,7 @@ grep -Fx "$doc_url" "$task_dir/curl.log" >/dev/null ||
     fail "support doc was not fetched from the skill's source package"
 [ "$(cat "$home/.agents/docs/harness/claude-code.md")" = 'adapter v1' ] ||
     fail "support doc is missing from ~/.agents/docs"
-for runtime_docs in "$home/.claude/docs" "$home/.config/opencode/docs" \
-    "$home/.pi/agent/docs"; do
+for runtime_docs in "$home/.claude/docs" "$home/.pi/agent/docs"; do
     [ -L "$runtime_docs" ] &&
         [ "$(readlink "$runtime_docs")" = "$home/.agents/docs" ] ||
         fail "runtime docs do not link to ~/.agents/docs: $runtime_docs"

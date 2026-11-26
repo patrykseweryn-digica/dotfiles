@@ -54,9 +54,6 @@ jq -e '
 [ -L config/claude/claude-manifest.json ] || fail "Claude plugin manifest adapter must be a symlink"
 [ "$(readlink config/claude/claude-manifest.json)" = "../../.agents/plugin-manifest.json" ] || fail "Claude plugin manifest adapter points at wrong target"
 
-[ -L config/opencode/AGENTS.md ] || fail "OpenCode AGENTS.md adapter must be a symlink"
-[ "$(readlink config/opencode/AGENTS.md)" = "../../.agents/AGENTS.md" ] || fail "OpenCode AGENTS.md adapter points at wrong target"
-
 [ -L config/pi/AGENTS.md ] || fail "Pi AGENTS.md adapter must be a symlink"
 [ "$(readlink config/pi/AGENTS.md)" = "../../.agents/AGENTS.md" ] || fail "Pi AGENTS.md adapter points at wrong target"
 jq -e '

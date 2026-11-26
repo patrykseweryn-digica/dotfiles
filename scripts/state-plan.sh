@@ -85,7 +85,6 @@ plan_links() {
         skill_roots=(
             "${HOME}/.agents/skills"
             "${HOME}/.claude/skills"
-            "${HOME}/.config/opencode/skills"
             "${HOME}/.pi/agent/skills"
         )
     fi

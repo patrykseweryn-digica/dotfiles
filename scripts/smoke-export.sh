@@ -27,13 +27,11 @@ stub_dir="${tmp_dir}/stubs"
 mkdir -p \
     "${checkout}/config/codex" \
     "${checkout}/config/claude" \
-    "${checkout}/config/opencode" \
     "${checkout}/config/pi" \
     "${checkout}/.agents" \
     "${home_dir}/.codex" \
     "${home_dir}/.claude" \
     "${home_dir}/.claude/plugins" \
-    "${home_dir}/.config/opencode" \
     "${home_dir}/.pi/agent" \
     "${home_dir}/.agents/skills" \
     "${home_dir}/tool-bin" \
@@ -42,13 +40,11 @@ mkdir -p \
 
 codex_template="${checkout}/config/codex/settings.toml"
 claude_template="${checkout}/config/claude/settings.json"
-opencode_template="${checkout}/config/opencode/opencode.json"
 pi_template="${checkout}/config/pi/settings.json"
 repo_mcp="${checkout}/.agents/mcp-servers.json"
 codex_live="${home_dir}/.codex/config.toml"
 claude_live="${home_dir}/.claude/settings.json"
 claude_user="${home_dir}/.claude.json"
-opencode_live="${home_dir}/.config/opencode/opencode.json"
 pi_live="${home_dir}/.pi/agent/settings.json"
 pi_mcp="${home_dir}/.agents/mcp.json"
 codex_mcp="${tmp_dir}/codex-mcp.json"
@@ -77,13 +73,6 @@ cat >"$claude_template" <<'JSON'
     "timeout": 10, "type": "command"}], "matcher": "*"}]},
   "model": "repo-claude",
   "permissions": {"allow": ["Read"]}
-}
-JSON
-cat >"$opencode_template" <<'JSON'
-{
-  "model": "repo-opencode",
-  "preserveWhenMissing": "repo",
-  "provider": {"ollama": {"options": {"baseURL": "http://repo.test"}}}
 }
 JSON
 cat >"$pi_template" <<'JSON'
@@ -258,25 +247,6 @@ cat >"$claude_user" <<'JSON'
   "oauthAccount": {"token": "must-not-enter-repo"}
 }
 JSON
-cat >"$opencode_live" <<'JSON'
-{
-  "mcp": {
-    "opencode-only": {
-      "command": ["opencode-server", "--stdio"],
-      "enabled": true,
-      "type": "local"
-    },
-    "shared": {
-      "enabled": true,
-      "type": "remote",
-      "url": "https://shared.test/mcp"
-    }
-  },
-  "model": "live-opencode",
-  "provider": {"ollama": {"options": {"baseURL": "http://live.test"}}},
-  "session": {"token": "must-not-enter-repo"}
-}
-JSON
 cat >"$pi_live" <<'JSON'
 {
   "apiKeys": {"fixture": "must-not-enter-repo"},
@@ -412,9 +382,6 @@ export CODEX_MCP_LIST="$codex_mcp"
 export CLAUDE_SETTINGS_FILE="$claude_live"
 export CLAUDE_USER_CONFIG="$claude_user"
 export CLAUDE_TEMPLATE_FILE="$claude_template"
-export OPENCODE_CONFIG_DIR="${home_dir}/.config/opencode"
-export OPENCODE_CONFIG="$opencode_live"
-export OPENCODE_TEMPLATE="$opencode_template"
 export PI_CODING_AGENT_DIR="${home_dir}/.pi/agent"
 export PI_SETTINGS_FILE="$pi_live"
 export PI_SETTINGS_TEMPLATE="$pi_template"
@@ -466,7 +433,7 @@ if run_export n "${tmp_dir}/cancel.log"; then
 fi
 [ -z "$(git -C "$checkout" status --porcelain --untracked-files=all)" ] ||
     fail "cancelled export changed checkout"
-for label in 'Codex settings' 'Claude settings' 'OpenCode settings' \
+for label in 'Codex settings' 'Claude settings' \
     'Pi settings' 'MCP inventory' 'Skill inventory' \
     'Plugin membership' 'Tool inventory'; do
     grep -F "[PLAN] $label:" "${tmp_dir}/cancel.log" >/dev/null ||
@@ -623,12 +590,6 @@ jq -e '
 ' "$claude_template" >/dev/null ||
     fail "Claude export kept a Herdr absolute-path hook"
 jq -e '
-    .model == "live-opencode" and
-    .preserveWhenMissing == "repo" and
-    .provider.ollama.options.baseURL == "http://live.test" and
-    (has("session") | not) and (has("mcp") | not)
-' "$opencode_template" >/dev/null || fail "OpenCode allowlist export failed"
-jq -e '
     . as $settings |
     $settings.theme == "live-theme" and
     $settings.terminal.trueColor == true and
@@ -660,20 +621,20 @@ jq -e '
     ([.tools[].command] | index("manual-tool")) == null
 ' "$tool_manifest" >/dev/null || fail "portable tool export failed"
 if grep -F 'must-not-enter-repo' \
-    "$codex_template" "$claude_template" "$opencode_template" \
+    "$codex_template" "$claude_template" \
     "$pi_template" "$repo_mcp" "$skill_lock_repo" "$plugin_manifest" \
     "$tool_manifest" \
     >/dev/null; then
     fail "export wrote a credential"
 fi
 if grep -F "$HOME/" \
-    "$codex_template" "$claude_template" "$opencode_template" \
+    "$codex_template" "$claude_template" \
     "$pi_template" "$repo_mcp" >/dev/null; then
     fail "export wrote a local path"
 fi
 jq -e '
     keys == [
-      "claude-only", "codex-portable", "opencode-only", "pi-only", "shared"
+      "claude-only", "codex-portable", "pi-only", "shared"
     ] and
     .["claude-only"] == {
       type: "stdio", command: "claude-server", args: []
@@ -697,7 +658,6 @@ printf '%s\n' \
     .agents/tool-versions.json \
     config/claude/settings.json \
     config/codex/settings.toml \
-    config/opencode/opencode.json \
     config/pi/settings.json | sort >"${tmp_dir}/expected-changed"
 cmp "${tmp_dir}/expected-changed" "${tmp_dir}/changed" ||
     fail "export changed files outside its plan"

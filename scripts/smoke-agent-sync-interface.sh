@@ -25,11 +25,9 @@ repo_mcp="${tmp_dir}/mcp-servers.json"
 codex_mcp="${tmp_dir}/codex-mcp.json"
 claude_config="${home_dir}/.claude.json"
 claude_settings="${home_dir}/.claude/settings.json"
-opencode_config="${home_dir}/.config/opencode/opencode.json"
 pi_mcp="${home_dir}/.agents/mcp.json"
 mkdir -p \
     "${home_dir}/.codex" \
-    "$(dirname "$opencode_config")" \
     "$(dirname "$pi_mcp")" \
     "$stub_dir"
 ln -s "$UV_BIN" "${stub_dir}/uv"
@@ -83,24 +81,6 @@ cat > "$claude_config" <<'JSON'
 }
 JSON
 
-cat > "$opencode_config" <<'JSON'
-{
-  "keep": true,
-  "mcp": {
-    "shared": {
-      "type": "remote",
-      "url": "https://shared.test/mcp",
-      "enabled": true
-    },
-    "opencode-only": {
-      "type": "local",
-      "command": ["opencode-server", "--stdio"],
-      "enabled": true
-    }
-  }
-}
-JSON
-
 cat > "$pi_mcp" <<'JSON'
 {
   "keep": true,
@@ -127,9 +107,6 @@ export CODEX_HOME="${home_dir}/.codex"
 export CODEX_MCP_LIST="$codex_mcp"
 export CLAUDE_USER_CONFIG="$claude_config"
 export CLAUDE_SETTINGS_FILE="$claude_settings"
-OPENCODE_CONFIG_DIR="$(dirname "$opencode_config")"
-export OPENCODE_CONFIG_DIR
-export OPENCODE_CONFIG="$opencode_config"
 export PI_MCP_CONFIG="$pi_mcp"
 export MCP_SERVERS="$repo_mcp"
 export PATH="${stub_dir}:${SMOKE_BASE_PATH}"
@@ -147,7 +124,7 @@ grep -F 'codex-only' "${tmp_dir}/cancel.log" >/dev/null || \
 printf 'y\n' | "$SYNC" --quiet pull-mcp > "${tmp_dir}/pull.log"
 
 jq -e '
-  keys == ["claude-only", "codex-only", "opencode-only", "pi-only", "shared"] and
+  keys == ["claude-only", "codex-only", "pi-only", "shared"] and
   .["claude-only"] == {
     type: "stdio", command: "claude-server", args: []
   }
@@ -248,18 +225,6 @@ cat > "$claude_settings" <<'JSON'
   "permissions": {"allow": ["Read", "mcp__legacy__*"]}
 }
 JSON
-cat >"$opencode_config" <<'JSON'
-{
-  "keep": true,
-  "mcp": {
-    "extra": {
-      "type": "remote",
-      "url": "https://extra.test/mcp",
-      "enabled": true
-    }
-  }
-}
-JSON
 cat > "$pi_mcp" <<'JSON'
 {
   "keep": true,
@@ -294,14 +259,6 @@ jq -e '
     fail "push-mcp did not reconcile Claude MCP permissions"
 jq -e '
   .keep and
-  (.mcp | keys) == ["extra", "local", "remote"] and
-  .mcp.extra.url == "https://extra.test/mcp"
-' \
-    "$opencode_config" >/dev/null || fail "push-mcp omitted OpenCode MCP config"
-jq 'del(.mcp.extra)' "$opencode_config" >"${tmp_dir}/opencode-managed.json"
-mv "${tmp_dir}/opencode-managed.json" "$opencode_config"
-jq -e '
-  .keep and
   (.mcpServers | keys) == ["local", "remote"] and
   .mcpServers.local.disabled == null and
   .mcpServers.local.env.LOCAL_TOKEN == "keep-local"
@@ -312,14 +269,12 @@ pushed_hashes="$(cksum \
     "${CODEX_HOME}/config.toml" \
     "$claude_config" \
     "$claude_settings" \
-    "$opencode_config" \
     "$pi_mcp")"
 "$SYNC" --quiet push-mcp
 [ "$pushed_hashes" = "$(cksum \
     "${CODEX_HOME}/config.toml" \
     "$claude_config" \
     "$claude_settings" \
-    "$opencode_config" \
     "$pi_mcp")" ] || fail "push-mcp is not idempotent"
 
 cat > "$codex_mcp" <<'JSON'

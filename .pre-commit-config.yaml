@@ -69,7 +69,7 @@ repos:
           bin/committer|config/claude/(?:CLAUDE\.md|claude-manifest\.json|
           mcp-servers\.json|settings\.local\.json|skill-lock\.json|skills-custom)|
           config/codex/(?:AGENTS\.md|plugin-manifest\.json|settings\.toml)|
-          config/opencode/AGENTS\.md|config/pi/(?:AGENTS\.md|settings\.json)|
+          config/pi/(?:AGENTS\.md|settings\.json)|
           scripts/(?:committer|smoke-agent-repo-layout\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Agent repo layout smoke test
@@ -94,7 +94,7 @@ repos:
           config/firstmate/crew-dispatch\.json|config/gh/config\.yml|
           config/ghostty/config\.ghostty|config/git/.+|
           config/herdr/config\.toml|config/nvim/.+|
-          config/opencode/(?:AGENTS\.md|opencode\.json)|config/pi/(?:AGENTS\.md|
+          config/pi/(?:AGENTS\.md|
           billion-context\.json|models\.json|settings\.json)|
           config/pi/extensions/[^/]*|config/pi/themes/[^/]*|config/ruff/.+|
           config/summarize/config\.json|scripts/(?:claude-herdr-hook\.jq|
@@ -182,8 +182,8 @@ repos:
         priority: 0
       - id: codex-plugin-sync-smoke
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
-          \.agents/mcp-servers\.json|config/(?:codex/settings\.toml|opencode/opencode\.json|pi/settings\.json)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
+          \.agents/mcp-servers\.json|config/(?:codex/settings\.toml|pi/settings\.json)|
           sync-agents\.sh|\.agents/plugin-manifest\.json|
           scripts/(?:groups\.sh|host-tools\.sh|operation\.sh|
           smoke-codex-plugin-sync\.sh))$
@@ -201,7 +201,7 @@ repos:
           \.agents/(?:AGENTS\.md|mcp-servers\.json|plugin-manifest\.json)|
           bootstrap\.d/[^/]*\.sh|config/claude/(?:CLAUDE\.md|settings\.json)|
           config/codex/(?:AGENTS\.md|settings\.toml)|
-          config/opencode/(?:AGENTS\.md|opencode\.json)|config/pi/(?:AGENTS\.md|
+          config/pi/(?:AGENTS\.md|
           billion-context\.json|models\.json|settings\.json)|
           config/pi/extensions/[^/]*|config/pi/themes/[^/]*|
           scripts/(?:claude-herdr-hook\.jq|codex-toml\.py|groups\.sh|
@@ -223,7 +223,7 @@ repos:
           (?x)^(?:(?:justfile|sync-agents\.sh)|\.agents/(?:AGENTS\.md|
           mcp-servers\.json|plugin-manifest\.json)|config/claude/(?:CLAUDE\.md|
           settings\.json)|config/codex/(?:AGENTS\.md|settings\.toml)|
-          config/opencode/(?:AGENTS\.md|opencode\.json)|config/pi/(?:AGENTS\.md|
+          config/pi/(?:AGENTS\.md|
           billion-context\.json|models\.json|settings\.json)|
           config/pi/extensions/[^/]*|config/pi/themes/[^/]*|
           scripts/(?:claude-herdr-hook\.jq|codex-toml\.py|groups\.sh|
@@ -238,8 +238,8 @@ repos:
         priority: 0
       - id: skill-docs-smoke
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
-          config/(?:codex/settings\.toml|opencode/opencode\.json|pi/settings\.json)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
+          config/(?:codex/settings\.toml|pi/settings\.json)|
           sync-agents\.sh|\.agents/(?:mcp-servers\.json|
           plugin-manifest\.json)|scripts/(?:groups\.sh|host-tools\.sh|
           operation\.sh|smoke-skill-docs\.sh))$
@@ -272,8 +272,8 @@ repos:
         priority: 0
       - id: codex-settings-smoke
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
-          config/(?:opencode/opencode\.json|pi/settings\.json)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
+          config/(?:pi/settings\.json)|
           sync-agents\.sh|scripts/(?:codex-toml\.py|groups\.sh|
           operation\.sh|smoke-codex-settings\.py))$
         types: [] # Include the tracked symlink inputs.
@@ -285,8 +285,8 @@ repos:
         priority: 0
       - id: claude-plugin-sync-smoke
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
-          config/(?:codex/settings\.toml|opencode/opencode\.json|pi/settings\.json)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
+          config/(?:codex/settings\.toml|pi/settings\.json)|
           sync-agents\.sh|scripts/(?:groups\.sh|host-tools\.sh|
           operation\.sh|smoke-claude-plugin-sync\.sh))$
         types: [] # Include the tracked symlink inputs.
@@ -309,7 +309,6 @@ repos:
           config/claude/output-styles/.+|config/codex/(?:AGENTS\.md|
           settings\.toml)|config/gh/config\.yml|config/ghostty/config\.ghostty|
           config/git/.+|config/mise/config\.toml|config/nvim/.+|
-          config/opencode/(?:AGENTS\.md|opencode\.json)|
           config/pi/(?:[^/]*\.json|AGENTS\.md)|config/pi/extensions/[^/]*|
           config/pi/themes/[^/]*|config/ruff/.+|
           config/summarize/config\.json|scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|
@@ -355,7 +354,7 @@ repos:
           statusline-command\.sh)|config/claude/agents/.+|
           config/claude/output-styles/.+|config/codex/AGENTS\.md|
           config/gh/config\.yml|config/ghostty/config\.ghostty|config/git/.+|
-          config/mise/config\.toml|config/nvim/.+|config/opencode/AGENTS\.md|
+          config/mise/config\.toml|config/nvim/.+|
           config/pi/AGENTS\.md|config/ruff/.+|config/summarize/config\.json|
           scripts/(?:agent-tools\.sh|doctor\.sh|groups\.sh|host-tools\.sh|
           managed-links\.sh|operation\.sh|smoke-groups\.sh|state-plan\.sh|
@@ -371,11 +370,11 @@ repos:
         priority: 0
       - id: transactional-export-smoke
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
           (?:justfile|sync-agents\.sh)|\.agents/(?:mcp-servers\.json|
           plugin-manifest\.json|skill-lock\.json|tool-versions\.json)|
           bootstrap\.d/05-tools\.sh|config/claude/settings\.json|
-          config/codex/settings\.toml|config/opencode/opencode\.json|
+          config/codex/settings\.toml|
           config/pi/(?:billion-context\.json|models\.json|settings\.json)|
           scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|codex-toml\.py|
           groups\.sh|host-tools\.sh|operation\.sh|smoke-export\.sh))$
@@ -389,8 +388,8 @@ repos:
         priority: 0
       - id: agent-sync-interface-smoke
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
-          config/(?:opencode/opencode\.json|pi/settings\.json)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
+          config/(?:pi/settings\.json)|
           sync-agents\.sh|config/codex/settings\.toml|
           scripts/(?:codex-toml\.py|groups\.sh|host-tools\.sh|operation\.sh|
           smoke-agent-sync-interface\.sh))$
@@ -404,8 +403,8 @@ repos:
         priority: 0
       - id: pi-config-check
         files: >-
-          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|opencode|pi)/AGENTS\.md)|
-          config/(?:codex/settings\.toml|opencode/opencode\.json)|
+          (?x)^(?:\.agents/AGENTS\.md|config/(?:claude/CLAUDE\.md|(?:codex|pi)/AGENTS\.md)|
+          config/(?:codex/settings\.toml)|
           (?:\.gitignore|sync-agents\.sh)|\.agents/mcp-servers\.json|
           config/pi/(?:[^/]*\.json|[^/]*\.mjs)|config/pi/extensions/[^/]*|
           config/pi/themes/[^/]*|scripts/(?:groups\.sh|operation\.sh|
@@ -459,7 +458,7 @@ repos:
           skill-lock\.json|tool-versions\.json)|bootstrap\.d/[^/]*\.sh|
           config/(?:install-tree\.toml|managed-links\.tsv|mise/config\.toml|
           ssh/config|Code/extensions\.txt|git/config-work|
-          claude/settings\.json|codex/settings\.toml|opencode/opencode\.json|
+          claude/settings\.json|codex/settings\.toml|
           pi/settings\.json|firstmate/crew-dispatch\.json)|
           scripts/(?:install-tree\.py|smoke-install-tree\.sh))$
         name: Install tree smoke test

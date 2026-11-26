@@ -176,7 +176,7 @@ echo 'mise shim ran after HOME changed' >&2
 exit 97
 STUB
 chmod +x "$preflight_home/.local/share/mise/shims/skills"
-env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
     -u PI_SKILLS_DIR HOME="$preflight_home" \
     SKILL_LOCK_LIVE="$preflight_home/.agents/.skill-lock.json" \
     SKILL_LOCK_REPO="$task_dir/lock.json" \
@@ -210,7 +210,7 @@ cat > "$task_dir/loose-mkdir/mkdir" <<'STUB'
 exec /bin/mkdir -p "$@"
 STUB
 chmod +x "$task_dir/loose-mkdir/mkdir"
-env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
     -u PI_SKILLS_DIR HOME="$preflight_home" \
     SKILL_LOCK_LIVE="$preflight_home/.agents/.skill-lock.json" \
     SKILL_LOCK_REPO="$task_dir/lanes-lock.json" \
@@ -228,7 +228,7 @@ lane_count="$(wc -l <"$task_dir/lanes-calls" | tr -d ' ')"
 }
 test ! -e "$preflight_home/.agents"
 
-if env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+if env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
     -u PI_SKILLS_DIR HOME="$preflight_home" \
     SKILL_LOCK_LIVE="$preflight_home/.agents/.skill-lock.json" \
     SKILL_LOCK_REPO="$task_dir/lock.json" \
@@ -251,7 +251,7 @@ jq '
         .installName = "Missing Skill"
     )
 ' "$task_dir/lock.json" >"$task_dir/multi-lock.json"
-if env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+if env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
     -u PI_SKILLS_DIR HOME="$multi_home" \
     SKILL_LOCK_LIVE="$multi_home/.agents/.skill-lock.json" \
     SKILL_LOCK_REPO="$task_dir/multi-lock.json" \
@@ -280,7 +280,7 @@ test ! -e "$multi_home/.agents/.skill-lock.json"
 extra_home="$task_dir/extra inventory home"
 mkdir -p "$extra_home/.agents/skills/preserve"
 printf '%s\n' 'preserve me' >"$extra_home/.agents/skills/preserve/SKILL.md"
-if env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+if env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
     -u PI_SKILLS_DIR HOME="$extra_home" \
     SKILL_LOCK_LIVE="$extra_home/.agents/.skill-lock.json" \
     SKILL_LOCK_REPO="$task_dir/lock.json" \
@@ -303,7 +303,7 @@ variant_home="$task_dir/variant home"
 mkdir -p "$variant_home/.agents/skills/preserve"
 printf '%s\n' 'preserve me' >"$variant_home/.agents/skills/preserve/SKILL.md"
 other_path='pstack/skills/poteto-mode/SKILL.md'
-if env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+if env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
     -u PI_SKILLS_DIR HOME="$variant_home" \
     SKILL_LOCK_LIVE="$variant_home/.agents/.skill-lock.json" \
     SKILL_LOCK_REPO="$task_dir/lock.json" \
@@ -343,7 +343,7 @@ for state in empty partial complete broken alias no_url apply_failure rollback_f
             > "$task_home/.claude/skills/poteto-mode/SKILL.md"
     fi
     if [ "$state" = complete ]; then
-        for root in .agents/skills .config/opencode/skills .pi/agent/skills; do
+        for root in .agents/skills .pi/agent/skills; do
             mkdir -p "$task_home/$root"
             ln -s "$task_home/.claude/skills/poteto-mode" "$task_home/$root/poteto-mode"
         done
@@ -352,7 +352,7 @@ for state in empty partial complete broken alias no_url apply_failure rollback_f
         ln -s "$task_dir/missing" "$task_home/.agents/skills/poteto-mode"
     fi
     if [ "$state" = apply_failure ] || [ "$state" = rollback_failure ]; then
-        for root in .agents/skills .claude/skills .config/opencode/skills .pi/agent/skills; do
+        for root in .agents/skills .claude/skills .pi/agent/skills; do
             mkdir -p "$task_home/$root/poteto-mode"
             printf '%s\n' '---' 'name: Poteto Mode' 'version: original' '---' \
                 > "$task_home/$root/poteto-mode/SKILL.md"
@@ -360,16 +360,15 @@ for state in empty partial complete broken alias no_url apply_failure rollback_f
         done
     fi
     if [ "$state" = backup_collision ]; then
-        mkdir -p "$task_dir/old-skill" "$task_home/.config/opencode/skills"
+        mkdir -p "$task_dir/old-skill"
         printf '%s\n' '---' 'name: local-skill' '---' > "$task_dir/old-skill/SKILL.md"
         ln -s "$task_dir/old-skill" "$task_home/.claude/skills/local-skill"
         ln -s "$task_home/.claude/skills/local-skill" "$task_home/.agents/skills/local-skill"
-        ln -s "$task_home/.claude/skills/local-skill" "$task_home/.config/opencode/skills/local-skill"
         printf '#!/bin/sh\necho 20000101000000\n' > "$task_dir/bin/date"
         chmod +x "$task_dir/bin/date"
     fi
     run_sync() {
-        env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+        env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
             -u PI_SKILLS_DIR HOME="$task_home" \
             SKILL_LOCK_LIVE="$task_home/.agents/.skill-lock.json" \
             SKILL_LOCK_REPO="$task_dir/lock.json" \
@@ -393,7 +392,7 @@ for state in empty partial complete broken alias no_url apply_failure rollback_f
         fi
         rg -q 'apply failed' "$task_dir/output"
         test ! -L "$task_home/.pi/agent/skills"
-        for root in .agents/skills .claude/skills .config/opencode/skills .pi/agent/skills; do
+        for root in .agents/skills .claude/skills .pi/agent/skills; do
             test -f "$task_home/$root/poteto-mode/preserve-me"
             rg -q '^version: original$' "$task_home/$root/poteto-mode/SKILL.md"
         done
@@ -422,7 +421,7 @@ for state in empty partial complete broken alias no_url apply_failure rollback_f
             cat "$task_dir/output" >&2
             exit 1
         fi
-        for root in .agents/skills .claude/skills .config/opencode/skills .pi/agent/skills; do
+        for root in .agents/skills .claude/skills .pi/agent/skills; do
             test -r "$task_home/$root/poteto-mode/SKILL.md"
             rg -q '^name: Poteto Mode$' "$task_home/$root/poteto-mode/SKILL.md"
             rg -q '^version: current$' "$task_home/$root/poteto-mode/SKILL.md"
@@ -464,7 +463,7 @@ update_refs="$update_home/.agents/.skill-source-refs.json"
 update_calls="$task_dir/update-calls"
 ref_calls="$task_dir/ref-calls"
 run_update() {
-    env -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u PI_CODING_AGENT_DIR \
+    env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
         -u PI_SKILLS_DIR HOME="$update_home" \
         SKILL_LOCK_LIVE="$update_home/.agents/.skill-lock.json" \
         SKILL_LOCK_REPO="${UPDATE_LOCK:-$task_dir/lock.json}" \
@@ -561,7 +560,7 @@ STUB
     chmod +x "$task_dir/upgrade-plan" "$task_dir/upgrade-agents" \
         "$task_dir/upgrade-tools"
 
-    unset CODEX_HOME OPENCODE_CONFIG_DIR PI_CODING_AGENT_DIR PI_SKILLS_DIR \
+    unset CODEX_HOME PI_CODING_AGENT_DIR PI_SKILLS_DIR \
         SKILL_LOCK_REPO SKILL_LOCK_LIVE SKILL_SOURCE_REFS
     export HOME="$home" PATH="$task_dir/bin:$PATH" DOTFILES_DIR="$client"
     export DOTFILES_ENV_FILE="$task_dir/groups.env"
@@ -641,7 +640,7 @@ STUB
 
     run_upgrade || fail_log "$task_dir/upgrade.log" "sync"
     expect_upgrade '[RESULT] PASS'
-    for root in .agents/skills .claude/skills .config/opencode/skills .pi/agent/skills; do
+    for root in .agents/skills .claude/skills .pi/agent/skills; do
         test ! -e "$home/$root/control-cli"
         test ! -L "$home/$root/control-cli"
         test -f "$home/$root/poteto-mode/SKILL.md"

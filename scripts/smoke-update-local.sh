@@ -59,7 +59,6 @@ row() { printf '%s\t%s\t%s\t%s\n' "$@"; }
     row PASS settings:codex none "Codex settings match" ||
     row UPDATE settings:codex update "Codex settings drift"
 row PASS settings:claude none "Claude settings match"
-row PASS settings:opencode none "OpenCode settings match"
 row PASS settings:pi none "Pi settings match"
 if [ -f "$state/export" ]; then
     row EXPORT mcp export "MCP has a local addition"

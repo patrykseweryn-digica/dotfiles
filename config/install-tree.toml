@@ -344,10 +344,6 @@ tools = ["Codex"]
 label = "Pi"
 tools = ["Pi"]
 
-["agents/harness/opencode"]
-label = "OpenCode"
-tools = ["OpenCode"]
-
 ["agents/harness/cursor-cli"]
 label = "Cursor CLI"
 tools = ["Cursor CLI"]
@@ -421,12 +417,6 @@ label = "Codex instructions and settings"
 requires = ["agents/harness/codex"]
 links = ["config/codex/AGENTS.md"]
 files = ["config/codex/settings.toml"]
-
-["agents/config/opencode"]
-label = "OpenCode instructions and settings"
-requires = ["agents/harness/opencode"]
-links = ["config/opencode/AGENTS.md"]
-files = ["config/opencode/opencode.json"]
 
 ["agents/config/pi"]
 label = "Pi instructions"

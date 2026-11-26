@@ -6,8 +6,6 @@ AGENTS_FILE="${DOTFILES_DIR}/.agents/AGENTS.md"
 MCP_SERVERS="${MCP_SERVERS:-${DOTFILES_DIR}/.agents/mcp-servers.json}"
 CODEX_AGENTS_SOURCE="${DOTFILES_DIR}/config/codex/AGENTS.md"
 CLAUDE_AGENTS_SOURCE="${DOTFILES_DIR}/config/claude/CLAUDE.md"
-OPENCODE_AGENTS_SOURCE="${DOTFILES_DIR}/config/opencode/AGENTS.md"
-OPENCODE_TEMPLATE="${OPENCODE_TEMPLATE:-${DOTFILES_DIR}/config/opencode/opencode.json}"
 PI_AGENTS_SOURCE="${PI_AGENTS_SOURCE:-${DOTFILES_DIR}/config/pi/AGENTS.md}"
 PI_SETTINGS_TEMPLATE="${PI_SETTINGS_TEMPLATE:-${DOTFILES_DIR}/config/pi/settings.json}"
 CODEX_HOME="${CODEX_HOME:-${HOME}/.codex}"
@@ -19,17 +17,12 @@ CLAUDE_SKILLS_DIR="${HOME}/.claude/skills"
 AGENT_SKILLS_DIR="${HOME}/.agents/skills"
 # Skills link support docs as ../../docs/<path>; ~/.agents/docs holds them.
 AGENT_DOCS_DIR="${AGENT_SKILLS_DIR%/*}/docs"
-OPENCODE_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-${HOME}/.config/opencode}"
-OPENCODE_CONFIG="${OPENCODE_CONFIG:-${OPENCODE_CONFIG_DIR}/opencode.json}"
-OPENCODE_AGENTS_FILE="${OPENCODE_CONFIG_DIR}/AGENTS.md"
-OPENCODE_SKILLS_DIR="${OPENCODE_CONFIG_DIR}/skills"
 PI_AGENT_DIR="${PI_CODING_AGENT_DIR:-${HOME}/.pi/agent}"
 PI_AGENTS_FILE="${PI_AGENT_DIR}/AGENTS.md"
 PI_SETTINGS_FILE="${PI_SETTINGS_FILE:-${PI_AGENT_DIR}/settings.json}"
 PI_SKILLS_DIR="${PI_SKILLS_DIR:-${PI_AGENT_DIR}/skills}"
 # Each runtime links its docs directory to ~/.agents/docs.
 CLAUDE_DOCS_DIR="${CLAUDE_SKILLS_DIR%/*}/docs"
-OPENCODE_DOCS_DIR="${OPENCODE_SKILLS_DIR%/*}/docs"
 PI_DOCS_DIR="${PI_SKILLS_DIR%/*}/docs"
 PI_MCP_CONFIG="${PI_MCP_CONFIG:-${HOME}/.agents/mcp.json}"
 PLUGIN_MANIFEST="${PLUGIN_MANIFEST:-${DOTFILES_DIR}/.agents/plugin-manifest.json}"
@@ -79,7 +72,7 @@ if [ ! -f "$MCP_SERVERS" ]; then
     exit 1
 fi
 
-if [ ! -e "$CODEX_AGENTS_SOURCE" ] || [ ! -e "$CLAUDE_AGENTS_SOURCE" ] || [ ! -e "$OPENCODE_AGENTS_SOURCE" ] || [ ! -e "$PI_AGENTS_SOURCE" ]; then
+if [ ! -e "$CODEX_AGENTS_SOURCE" ] || [ ! -e "$CLAUDE_AGENTS_SOURCE" ] || [ ! -e "$PI_AGENTS_SOURCE" ]; then
     echo "[ERROR] Tool-specific agent instruction symlinks are missing" >&2
     exit 1
 fi
@@ -91,11 +84,6 @@ fi
 
 if [ ! -f "$CODEX_SETTINGS_TEMPLATE" ]; then
     echo "[ERROR] Codex settings template not found: $CODEX_SETTINGS_TEMPLATE" >&2
-    exit 1
-fi
-
-if [ ! -f "$OPENCODE_TEMPLATE" ]; then
-    echo "[ERROR] OpenCode template not found: $OPENCODE_TEMPLATE" >&2
     exit 1
 fi
 
@@ -130,7 +118,6 @@ skill_runtime_rows() {
     cat <<EOF
 Codex|$AGENT_SKILLS_DIR
 Claude|$CLAUDE_SKILLS_DIR
-OpenCode|$OPENCODE_SKILLS_DIR
 Pi|$PI_SKILLS_DIR
 EOF
 }
@@ -384,37 +371,6 @@ collect_claude_mcp() {
     ' "$source_file"
 }
 
-collect_opencode_mcp() {
-    local source_file="${1:-$OPENCODE_CONFIG}"
-    [ "$source_file" = - ] || [ -f "$source_file" ] || return 0
-
-    jq -c '
-        (.mcp // {})
-        | to_entries[]
-        | select(.value.enabled != false)
-        | .key as $name
-        | .value
-        | if .type == "local" then
-            {
-                runtime: "opencode",
-                name: $name,
-                server: {
-                    type: "stdio",
-                    command: .command[0],
-                    args: (.command[1:] // [])
-                }
-            }
-          elif .type == "remote" then
-            {
-                runtime: "opencode",
-                name: $name,
-                server: {type: "http", url: .url}
-            }
-          else empty
-          end
-    ' "$source_file"
-}
-
 collect_pi_mcp() {
     local source_file="${1:-$PI_MCP_CONFIG}"
     [ "$source_file" = - ] || [ -f "$source_file" ] || return 0
@@ -449,7 +405,6 @@ collect_pi_mcp() {
 available_mcp_runtimes() {
     command -v codex >/dev/null 2>&1 && echo codex
     [ -f "$CLAUDE_USER_CONFIG" ] && echo claude
-    [ -f "$OPENCODE_CONFIG" ] && echo opencode
     [ -f "$PI_MCP_CONFIG" ] && echo pi
     return 0
 }
@@ -457,7 +412,6 @@ available_mcp_runtimes() {
 collect_mcp_rows() {
     collect_codex_mcp || return 1
     collect_claude_mcp || return 1
-    collect_opencode_mcp || return 1
     collect_pi_mcp || return 1
 }
 
@@ -664,7 +618,6 @@ cmd_mcp_check() {
     done <<EOF
 codex|$CODEX_CONFIG
 claude|$CLAUDE_USER_CONFIG
-opencode|$OPENCODE_CONFIG
 pi|$PI_MCP_CONFIG
 EOF
     if [ "$failed" = true ]; then
@@ -700,7 +653,7 @@ EOF
             failed=true
         fi
         rm -f "$actual"
-    done < <(printf '%s\n' codex claude opencode pi)
+    done < <(printf '%s\n' codex claude pi)
 
     rm -f "$rows" "$wanted"
     [ "$failed" = false ] || echo "Run: ./sync-agents.sh push-mcp" >&2
@@ -950,7 +903,6 @@ cmd_export() {
             fi
     done <<EOF
 Claude settings|$CLAUDE_TEMPLATE_FILE|${root}/claude.json|claude|$CLAUDE_SETTINGS_FILE
-OpenCode settings|$OPENCODE_TEMPLATE|${root}/opencode.json|opencode|$OPENCODE_CONFIG
 Pi settings|$PI_SETTINGS_TEMPLATE|${root}/pi-settings.json|pi|$PI_SETTINGS_FILE
 EOF
 
@@ -1718,107 +1670,6 @@ cmd_codex_plugins_update() {
     [ "$failed" = false ]
 }
 
-render_opencode_config() {
-    local source_file="$1"
-    local target_file="$2"
-
-    [ "$source_file" = - ] || [ -f "$source_file" ] || source_file="$OPENCODE_TEMPLATE"
-
-    jq -S --slurpfile mcp "$MCP_SERVERS" '
-        def envmap($server):
-            if (($server.env? // null) | type) == "array" then
-                ($server.env | map({(.): "{env:\(.)}"}) | add // {})
-            elif (($server.env? // null) | type) == "object" then
-                $server.env
-            else
-                {}
-            end;
-
-        def opencode_mcp:
-            $mcp[0] | to_entries |
-            map(
-                .key as $name |
-                .value as $server |
-                {
-                    ($name): (
-                        if (($server.type // "") == "http") then
-                            {
-                                "type": "remote",
-                                "url": $server.url,
-                                "enabled": true
-                            }
-                        else
-                            {
-                                "type": "local",
-                                "command": ([$server.command] + ($server.args // [])),
-                                "enabled": true
-                            }
-                        end
-                        + (envmap($server) as $env | if ($env | length) > 0 then {"environment": $env} else {} end)
-                    )
-                }
-            ) | add // {};
-
-        .instructions = (((.instructions // []) | if type == "array" then . else [.] end) + ["AGENTS.md"] | unique) |
-        .mcp = ((.mcp // {}) + opencode_mcp)
-    ' "$source_file" >"$target_file"
-}
-
-sync_opencode_mcp_config() {
-    mkdir -p "$OPENCODE_CONFIG_DIR" || return 1
-
-    local tmp
-    tmp="$(mktemp)" || return 1
-    render_opencode_config "$OPENCODE_CONFIG" "$tmp" || {
-        rm -f "$tmp"
-        return 1
-    }
-
-    if [ -f "$OPENCODE_CONFIG" ] && cmp -s "$tmp" "$OPENCODE_CONFIG"; then
-        rm -f "$tmp" || return 1
-        log_info "OpenCode config already in sync"
-    else
-        mv "$tmp" "$OPENCODE_CONFIG" || return 1
-        log_info "Wrote $OPENCODE_CONFIG"
-    fi
-}
-
-cmd_opencode_install() {
-    log_info "Installing OpenCode agent config..."
-    mkdir -p "$OPENCODE_CONFIG_DIR" "$OPENCODE_SKILLS_DIR" || return 1
-    link_file "$OPENCODE_AGENTS_SOURCE" "$OPENCODE_AGENTS_FILE" || return 1
-    sync_opencode_mcp_config || return 1
-}
-
-cmd_opencode_check() {
-    local settings
-    settings="$(read_json_config "$OPENCODE_CONFIG" opencode-install)" || return 1
-    check_opencode_settings "$settings"
-}
-
-check_opencode_settings() {
-    local settings="$1" tmp
-    [ -n "$settings" ] || return 1
-
-    tmp="$(mktemp)" || return 1
-    if ! render_opencode_config - "$tmp" <<<"$settings"; then
-        rm -f "$tmp"
-        return 1
-    fi
-    if jq -e --slurpfile expected "$tmp" '. == $expected[0]' \
-        <<<"$settings" >/dev/null; then
-        rm -f "$tmp"
-        log_info "OpenCode config in sync"
-        return 0
-    fi
-
-    echo "[ERROR] OpenCode config drift detected: $OPENCODE_CONFIG" >&2
-    echo "Run: ./sync-agents.sh opencode-install" >&2
-    diff -u <(jq -S . <<<"$settings") "$tmp" >&2 || true
-    rm -f "$tmp"
-    return 2
-}
-
 render_pi_mcp_config() {
     local source_file="$1"
     local target_file="$2"
@@ -1960,7 +1811,6 @@ cmd_push_mcp() {
     sync_codex_mcp_config
     sync_claude_mcp_config
     sync_claude_mcp_permissions
-    sync_opencode_mcp_config
     sync_pi_mcp_config
 }
 
@@ -2596,21 +2446,19 @@ prepare_skill_runtime_candidates() {
 
     cp -a "${STAGED_SKILLS_ROOT}/docs" "${candidates_root}/docs" || return 1
     ln -s "$AGENT_DOCS_DIR" "${candidates_root}/docs-claude" || return 1
-    ln -s "$AGENT_DOCS_DIR" "${candidates_root}/docs-opencode" || return 1
     ln -s "$AGENT_DOCS_DIR" "${candidates_root}/docs-pi" || return 1
 
-    local runtime candidate skill_path skill_name
+    local claude_candidate skill_path skill_name
     # A directory link follows external removals without leaving stale Pi entries.
     ln -s "$AGENT_SKILLS_DIR" "${candidates_root}/pi" || return 1
-    for runtime in claude opencode; do
-        candidate="${candidates_root}/${runtime}"
-        mkdir -p "$candidate" || return 1
-        for skill_path in "$canonical_candidate"/*; do
-            [ -e "$skill_path" ] || [ -L "$skill_path" ] || continue
-            skill_name="$(basename "$skill_path")"
-            ln -s "${AGENT_SKILLS_DIR}/${skill_name}" \
-                "${candidate}/${skill_name}" || return 1
-        done
+    # Claude keeps one symlink per skill. Pi keeps the directory link above.
+    claude_candidate="${candidates_root}/claude"
+    mkdir -p "$claude_candidate" || return 1
+    for skill_path in "$canonical_candidate"/*; do
+        [ -e "$skill_path" ] || [ -L "$skill_path" ] || continue
+        skill_name="$(basename "$skill_path")"
+        ln -s "${AGENT_SKILLS_DIR}/${skill_name}" \
+            "${claude_candidate}/${skill_name}" || return 1
     done
 }
 
@@ -2654,12 +2502,10 @@ staged_skills_match_live() {
     local -a targets=(
         "$AGENT_SKILLS_DIR"
         "$CLAUDE_SKILLS_DIR"
-        "$OPENCODE_SKILLS_DIR"
     )
     local -a candidates=(
         "${candidates_root}/codex"
         "${candidates_root}/claude"
-        "${candidates_root}/opencode"
     )
     local index
 
@@ -2672,7 +2518,7 @@ staged_skills_match_live() {
     [ -d "$AGENT_DOCS_DIR" ] && [ ! -L "$AGENT_DOCS_DIR" ] &&
         diff -qr "${candidates_root}/docs" "$AGENT_DOCS_DIR" >/dev/null 2>&1 ||
         return 1
-    for target in "$CLAUDE_DOCS_DIR" "$OPENCODE_DOCS_DIR" "$PI_DOCS_DIR"; do
+    for target in "$CLAUDE_DOCS_DIR" "$PI_DOCS_DIR"; do
         [ -L "$target" ] && [ "$(readlink "$target")" = "$AGENT_DOCS_DIR" ] ||
             return 1
     done
@@ -2719,11 +2565,9 @@ apply_staged_skills() {
     local -a targets=(
         "$AGENT_SKILLS_DIR"
         "$CLAUDE_SKILLS_DIR"
-        "$OPENCODE_SKILLS_DIR"
         "$PI_SKILLS_DIR"
         "$AGENT_DOCS_DIR"
         "$CLAUDE_DOCS_DIR"
-        "$OPENCODE_DOCS_DIR"
         "$PI_DOCS_DIR"
         "$SKILL_LOCK_LIVE"
         "$APPLIED_SKILL_LOCK"
@@ -2731,17 +2575,15 @@ apply_staged_skills() {
     local -a source_candidates=(
         "${candidates_root}/codex"
         "${candidates_root}/claude"
-        "${candidates_root}/opencode"
         "${candidates_root}/pi"
         "${candidates_root}/docs"
         "${candidates_root}/docs-claude"
-        "${candidates_root}/docs-opencode"
         "${candidates_root}/docs-pi"
         "${STAGED_SKILLS_ROOT}/live-lock.json"
         "${STAGED_SKILLS_ROOT}/applied-lock.json"
     )
-    local -a labels=(codex claude opencode pi docs docs-claude docs-opencode
-        docs-pi skill-lock applied-lock)
+    local -a labels=(codex claude pi docs docs-claude docs-pi skill-lock
+        applied-lock)
     local -a candidates=()
     local index prepared
     for index in "${!source_candidates[@]}"; do
@@ -2834,7 +2676,7 @@ cmd_lock_skills_install() {
     while IFS=$'\t' read -r name source install_name; do
         [ -n "$name" ] || continue
 
-        if [ ! -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${OPENCODE_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
+        if [ ! -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
             local install_ok=false
             log_info "Installing skill: $name (from $source)"
             operation_run "skill $name" "install from $source" fetch -- \
@@ -2852,8 +2694,6 @@ cmd_lock_skills_install() {
             source_dir="${AGENT_SKILLS_DIR}/${name}"
         elif [ -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ]; then
             source_dir="${CLAUDE_SKILLS_DIR}/${name}"
-        elif [ -e "${OPENCODE_SKILLS_DIR}/${name}/SKILL.md" ]; then
-            source_dir="${OPENCODE_SKILLS_DIR}/${name}"
         elif [ -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
             source_dir="${PI_SKILLS_DIR}/${name}"
         fi
@@ -2869,7 +2709,7 @@ cmd_lock_skills_install() {
             done < <(skill_runtime_rows)
         fi
 
-        if [ ! -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${OPENCODE_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
+        if [ ! -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
             echo "[ERROR] Skill not available in all runtimes after install: $name" >&2
             failed=true
         fi
@@ -3356,7 +3196,7 @@ cmd_skills_update() {
         return 0
     fi
 
-    log_info "Updating global skills shared by Codex, Claude, Pi, and OpenCode..."
+    log_info "Updating global skills shared by Codex, Claude, and Pi..."
     if ! cmd_push_skills; then
         rm -f "$current_refs"
         return 1
@@ -4233,7 +4073,7 @@ plan_herdr_hook() {
 }
 
 cmd_mcp_plan() {
-    local opencode_json="$1" claude_json pi_json
+    local claude_json pi_json
     local rows filtered wanted conflicts actual runtime names
     local status=PASS
     if ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
@@ -4246,13 +4086,7 @@ cmd_mcp_plan() {
         emit_state_plan FAIL mcp none 'Pi MCP config is unreadable or invalid'
         return 0
     fi
-    if [ -z "$opencode_json" ] &&
-        { [ -e "$OPENCODE_CONFIG" ] || [ -L "$OPENCODE_CONFIG" ]; }; then
-        emit_state_plan FAIL mcp none 'OpenCode MCP config is unreadable or invalid'
-        return 0
-    fi
-    if [ ! -f "$CODEX_CONFIG" ] || [ -z "$claude_json" ] ||
-        [ -z "$opencode_json" ] || [ -z "$pi_json" ]; then
+    if [ ! -f "$CODEX_CONFIG" ] || [ -z "$claude_json" ] || [ -z "$pi_json" ]; then
         emit_category_plan FAIL mcp MCP
         return 0
     fi
@@ -4267,7 +4101,6 @@ cmd_mcp_plan() {
     if ! {
         collect_codex_mcp &&
             collect_claude_mcp - <<<"$claude_json" &&
-            collect_opencode_mcp - <<<"$opencode_json" &&
             collect_pi_mcp - <<<"$pi_json"
     } >"$rows"; then
         rm -f "$rows" "$wanted"
@@ -4303,7 +4136,7 @@ cmd_mcp_plan() {
     }
     [ -z "$names" ] || status=EXPORT
 
-    for runtime in codex claude opencode pi; do
+    for runtime in codex claude pi; do
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
         if ! cmp -s "$wanted" "$actual"; then
@@ -4482,7 +4315,7 @@ cmd_plugins_plan() {
 
 cmd_state_plan() {
     local category label python codex_status=1 codex_plan='{}' codex_error=''
-    local claude_settings opencode_settings
+    local claude_settings
 
     # Every category here belongs to the agents group.
     groups_load || return 1
@@ -4492,7 +4325,6 @@ cmd_state_plan() {
         done <<'ROWS'
 settings:codex|Codex settings
 settings:claude|Claude settings
-settings:opencode|OpenCode settings
 settings:pi|Pi settings
 hooks|Herdr hook
 mcp|MCP
@@ -4522,19 +4354,17 @@ ROWS
     fi
     # Reuse these values within this plan only.
     claude_settings="$(read_json_config "$CLAUDE_SETTINGS_FILE")" || claude_settings=''
-    opencode_settings="$(read_json_config "$OPENCODE_CONFIG")" || opencode_settings=''
     plan_check settings:claude "Claude settings" check_claude_settings "$claude_settings"
-    plan_check settings:opencode "OpenCode settings" check_opencode_settings "$opencode_settings"
     plan_check settings:pi "Pi settings" cmd_pi_check
     plan_herdr_hook "$claude_settings" || return 1
-    cmd_mcp_plan "$opencode_settings" || return 1
+    cmd_mcp_plan || return 1
     cmd_skills_plan || return 1
     cmd_plugins_plan
 }
 
 cmd_settings_install() {
     if [ "$#" -ne 1 ]; then
-        echo "Usage: $0 settings-install {codex|claude|opencode|pi}" >&2
+        echo "Usage: $0 settings-install {codex|claude|pi}" >&2
         return 1
     fi
     case "${1:-}" in
@@ -4543,9 +4373,6 @@ cmd_settings_install() {
         ;;
     claude)
         generate_claude_settings
-        ;;
-    opencode)
-        sync_opencode_mcp_config
         ;;
     pi)
         mkdir -p "$PI_AGENT_DIR" || return 1
@@ -4556,7 +4383,7 @@ cmd_settings_install() {
         restore_pi_packages
         ;;
     *)
-        echo "Usage: $0 settings-install {codex|claude|opencode|pi}" >&2
+        echo "Usage: $0 settings-install {codex|claude|pi}" >&2
         return 1
         ;;
     esac
@@ -4567,8 +4394,7 @@ cmd_claude_install() {
     link_file "$CLAUDE_AGENTS_SOURCE" "$CLAUDE_AGENTS_FILE" || return 1
 
     log_info "Installing Claude Code config..."
-    mkdir -p "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR" \
-        "$OPENCODE_SKILLS_DIR" || return 1
+    mkdir -p "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR" || return 1
 
     generate_claude_settings || return 1
     sync_claude_mcp_config || return 1
@@ -4586,7 +4412,6 @@ cmd_install() {
         cmd_push_skills || return 1
     fi
     cmd_codex_install || return 1
-    cmd_opencode_install || return 1
     cmd_pi_install || return 1
     cmd_claude_install || return 1
     cmd_codex_marketplace_plugins_push || return 1
@@ -4677,12 +4502,6 @@ export)
     shift
     cmd_export "$@"
     ;;
-opencode-install)
-    cmd_opencode_install
-    ;;
-opencode-check)
-    cmd_opencode_check
-    ;;
 pi-install)
     cmd_pi_install
     ;;
@@ -4729,7 +4548,7 @@ claude-settings-check)
     echo "  skills-check     Compare runtime skills with shared inventory"
     echo "  pull-plugins     Preview and confirm live plugin import"
     echo "  push-plugins     Apply membership without version updates"
-    echo "  install          Sync shared agent config into Codex, Claude, Pi, and OpenCode"
+    echo "  install          Sync shared agent config into Codex, Claude, and Pi"
     echo "  plugins-check    Check Codex and Claude against shared plugin manifest"
     echo "  plugins-export   Export Codex and Claude into shared plugin manifest"
     echo "  plugins-update   Update Codex marketplaces and installed Claude plugins"
@@ -4740,13 +4559,11 @@ claude-settings-check)
     echo "                  Exit 1 if remote Codex plugins differ from manifest"
     echo "  codex-plugins-export"
     echo "                  Replace manifest with current remote Codex plugins"
-    echo "  opencode-install Link AGENTS.md, skills, and generate OpenCode MCP config"
-    echo "  opencode-check   Exit 1 if OpenCode config is out of sync"
     echo "  pi-install       Link instructions, restore settings and packages"
     echo "  pi-packages-update Update installed Pi packages"
     echo "  pi-check         Exit 1 if Pi settings or packages drift"
     echo "  claude-install   Link AGENTS.md, generate Claude settings, install plugins and skills"
-    echo "  skills-update    Update global skills shared by Codex, Claude, Pi, and OpenCode"
+    echo "  skills-update    Update global skills shared by Codex, Claude, and Pi"
     echo "  claude-export    Sync installed Claude plugins/marketplaces into manifest"
     echo "  claude-prune     Remove Claude plugins/marketplaces not listed in manifest"
     echo "  skills-export    Strip live skill-lock into repo after skills add/update"

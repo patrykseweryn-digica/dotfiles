@@ -207,7 +207,7 @@
       ],
       "inventory": {
         "tools_by_group": {
-          "agents": 27,
+          "agents": 26,
           "core": 28
         },
         "tools": [
@@ -245,10 +245,6 @@
           },
           {
             "name": "Lavish AXI",
-            "group": "agents"
-          },
-          {
-            "name": "OpenCode",
             "group": "agents"
           },
           {
@@ -455,7 +451,6 @@
         "shared_skill_consumers": [
           "Codex",
           "Claude Code",
-          "OpenCode",
           "Pi"
         ],
         "skills_by_source": {

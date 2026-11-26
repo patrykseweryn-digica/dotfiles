@@ -41,7 +41,6 @@ Markdown
 MCP
 MCPorter
 OpenAI
-OpenCode
 Pi
 Prettier
 Pylint

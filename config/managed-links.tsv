@@ -22,5 +22,4 @@ agents|all|config/claude/statusline-command.sh|.claude/statusline-command.sh
 agents|all|config/claude/settings.local.json|.claude/settings.local.json
 agents|all|config/claude/output-styles|.claude/output-styles
 agents|all|config/claude/agents|.claude/agents
-agents|all|config/opencode/AGENTS.md|.config/opencode/AGENTS.md
 agents|all|config/pi/AGENTS.md|.pi/agent/AGENTS.md

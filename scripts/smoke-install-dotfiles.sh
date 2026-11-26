@@ -24,7 +24,6 @@ unset XDG_CONFIG_HOME DOTFILES_FIRSTMATE_HOME
 unset CODEX_HOME CODEX_CONFIG CODEX_SETTINGS_TEMPLATE CODEX_PLUGIN_MANIFEST
 unset CODEX_REMOTE_PLUGIN_CACHE CODEX_PLUGIN_LIST_FILE CODEX_MARKETPLACE_LIST_FILE
 unset CLAUDE_SETTINGS_FILE CLAUDE_USER_CONFIG CLAUDE_TEMPLATE_FILE CLAUDE_MANIFEST
-unset OPENCODE_CONFIG_DIR OPENCODE_CONFIG
 unset PI_CODING_AGENT_DIR PI_SETTINGS_FILE PI_SKILLS_DIR PI_MCP_CONFIG
 unset PI_SETTINGS_TEMPLATE PI_AGENTS_SOURCE SKILL_LOCK_LIVE SKILLS_CLI
 unset PLUGIN_MANIFEST MCP_SERVERS SKILL_LOCK_REPO
@@ -224,8 +223,6 @@ STUB
         export CODEX_MARKETPLACE_LIST_FILE="${tmp_dir}/codex-marketplace-state.json"
         printf '{"installed":[]}\n' >"$CODEX_PLUGIN_LIST_FILE"
         printf '{"marketplaces":[]}\n' >"$CODEX_MARKETPLACE_LIST_FILE"
-        export OPENCODE_CONFIG_DIR="${HOME}/.config/opencode"
-        export OPENCODE_CONFIG="${OPENCODE_CONFIG_DIR}/opencode.json"
         export DOTFILES_SKIP_SSH=true
         export DOTFILES_ENV_FILE="$env_file"
         export NPX_LOG="$npx_log"
@@ -482,8 +479,6 @@ STUB
         export CODEX_MARKETPLACE_LIST_FILE="${tmp_dir}/codex-marketplace-state.json"
         printf '{"installed":[]}\n' >"$CODEX_PLUGIN_LIST_FILE"
         printf '{"marketplaces":[]}\n' >"$CODEX_MARKETPLACE_LIST_FILE"
-        export OPENCODE_CONFIG_DIR="${HOME}/.config/opencode"
-        export OPENCODE_CONFIG="${OPENCODE_CONFIG_DIR}/opencode.json"
         export DOTFILES_SKIP_SSH=true
         export DOTFILES_ENV_FILE="$env_file"
         export NPX_LOG="$npx_log"
@@ -581,7 +576,6 @@ YAML
     [ -L "${home_dir}/.claude/settings.local.json" ] || fail "$os_name: missing Claude local settings symlink"
     [ -L "${home_dir}/.summarize/config.json" ] || fail "$os_name: missing summarize config symlink"
     [ -L "${home_dir}/.codex/AGENTS.md" ] || fail "$os_name: missing Codex instructions symlink"
-    [ -L "${home_dir}/.config/opencode/AGENTS.md" ] || fail "$os_name: missing OpenCode instructions symlink"
     [ -L "${home_dir}/.pi/agent/AGENTS.md" ] || fail "$os_name: missing Pi instructions symlink"
     [ -f "${home_dir}/.pi/agent/settings.json" ] || fail "$os_name: missing Pi settings"
     jq -e --slurpfile wanted "${DOTFILES_DIR}/config/pi/settings.json" '
@@ -616,7 +610,6 @@ YAML
     [ "$(find "${home_dir}/.pi/agent/extensions" -name terminal-title.ts | wc -l)" -eq 1 ] ||
         fail "Pi repeat install duplicated extension"
     [ -f "${home_dir}/.codex/config.toml" ] || fail "$os_name: missing Codex config"
-    [ -f "${home_dir}/.config/opencode/opencode.json" ] || fail "$os_name: missing OpenCode config"
 
     if [ -L "${home_dir}/.claude/settings.json" ]; then
         fail "$os_name: Claude settings must be generated as a plain file, not symlinked"

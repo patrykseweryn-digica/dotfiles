@@ -318,17 +318,6 @@
       ]
     },
     {
-      "allow_builds": [
-        "opencode-ai"
-      ],
-      "channel": "latest",
-      "command": "opencode",
-      "group": "agents",
-      "installer": "npm",
-      "name": "OpenCode",
-      "package": "opencode-ai"
-    },
-    {
       "channel": "latest",
       "command": "skills",
       "group": "agents",

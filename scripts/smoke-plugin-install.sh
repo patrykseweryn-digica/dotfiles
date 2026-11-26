@@ -111,7 +111,6 @@ for test_case in 'Linux-x86_64 empty' 'Linux-x86_64 partial' \
     run_install() {
         env -u XDG_CONFIG_HOME \
             -u CODEX_PLUGIN_LIST_FILE -u CODEX_MARKETPLACE_LIST_FILE \
-            -u OPENCODE_CONFIG_DIR -u OPENCODE_CONFIG \
             -u PI_MCP_CONFIG \
             -u PI_CODING_AGENT_DIR -u PI_SKILLS_DIR -u PI_SETTINGS_FILE \
             -u CLAUDE_SETTINGS_FILE -u CLAUDE_USER_CONFIG \

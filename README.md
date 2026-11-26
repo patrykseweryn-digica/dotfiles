@@ -70,10 +70,10 @@ retries within a bounded fetch operation. Skill staging authenticates with
 `GITHUB_TOKEN`, then `GH_TOKEN`, then the `gh` login; anonymous requests
 share a 60 per hour limit that one sync exhausts.
 Required document failures still stop staging before any runtime changes.
-`~/.claude/docs`, `~/.config/opencode/docs` and
-`~/.pi/agent/docs` link to it. A missing doc is a skills `UPDATE` in machine.
+`~/.claude/docs` and `~/.pi/agent/docs` link to it. A missing doc is a
+skills `UPDATE` in machine.
 `~/.agents/skills` is the one shared skill set. Codex, Cursor and Grok Build
-read it directly. Claude Code and OpenCode use per-skill symlinks. Pi uses
+read it directly. Claude Code uses per-skill symlinks. Pi uses
 one symlink to the shared directory, so external removals leave no stale entries.
 Every skill comes from an upstream lock entry through that same unpinned
 skills CLI install; personal skills live in `p-severin/skills`. The
@@ -446,7 +446,7 @@ publication.
 - `Makefile`: the same command menu for GNU Make, without `just`.
 - `install.sh`: full setup orchestrator.
 - `bootstrap.d/*`: install modules sourced by `install.sh`.
-- `sync-agents.sh`: sync Codex, Claude, Pi, OpenCode, MCP, plugins,
+- `sync-agents.sh`: sync Codex, Claude, Pi, MCP, plugins,
   skills.
 - `ssh.sh`: SSH keys and `~/.ssh/config` setup.
 - `scripts/smoke-*`: regression tests for installer behavior.
