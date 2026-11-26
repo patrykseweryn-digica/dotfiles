@@ -41,6 +41,7 @@ or claim Linux verification without a Linux run. Keep proof artifacts local.
 | --- | --- |
 | The lock owns skill names and paths. Do not duplicate its membership in tests. | `skills-preflight` checks each lock entry against current upstream in CI. |
 | Pi must not mirror individual shared skills. | `smoke-skill-install.sh` removes a shared skill and checks for stale Pi links. |
+| An existing issue body lives in `issues/<number>.md`. CI publishes it. | `issue-body-check` rejects a harness list that names a tool outside the install tree. |
 
 ## Maintaining this file
 

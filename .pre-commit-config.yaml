@@ -449,6 +449,17 @@ repos:
         pass_filenames: false
         include_deleted: true
         priority: 0
+      - id: issue-body-check
+        files: >-
+          (?x)^(?:config/install-tree\.toml|
+          issues/[0-9]+\.md|scripts/issue-bodies\.py)$
+        name: Issue body harness check
+        description: Reject a harness list that names a tool outside the tree
+        entry: uv run --no-project --script scripts/issue-bodies.py check
+        language: system
+        pass_filenames: false
+        include_deleted: true
+        priority: 0
       - id: install-tree-smoke
         # The tree's `files` entries must select this hook; see
         # scripts/smoke-hook-filters.py.
