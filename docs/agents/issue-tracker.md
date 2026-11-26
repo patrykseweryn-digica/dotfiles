@@ -3,14 +3,12 @@
 Scope: p-severin/dotfiles.
 Use the gh CLI with --repo p-severin/dotfiles.
 Issues, specs, and tickets live in GitHub Issues.
+Do not copy an issue body into this repository.
 
 Read the full issue body, labels, and comments before working.
 Publish one issue per approved ticket, blockers first.
 Apply ready-for-agent to fully specified implementation tickets.
 Do not modify or close a parent issue when publishing child tickets.
-Edit `issues/<number>.md` when that file exists.
-CI on master publishes the file to GitHub.
-Do not ask the operator to paste an issue body.
 
 ## Blocking
 

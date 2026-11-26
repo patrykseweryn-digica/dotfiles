@@ -49,6 +49,3 @@ For the dependency-audit regression, remove `scripts/groups.sh` from both the
 `local-update-smoke` inventory and its `files:` regex in the isolated checkout.
 Run `prek run hook-filters-smoke --all-files`; it must report
 `local-update-smoke: files filter misses scripts/groups.sh`.
-
-`issue-body-check` reads `issues/<number>.md` and the install tree.
-A harness list that names another tool fails the check.

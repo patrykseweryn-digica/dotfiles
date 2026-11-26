@@ -99,8 +99,6 @@ INPUTS = {
     "hook-filters-smoke": """scripts/smoke-hook-filters.py .pre-commit-config.yaml justfile
         config/managed-links.tsv config/install-tree.toml""",
     "menu-smoke": f"scripts/smoke-menu.sh scripts/menu.sh {GROUPS} justfile Makefile",
-    "issue-body-check": """scripts/issue-bodies.py config/install-tree.toml
-        issues/*.md""",
     "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py
         config/install-tree.toml config/managed-links.tsv Brewfile .agents/tool-versions.json
         .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json""",
