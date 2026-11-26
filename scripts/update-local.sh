@@ -205,8 +205,9 @@ while IFS=$'\t' read -r status category action message; do
     esac
 done <"$plan_file"
 
-group_phase core "core tools" env CORE_TOOLS_HAS_SUDO="${HAS_SUDO:-false}" \
-    "$CORE_TOOLS" update
+# Core tools detect sudo themselves, as in the machine check: sudo -n never
+# prompts, and a forced "no sudo" would skip system tools on every sync.
+group_phase core "core tools" "$CORE_TOOLS" update
 if group_selected agents; then
     refresh_phase "Node and agent tools" "$AGENT_TOOLS" update
     # The refresh activates Node only in its own process. Later phases and

@@ -193,6 +193,8 @@ cat >"${tmp_dir}/core-tools.sh" <<'STUB'
 #!/bin/bash
 set -eu
 printf 'core-tools %s\n' "$*" >>"$ACTION_LOG"
+# Record whether sync decides sudo or leaves the detection to core tools.
+printf 'core-tools sudo=%s\n' "${CORE_TOOLS_HAS_SUDO-detect}" >>"$ACTION_LOG"
 [ "$1" = update ]
 if [ ! -f "$HOME/.state/core-tools" ]; then
     touch "$HOME/.state/core-tools"
@@ -330,6 +332,9 @@ for action in 'core-tools update' 'agent-tools update' pi-packages-update \
     grep -Fx "$action" "$action_log" >/dev/null ||
         fail "independent phase was not attempted: $action"
 done
+# Machine check detects sudo in core tools; sync must not force "no sudo".
+grep -Fx 'core-tools sudo=detect' "$action_log" >/dev/null ||
+    fail "sync decided sudo instead of core tools: $(grep -F 'core-tools sudo=' "$action_log")"
 if grep -Fx plugins-update "$action_log" >/dev/null; then
     fail "dependent plugin versions ran after failed membership"
 fi

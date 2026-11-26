@@ -304,6 +304,7 @@ STUB
 cat >"$system_bin/sudo" <<'STUB'
 #!/bin/bash
 printf 'sudo %s\n' "$*" >>"$SYSTEM_LOG"
+[ "${1:-}" != -n ] || shift
 "$@"
 STUB
 chmod +x "$system_bin/apt-get" "$system_bin/sudo"
@@ -317,6 +318,19 @@ grep -Fx 'sudo apt-get install -y xclip' "$system_log" >/dev/null ||
     fail "sudo-aware install omitted xclip"
 grep -Fx 'sudo apt-get install -y gnupg' "$system_log" >/dev/null ||
     fail "sudo-aware install omitted gnupg"
+# Sync passes no sudo setting, like the machine check: core tools detect
+# passwordless sudo with sudo -n. Install and update share the detection.
+rm -f "$system_bin/xclip-fixture" "$system_bin/gpg-fixture"
+: >"$system_log"
+TOOL_INVENTORY="$brew_fixture" \
+    PATH="$system_bin:$PATH" SYSTEM_BIN="$system_bin" \
+    SYSTEM_LOG="$system_log" \
+    CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 \
+    "$CORE_TOOLS" install >/dev/null
+grep -Fx 'sudo -n true' "$system_log" >/dev/null ||
+    fail "core tools did not detect sudo without a setting"
+grep -Fx 'sudo apt-get install -y xclip' "$system_log" >/dev/null ||
+    fail "install with detected sudo omitted xclip"
 PATH="$system_bin:${SMOKE_BASE_PATH}" assert_xclip_plan Linux arm64 false \
     $'PASS\ttools\tnone\txclip is available'
 
