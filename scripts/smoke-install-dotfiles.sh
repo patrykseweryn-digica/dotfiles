@@ -159,7 +159,7 @@ smoke_tmux_plugins_install_after_setup_dotfiles() {
     home_dir="${tmp_dir}/home"
     stub_dir="${tmp_dir}/stubs"
     env_file="${tmp_dir}/dotfiles.env"
-    printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$env_file"
+    printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$env_file"
     npx_log="${tmp_dir}/npx.log"
     tmux_log="${tmp_dir}/tmux.log"
 
@@ -373,7 +373,7 @@ run_case() {
     stub_dir="${tmp_dir}/stubs"
     sync_log="${tmp_dir}/sync.log"
     env_file="${tmp_dir}/dotfiles.env"
-    printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$env_file"
+    printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$env_file"
     npx_log="${tmp_dir}/npx.log"
     pi_log="${tmp_dir}/pi.log"
 
@@ -568,7 +568,7 @@ YAML
         fail "$os_name: .zshrc backup lost drift"
     grep -F "[WARN] ${home_dir}/.zshrc differs from dotfiles source" \
         "$sync_log" >/dev/null || fail "$os_name: missing drift warning"
-    [ "$(cat "$env_file")" = 'DOTFILES_GROUPS=core,agents,desktop' ] ||
+    [ "$(cat "$env_file")" = 'DOTFILES_SELECTION=editors,dev,agents,apps,work' ] ||
         fail "$os_name: setup_dotfiles should not change the env file when sourced"
     [ -L "${home_dir}/${expected_code_dir}/settings.json" ] || fail "$os_name: missing VS Code settings symlink"
     [ -L "${home_dir}/${expected_ghostty_config}" ] || fail "$os_name: missing Ghostty config symlink"
@@ -632,7 +632,7 @@ smoke_node_activation_before_tools() {
 printf 'installed\n' >"$TOOLS_INSTALLED"
 STUB
     chmod +x "${task_dir}/node/bin/node" "${task_dir}/fixture/scripts/agent-tools.sh"
-    printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"${task_dir}/all-groups.env"
+    printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"${task_dir}/all-groups.env"
 
     for outcome in success failure; do
         rm -f "${task_dir}/installed"

@@ -58,7 +58,7 @@ trap 'rm -rf "$tmp_dir"' EXIT
 set_smoke_base_path "$tmp_dir"
 # The machine group setting must not change fixture results.
 export DOTFILES_ENV_FILE="${tmp_dir}/all-groups.env"
-printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$DOTFILES_ENV_FILE"
+printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
 home_dir="$tmp_dir/home"
 mkdir -p "$home_dir/.local/bin"
 mise_log="$tmp_dir/mise.log"
@@ -403,7 +403,7 @@ grouped="$tmp_dir/grouped.json"
 jq '.tools += [{"commands": ["demo-viewer"], "group": "desktop",
     "name": "demo-viewer", "scope": "core", "versionPolicy": "latest"}]' \
     "$INVENTORY" >"$grouped"
-printf 'DOTFILES_GROUPS=core\n' >"$tmp_dir/core.env"
+printf 'DOTFILES_SELECTION=\n' >"$tmp_dir/core.env"
 DOTFILES_ENV_FILE="$tmp_dir/core.env" TOOL_INVENTORY="$grouped" \
     CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
     "$CORE_TOOLS" plan >"$tmp_dir/grouped-plan"

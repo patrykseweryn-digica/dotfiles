@@ -14,10 +14,11 @@ mkdir -p "$(dirname "$DOTFILES_OPERATION_LOG")" &&
     : >"$DOTFILES_OPERATION_LOG" ||
     echo "[WARN] Could not reset operation log: $DOTFILES_OPERATION_LOG" >&2
 
-# Reject an invalid group setting before fetching or changing the machine.
+# Reject an invalid selection before fetching or changing the machine, and
+# write a translated old group setting once.
 # shellcheck source=scripts/groups.sh
 source "${default_dotfiles_dir}/scripts/groups.sh"
-if ! groups_load; then
+if ! selection_migrate; then
     echo "[RESULT] FAIL"
     exit 1
 fi

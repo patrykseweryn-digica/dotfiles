@@ -41,13 +41,20 @@ public_recipe_command() {
 }
 
 # Tests narrow PATH to stubs and SMOKE_BASE_PATH. Ubuntu 22.04 ships jq 1.6 in
-# /usr/bin, about ten times slower per call. Call this after creating the test
-# scratch directory: it links only the host jq there, before /usr/bin:/bin.
+# /usr/bin, about ten times slower per call, and Python 3.10, which cannot
+# read the install tree. Call this after creating the test scratch directory:
+# it links only the host jq and a Python 3.11 or newer there, before
+# /usr/bin:/bin.
 set_smoke_base_path() {
-    local jq_dir="$1/host-jq" jq_bin version
+    local jq_dir="$1/host-jq" jq_bin python_bin version
     jq_bin="$(command -v jq 2>/dev/null || true)"
     mkdir -p "$jq_dir"
     [ -z "$jq_bin" ] || ln -sf "$jq_bin" "${jq_dir}/jq"
+    python_bin="$(smoke_tree_python)" || {
+        echo "[ERROR] smoke tests need Python 3.11 or newer, or uv" >&2
+        exit 1
+    }
+    ln -sf "$python_bin" "${jq_dir}/python3"
     SMOKE_BASE_PATH="${jq_dir}:/usr/bin:/bin"
     export SMOKE_BASE_PATH
     version="$(PATH="$SMOKE_BASE_PATH" jq --version 2>/dev/null || true)"
@@ -56,4 +63,17 @@ set_smoke_base_path() {
         echo "[ERROR] smoke tests need jq 1.7 or newer in narrowed PATH; found '${version}'" >&2
         exit 1
     fi
+}
+
+# Print the absolute path of a host Python that reads the install tree.
+smoke_tree_python() {
+    local candidate
+    for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
+        candidate="$(command -v "$candidate" 2>/dev/null)" || continue
+        if "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    command -v uv >/dev/null 2>&1 && uv python find '>=3.11' 2>/dev/null
 }

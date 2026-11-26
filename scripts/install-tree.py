@@ -2,18 +2,29 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Install tree: give bash scripts config/install-tree.toml as JSON.
+"""Install tree: read config/install-tree.toml and resolve the selection.
 
-  install-tree.py json   Print {"nodes": [...]} in tree order for jq.
-  install-tree.py check  Compare the tree with the inventories.
+  install-tree.py json     Print {"nodes": [...]} in tree order for jq.
+  install-tree.py check    Compare the tree with the inventories.
+  install-tree.py select   Validate the selection; print the old groups and
+                           the selection, optionally after enable or disable.
+  install-tree.py show     Print the tree status (tree) or the top-level
+                           groups (menu).
+  install-tree.py choices  Print the groups that enable or disable offers.
 
 Skill, plugin and MCP elements come from their inventories; see the header
 of config/install-tree.toml. --root selects another checkout (tests).
+
+The selection is the DOTFILES_SELECTION value of the machine-local env file:
+comma-separated paths, where "-<path>" excludes a path. See SELECTION RULES.
 """
 
 import argparse
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -247,20 +258,402 @@ def check(root, nodes):
     return errors
 
 
+
+
+# SELECTION RULES
+#   - Selecting a branch selects all its descendants, also future ones.
+#   - "-<path>" excludes a descendant of a selected branch.
+#   - The most specific path wins.
+#   - Required nodes are always selected, cannot be excluded, and are never
+#     stored. A branch whose elements are all required counts as required.
+#   - An unknown path, or a path both selected and excluded, is an error.
+
+SETTING = "DOTFILES_SELECTION"
+OLD_SETTING = "DOTFILES_GROUPS"
+OLD_GROUPS = ("core", "agents", "desktop")
+# Old group -> selected paths. Every old setting also selects MIGRATED.
+MIGRATION = {
+    "core": ("dev/lint", "dev/hooks"),
+    "agents": ("agents", "dev"),
+    "desktop": ("editors/vscode", "apps"),
+}
+MIGRATED = ("work/identity",)
+# Old group -> branches. Install and sync still ask for old groups until
+# each step reads its own node: an old group is selected when any element
+# below one of its branches is selected. Core is always selected.
+GROUP_BRANCHES = {"agents": ("agents",), "desktop": ("editors/vscode", "apps")}
+CONDITION_TEXT = {
+    "screen": "needs a screen",
+    "sudo": "needs sudo",
+    "darwin": "macOS only",
+    "linux": "Linux only",
+}
+SESSION_DIRS = ("/usr/share/xsessions", "/usr/share/wayland-sessions")
+
+
+class SelectionError(Exception):
+    """A selection or a command path that must stop before any change."""
+
+
+def lineage(path):
+    """Yield the path and its ancestors, nearest first."""
+    while path:
+        yield path
+        path = path.rpartition("/")[0]
+
+
+def format_selection(entries):
+    return ",".join(("" if include else "-") + path for path, include in entries.items())
+
+
+def command(*words):
+    """Print a public command in the syntax of the calling runner."""
+    if os.environ.get("DOTFILES_RUNNER") == "make" and len(words) > 1:
+        return f"make {words[0]} path={words[1]}"
+    return " ".join((os.environ.get("DOTFILES_RUNNER") or "just", *words))
+
+
+class Resolver:
+    """Resolve the tree, the selection and the machine facts per node."""
+
+    def __init__(self, nodes, facts=None):
+        self.nodes = {node["path"]: node for node in nodes}
+        self.order = [node["path"] for node in nodes]
+        self.facts = facts or {}
+        self.entries = {}
+        self.elements = {path: [] for path in self.order}
+        for node in nodes:
+            if not node["branch"]:
+                for path in lineage(node["parent"] or ""):
+                    self.elements[path].append(node["path"])
+
+    def required(self, path):
+        if any(self.nodes[other]["required"] for other in lineage(path)):
+            return True
+        elements = self.elements[path]
+        return bool(elements) and all(self.required(other) for other in elements)
+
+    def inherited(self, path, entries):
+        """Return the nearest stored choice above the path, or False."""
+        for other in lineage(path.rpartition("/")[0]):
+            if other in entries:
+                return entries[other]
+        return False
+
+    def chosen(self, path):
+        """Return whether the selection rules choose one node."""
+        if path in self.entries:
+            return self.required(path) or self.entries[path]
+        return self.required(path) or self.inherited(path, self.entries)
+
+    def count(self, path):
+        """Return (chosen elements, all elements) below a node."""
+        elements = self.elements[path]
+        return sum(self.chosen(other) for other in elements), len(elements)
+
+    def collect(self, path, key):
+        """Return the values of a list key along the lineage, root first."""
+        values = []
+        for other in reversed(list(lineage(path))):
+            values += [v for v in self.nodes[other][key] if v not in values]
+        return values
+
+    def status(self, path):
+        """Return (state, reason): on, off, partial, condition or requires."""
+        if self.elements[path]:
+            chosen, total = self.count(path)
+            state = "off" if not chosen else "on" if chosen == total else "partial"
+        else:
+            state = "on" if self.chosen(path) else "off"
+        if state == "off":
+            return state, ""
+        unmet = [c for c in self.collect(path, "conditions") if not self.facts.get(c)]
+        if unmet:
+            return "condition", ", ".join(CONDITION_TEXT[c] for c in unmet)
+        for other in self.collect(path, "requires"):
+            if not self.usable(other, {path}):
+                return "requires", f"requires {other}"
+        return state, ""
+
+    def usable(self, path, visiting):
+        """Return whether a dependency installs: it or an element is on."""
+        if path in visiting:
+            return False
+        visiting = visiting | {path}
+        elements = self.elements[path] or [path]
+        for element in elements:
+            if not self.chosen(element):
+                continue
+            if any(not self.facts.get(c) for c in self.collect(element, "conditions")):
+                continue
+            if all(self.usable(other, visiting) for other in self.collect(element, "requires")):
+                return True
+        return False
+
+    # Selection ----------------------------------------------------------
+
+    def parse(self, text, where):
+        """Return {path: include} from "a,-b/c"; raise SelectionError."""
+        entries = {}
+        for word in re.split(r"[\s,]+", text.strip()):
+            if not word:
+                continue
+            include = not word.startswith("-")
+            path = word.removeprefix("-")
+            if path not in self.nodes:
+                raise SelectionError(
+                    f'Unknown install tree path "{path}" in {where}. '
+                    f"Run: {command('groups')}"
+                )
+            if entries.get(path, include) != include:
+                raise SelectionError(f'"{path}" is both selected and excluded in {where}')
+            if not include and self.required(path):
+                raise SelectionError(f"{path} is required; it cannot be excluded ({where})")
+            entries[path] = include
+        return entries
+
+    def migrate(self, text, where):
+        """Translate an old group setting into selection entries."""
+        groups = [word for word in re.split(r"[\s,]+", text.strip()) if word]
+        for group in groups:
+            if group not in OLD_GROUPS:
+                raise SelectionError(
+                    f'Unknown install group "{group}" in {OLD_SETTING} ({where}). '
+                    f"Use: {', '.join(OLD_GROUPS)}"
+                )
+        if groups and "core" not in groups:
+            raise SelectionError(f"{OLD_SETTING} must include core ({where}): {text}")
+        paths = [p for group in groups or ["core"] for p in MIGRATION[group]]
+        return dict.fromkeys([*paths, *MIGRATED], True)
+
+    def normalize(self, entries):
+        """Return the shortest entries in tree order with the same result."""
+        result = {}
+        for path in self.order:
+            if path in entries and not self.required(path):
+                if entries[path] != self.inherited(path, result):
+                    result[path] = entries[path]
+        return result
+
+    def load(self, entries):
+        self.entries = self.normalize(entries)
+
+    def change(self, action, path):
+        """Return the entries after `enable` or `disable` of one path."""
+        if path not in self.nodes:
+            raise SelectionError(
+                f'Unknown install tree path "{path}". Run: {command("groups")}'
+            )
+        if action == "disable" and self.required(path):
+            raise SelectionError(f"{path} is required; it cannot be disabled")
+        entries = {
+            other: include
+            for other, include in self.entries.items()
+            if other != path and not other.startswith(path + "/")
+        }
+        entries[path] = action == "enable"
+        return self.normalize(entries)
+
+    def old_groups(self):
+        groups = ["core"]
+        for group, branches in GROUP_BRANCHES.items():
+            if any(self.count(branch)[0] for branch in branches):
+                groups.append(group)
+        return groups
+
+
+def machine_facts():
+    """Return the conditions this machine meets.
+
+    DOTFILES_PLATFORM, DOTFILES_SCREEN and HAS_SUDO (true or false) replace
+    the detection, for example in tests.
+    """
+    platform = os.environ.get("DOTFILES_PLATFORM") or (
+        "darwin" if sys.platform == "darwin" else "linux"
+    )
+    screen = os.environ.get("DOTFILES_SCREEN")
+    if screen:
+        has_screen = screen == "yes"
+    else:
+        # An installed graphical environment counts, also over SSH.
+        has_screen = platform == "darwin" or any(
+            any(Path(directory).glob("*.desktop")) for directory in SESSION_DIRS
+        )
+    sudo = os.environ.get("HAS_SUDO")
+    if sudo in ("true", "false"):
+        has_sudo = sudo == "true"
+    else:
+        has_sudo = bool(shutil.which("sudo")) and (
+            subprocess.run(
+                ["sudo", "-n", "true"], capture_output=True, check=False
+            ).returncode
+            == 0
+        )
+    return {
+        "screen": has_screen,
+        "sudo": has_sudo,
+        "darwin": platform == "darwin",
+        "linux": platform == "linux",
+    }
+
+
+class Styles:
+    def __init__(self, color):
+        codes = {"bold": "1", "green": "32", "yellow": "33", "dim": "2", "reset": "0"}
+        for name, code in codes.items():
+            setattr(self, name, f"\033[{code}m" if color else "")
+
+
+MARKS = {"on": "✓", "off": "○", "partial": "~", "condition": "!", "requires": "!"}
+WIDTH = 79
+
+
+def render_rows(resolver, paths, styles):
+    """Return aligned rows: mark, path, count and a note, within WIDTH."""
+    rows = []
+    for path in paths:
+        state, reason = resolver.status(path)
+        depth = path.count("/")
+        if resolver.elements[path]:
+            chosen, total = resolver.count(path)
+            count = f"{chosen} of {total}"
+        else:
+            count = ""
+        if reason:
+            note = reason
+        elif resolver.required(path):
+            note = "required"
+        else:
+            note = resolver.nodes[path]["label"]
+        rows.append((state, "  " * depth + path, count, note))
+    name_width = max(len(row[1]) for row in rows)
+    count_width = max(len(row[2]) for row in rows)
+    lines = []
+    for state, name, count, note in rows:
+        color = {"on": styles.green, "off": styles.dim}.get(state, styles.yellow)
+        text = f"{name:<{name_width}}  {count:<{count_width}}  "
+        room = WIDTH - 6 - len(text)
+        if len(note) > room:
+            note = note[: max(room - 1, 0)] + "…"
+        lines.append(f"    {color}{MARKS[state]}{styles.reset} {text}{styles.dim}{note}{styles.reset}".rstrip())
+    return lines
+
+
+def tree_paths(resolver):
+    """Return the paths `groups` shows: top-level groups, and the children
+    of each shown branch whose descendants differ in status."""
+    shown = []
+    children = {}
+    for path in resolver.order:
+        children.setdefault(path.rpartition("/")[0], []).append(path)
+
+    def mixed(path):
+        below = [*resolver.elements[path], *children.get(path, [])]
+        return len({resolver.status(other) for other in below}) > 1
+
+    def visit(path):
+        shown.append(path)
+        if mixed(path):
+            for child in children[path]:
+                visit(child)
+
+    for path in children[""]:
+        visit(path)
+    return shown
+
+
+def show(resolver, view, styles):
+    top = [path for path in resolver.order if "/" not in path]
+    chosen = sum(resolver.count(path)[0] for path in top)
+    total = sum(resolver.count(path)[1] for path in top)
+    if view == "menu":
+        print(f"{styles.bold}dotfiles - {chosen} of {total} elements selected{styles.reset}")
+        print("\n".join(render_rows(resolver, top, styles)))
+        return
+    print(f"{styles.bold}Install tree - {chosen} of {total} elements selected{styles.reset}")
+    print("\n".join(render_rows(resolver, tree_paths(resolver), styles)))
+    print(
+        f"\nChange: {command('enable', '<path>')}, {command('disable', '<path>')}"
+    )
+
+
+def choices(resolver, action):
+    """Return top-level groups that enable or disable can change."""
+    result = []
+    for path in resolver.order:
+        if "/" in path or resolver.required(path):
+            continue
+        optional = [
+            element
+            for element in resolver.elements[path] or [path]
+            if not resolver.required(element)
+        ]
+        chosen = sum(resolver.chosen(element) for element in optional)
+        if (action == "enable" and chosen < len(optional)) or (
+            action == "disable" and chosen
+        ):
+            result.append((path, resolver.nodes[path]["label"]))
+    return result
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("json", "check"))
-    parser.add_argument(
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
+    root = argparse.ArgumentParser(add_help=False)
+    root.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parents[1]
     )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("json", parents=[root])
+    commands.add_parser("check", parents=[root])
+    selection = argparse.ArgumentParser(add_help=False, parents=[root])
+    setting = selection.add_mutually_exclusive_group(required=True)
+    setting.add_argument("--selection", help=f"the {SETTING} value")
+    setting.add_argument("--groups", help=f"an old {OLD_SETTING} value to migrate")
+    selection.add_argument("--env-file", default="the env file", help="for errors")
+    select = commands.add_parser("select", parents=[selection])
+    select.add_argument("--enable", metavar="PATH")
+    select.add_argument("--disable", metavar="PATH")
+    view = commands.add_parser("show", parents=[selection])
+    view.add_argument("view", choices=("tree", "menu"))
+    view.add_argument("--color", action="store_true")
+    choose = commands.add_parser("choices", parents=[selection])
+    choose.add_argument("action", choices=("enable", "disable"))
     args = parser.parse_args()
+
     nodes, errors = build(args.root)
-    errors += check(args.root, nodes)
+    if args.command in ("json", "check"):
+        errors += check(args.root, nodes)
     if errors:
         sys.exit("\n".join(f"[ERROR] {TREE}: {error}" for error in errors))
     if args.command == "json":
         json.dump({"nodes": nodes}, sys.stdout, indent=2)
         print()
+    if args.command in ("json", "check"):
+        return
+
+    facts = machine_facts() if args.command == "show" else None
+    resolver = Resolver(nodes, facts)
+    try:
+        if args.selection is not None:
+            entries = resolver.parse(args.selection, f"{SETTING} ({args.env_file})")
+        else:
+            entries = resolver.migrate(args.groups, args.env_file)
+        resolver.load(entries)
+        if args.command == "select":
+            print(f"groups\t{' '.join(resolver.old_groups())}")
+            print(f"before\t{format_selection(resolver.entries)}")
+            if args.enable or args.disable:
+                action = "enable" if args.enable else "disable"
+                resolver.load(resolver.change(action, args.enable or args.disable))
+                print(f"groups\t{' '.join(resolver.old_groups())}")
+            print(f"selection\t{format_selection(resolver.entries)}")
+        elif args.command == "show":
+            show(resolver, args.view, Styles(args.color))
+        else:
+            for path, label in choices(resolver, args.action):
+                print(f"{path}\t{label}")
+    except SelectionError as error:
+        sys.exit(f"[ERROR] {error}")
 
 
 if __name__ == "__main__":

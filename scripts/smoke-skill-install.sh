@@ -541,7 +541,7 @@ test "$(readlink "$update_home/.pi/agent/skills")" = "$update_home/.agents/skill
     git -C "$publisher" commit -qm 'test: manage two skills'
     git clone -q "$publisher" "$client"
 
-    printf 'DOTFILES_GROUPS=core,agents\n' >"$task_dir/groups.env"
+    printf 'DOTFILES_SELECTION=dev,agents\n' >"$task_dir/groups.env"
     printf 'activate_node() { :; }\n' >"$task_dir/upgrade-install.sh"
     printf '#!/bin/bash\nexit 0\n' >"$task_dir/upgrade-tools"
     cat >"$task_dir/upgrade-plan" <<'STUB'

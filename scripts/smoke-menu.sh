@@ -1,15 +1,15 @@
 #!/bin/bash
 # Check the default command menu of `just` and `make help`. Both pipe their
-# command list into scripts/menu.sh, which prints the install group status.
-# This script checks that:
-#   - `make help` works without just and names make commands in the status;
+# command list into scripts/menu.sh, which prints the top-level install
+# groups with "n of m" selected elements. This script checks that:
+#   - `make help` works without just;
 #   - colors follow NO_COLOR and JUST_COLOR, lines stay below 80 columns,
 #     and the descriptions of each list share one column;
 #   - `just` shows the `just --list --unsorted` commands, with an optional
-#     argument as `[group]` instead of `group=""`;
+#     argument as `[path]` instead of `path=""`;
 #   - `make help` lists the same groups, commands and descriptions as just.
 #     Make spells just arguments differently:
-#       group=""         -> [group=NAME]
+#       path=""          -> [path=PATH]
 #       name             -> name=NAME
 #       export *args     -> export
 #       `export skills`  -> `export-skills`
@@ -27,7 +27,7 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 unset DOTFILES_RUNNER group NO_COLOR JUST_COLOR
 export DOTFILES_ENV_FILE="${tmp_dir}/groups.env"
-printf '%s\n' 'DOTFILES_GROUPS=core,agents' >"$DOTFILES_ENV_FILE"
+printf '%s\n' 'DOTFILES_SELECTION=dev,agents,-agents/mcp/exa' >"$DOTFILES_ENV_FILE"
 
 # Make must not need just: a just on PATH records the call and fails.
 mkdir -p "${tmp_dir}/stubs"
@@ -58,29 +58,35 @@ squeeze() {
     sed -E 's/  +#/ #/'
 }
 
-# The status names the selection and the runner's own commands. Hints and
-# descriptions each start in one column, and no line reaches 80 columns.
+# The status names every top-level group with "n of m" and a mark, in one
+# count column. Descriptions start in one column; no line reaches 80 columns.
 check_menu() {
-    local runner="$1" text="$2" enable="$3" disable="$4" head long
+    local runner="$1" text="$2" head long
     [[ "$text" != *$'\033'* ]] || fail "piped $runner menu has colors"
     head="$(printf '%s\n' "$text" | status)"
-    printf '%s\n' "$head" | grep -Fx 'dotfiles - 2 of 3 install groups selected' \
-        >/dev/null || fail "$runner menu does not count the selected groups"
-    for row in "✓ core .* required" "✓ agents .* ${disable}" \
-        "○ desktop .* ${enable}"; do
+    printf '%s\n' "$head" | grep -Ex 'dotfiles - [0-9]+ of [0-9]+ elements selected' \
+        >/dev/null || fail "$runner menu does not count the selected elements"
+    for row in '✓ shell +[0-9]+ of [0-9]+ +required' \
+        '✓ dev +[0-9]+ of [0-9]+ +Development tools' \
+        '~ agents +[0-9]+ of [0-9]+ +AI agents' \
+        '○ apps +0 of [0-9]+ +Applications' \
+        '✓ git .*' '✓ ssh .*' '✓ cli .*' '~ editors .*' '○ work .*'; do
         printf '%s\n' "$head" | grep -Ex "    ${row}" >/dev/null ||
             fail "$runner menu has no group row: ${row}"
     done
+    [ "$(printf '%s\n' "$head" | grep -cE '^    (✓|○|~|!) ')" -eq 9 ] ||
+        fail "$runner menu does not show exactly the nine top-level groups"
     printf '%s\n' "$head" |
         grep -Fx "New machine: run \`${runner} install\`, then \`${runner} machine\`." \
             >/dev/null || fail "$runner menu does not name the first step"
-    [ "$(printf '%s\n' "$head" | awk '/^    (✓|○) / {
-        print index($0, "required") + index($0, "'"$runner"' ")
-    }' | sort -u | wc -l)" -eq 1 ] || fail "$runner menu hints are not aligned"
+    # Count each mark as one column; awk may count bytes.
+    [ "$(printf '%s\n' "$head" | sed -e 's/✓/x/g' -e 's/○/x/g' |
+        LC_ALL=C awk '/^    [x~!] / { print match($0, /[0-9]+ of [0-9]+/) }' |
+        sort -u | wc -l)" -eq 1 ] || fail "$runner menu counts are not aligned"
     [ "$(printf '%s\n' "$text" | commands | awk '/ # / { print index($0, " # ") }' |
         sort -u | wc -l)" -eq 1 ] ||
         fail "$runner menu descriptions are not aligned"
-    # Count the two marks as one column each.
+    # Count each mark as one column.
     long="$(printf '%s\n' "$text" | sed -e 's/✓/x/g' -e 's/○/x/g' |
         LC_ALL=C awk 'length($0) >= 80')"
     [ -z "$long" ] || fail "$runner menu line has 80 or more columns: ${long}"
@@ -89,8 +95,7 @@ check_menu() {
 make_help="$(run_make help)"
 [ ! -e "${tmp_dir}/just-called" ] || fail "make help called just"
 [ "$(run_make)" = "$make_help" ] || fail "make without a target must print help"
-check_menu make "$make_help" 'make enable group=desktop' \
-    'make disable group=agents'
+check_menu make "$make_help"
 
 colored="$(JUST_COLOR=always run_make help)"
 [[ "$colored" == *$'\033[32m✓'* && "$colored" == *$'\033[1m[start]'* ]] ||
@@ -100,10 +105,10 @@ colored="$(NO_COLOR=1 JUST_COLOR=always run_make help)"
     fail "NO_COLOR did not turn off the make help colors"
 
 # An invalid setting shows its error, and the command list still follows.
-printf '%s\n' 'DOTFILES_GROUPS=core,gaming' >"${tmp_dir}/invalid.env"
+printf '%s\n' 'DOTFILES_SELECTION=agents,gaming' >"${tmp_dir}/invalid.env"
 invalid="$(DOTFILES_ENV_FILE="${tmp_dir}/invalid.env" run_make help 2>&1)" ||
     fail "make help failed for an invalid setting"
-[[ "$invalid" == *'Unknown install group "gaming"'* ]] ||
+[[ "$invalid" == *'Unknown install tree path "gaming"'* ]] ||
     fail "make help hid the invalid setting"
 [ "$(printf '%s\n' "$invalid" | commands)" = "$(printf '%s\n' "$make_help" | commands)" ] ||
     fail "make help lost the command list for an invalid setting"
@@ -117,7 +122,7 @@ targets="$(
 for target in $targets; do
     grep -q "^${target}:" "${DOTFILES_DIR}/Makefile" ||
         fail "make help lists a target without a rule: ${target}"
-    run_make -n "$target" group=probe >/dev/null ||
+    run_make -n "$target" path=probe >/dev/null ||
         fail "make cannot plan target: ${target}"
 done
 
@@ -128,9 +133,9 @@ fi
 
 just_list="$(run_just --list --unsorted --list-heading '' --color never)"
 just_menu="$(run_just)"
-check_menu just "$just_menu" 'just enable desktop' 'just disable agents'
-run_just groups | grep -Fx 'Install groups - 2 of 3 selected' >/dev/null ||
-    fail "just groups does not count the selected groups"
+check_menu just "$just_menu"
+run_just groups | grep -Ex 'Install tree - [0-9]+ of [0-9]+ elements selected' \
+    >/dev/null || fail "just groups does not count the selected elements"
 colored="$(JUST_COLOR=always run_just)"
 [[ "$colored" == *$'\033[1mCommands'* ]] ||
     fail "JUST_COLOR=always did not color the just menu"
@@ -151,7 +156,7 @@ just_words() {
                 if (runner == "just") {
                     line = line " " (optional ? "[" name "]" : word)
                 } else if (word !~ /^[*+]/) {
-                    line = line " " (optional ? "[" name "=NAME]" : name "=NAME")
+                    line = line " " (optional ? "[" name "=" toupper(name) "]" : name "=" toupper(name))
                 }
             }
             doc = parts[2]

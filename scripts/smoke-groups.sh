@@ -1,7 +1,9 @@
 #!/bin/bash
-# Drive public Make commands with
-# these group settings: no setting (core only), core only, all groups,
-# an unknown group, and a list without core.
+# Drive public Make commands with these selections: no setting (migrates to
+# required nodes, dev/lint, dev/hooks and work/identity), required nodes
+# only, all groups, an unknown path, and an excluded required node. Old
+# DOTFILES_GROUPS settings migrate once. Install and sync still skip by the
+# old groups core, agents and desktop, which the resolver answers.
 set -eu
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -44,10 +46,12 @@ write_env() {
         'EDITOR=vim' "$@" >"$file"
 }
 write_env "${tmp_dir}/none.env"
-write_env "${tmp_dir}/core.env" 'DOTFILES_GROUPS=core'
-write_env "${tmp_dir}/all.env" 'DOTFILES_GROUPS=core,agents,desktop'
-write_env "${tmp_dir}/unknown.env" 'DOTFILES_GROUPS="core, gaming"'
-write_env "${tmp_dir}/no-core.env" 'DOTFILES_GROUPS=agents'
+write_env "${tmp_dir}/core.env" 'DOTFILES_SELECTION='
+write_env "${tmp_dir}/all.env" 'DOTFILES_SELECTION=editors,dev,agents,apps,work'
+write_env "${tmp_dir}/unknown.env" 'DOTFILES_SELECTION="dev, gaming"'
+write_env "${tmp_dir}/required.env" 'DOTFILES_SELECTION=agents,-cli/files/bat'
+write_env "${tmp_dir}/old-unknown.env" 'DOTFILES_GROUPS="core, gaming"'
+write_env "${tmp_dir}/old-no-core.env" 'DOTFILES_GROUPS=agents'
 
 case "$(uname -s)" in
 Darwin) ghostty_target='Library/Application Support/com.mitchellh.ghostty/config.ghostty' ;;
@@ -107,7 +111,7 @@ all_steps='uv zsh oh-my-zsh cli-tools fonts node developer-tools
 terminal-colors macos-apps tmux-plugins firstmate agent-apps agent-config'
 core_steps='uv zsh oh-my-zsh cli-tools tmux-plugins'
 
-for case_name in none core all unknown no-core; do
+for case_name in none core all unknown required old-unknown old-no-core; do
     mkdir -p "${tmp_dir}/${case_name}-home"
 done
 
@@ -127,7 +131,8 @@ done
 reject_log install 'is not selected' "install with all groups skipped a group"
 echo "[INFO] install: all groups install every element"
 
-# Core only, and no setting, install core elements and name skipped groups.
+# Required nodes only, and no setting, install core elements and name
+# skipped groups. No setting migrates once.
 for case_name in core none; do
     : >"$calls"
     run_install "$case_name" || {
@@ -163,27 +168,74 @@ for case_name in core none; do
         fail "$case_name install summary omitted the skipped group"
     grep -F 'network ' "$calls" && fail "$case_name install used the network"
 done
-echo "[INFO] install: core only and no setting skip agents and desktop"
+expect_log install '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
+    "install without a setting did not print the migrated selection"
+grep -Fx 'DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
+    "${tmp_dir}/none.env" >/dev/null ||
+    fail "install without a setting did not write the migrated selection"
+echo "[INFO] install: required only and no setting skip agents and desktop"
 
-# Invalid settings fail before any machine change.
-for case_name in unknown no-core; do
+# Invalid selections and old settings fail before any machine change.
+for case_name in unknown required old-unknown old-no-core; do
     : >"$calls"
+    cp "${tmp_dir}/${case_name}.env" "${tmp_dir}/before.env"
     if run_install "$case_name"; then
-        fail "$case_name group setting passed install"
+        fail "$case_name selection passed install"
     fi
-    [ ! -s "$calls" ] || fail "$case_name group setting changed the machine"
+    [ ! -s "$calls" ] || fail "$case_name selection changed the machine"
     [ -z "$(ls -A "${tmp_dir}/${case_name}-home")" ] ||
-        fail "$case_name group setting changed HOME"
+        fail "$case_name selection changed HOME"
+    cmp -s "${tmp_dir}/${case_name}.env" "${tmp_dir}/before.env" ||
+        fail "$case_name selection changed the env file"
 done
 run_install unknown || true
+expect_log install '[ERROR] Unknown install tree path "gaming" in DOTFILES_SELECTION' \
+    "unknown path error is unclear"
+run_install required || true
+expect_log install '[ERROR] cli/files/bat is required; it cannot be excluded' \
+    "excluded required node error is unclear"
+run_install old-unknown || true
 expect_log install '[ERROR] Unknown install group "gaming" in DOTFILES_GROUPS' \
-    "unknown group error is unclear"
+    "unknown old group error is unclear"
 expect_log install 'Use: core, agents, desktop' \
-    "unknown group error omitted valid groups"
-run_install no-core || true
+    "unknown old group error omitted valid groups"
+run_install old-no-core || true
 expect_log install '[ERROR] DOTFILES_GROUPS must include core' \
-    "missing core error is unclear"
-echo "[INFO] install: invalid groups fail before changes"
+    "old setting without core error is unclear"
+echo "[INFO] install: invalid selections fail before changes"
+
+# Each old group setting migrates once, keeps its install steps, and prints
+# the new selection.
+while IFS='|' read -r old selection steps; do
+    case_name="old-${old//,/-}"
+    write_env "${tmp_dir}/${case_name}.env" "DOTFILES_GROUPS=${old}"
+    mkdir -p "${tmp_dir}/${case_name}-home"
+    : >"$calls"
+    run_install "$case_name" || {
+        cat "${tmp_dir}/install.log" >&2
+        fail "install with DOTFILES_GROUPS=${old} failed"
+    }
+    expect_log install "[INFO] Migrated DOTFILES_GROUPS=${old} to DOTFILES_SELECTION=${selection}" \
+        "DOTFILES_GROUPS=${old} did not print the migrated selection"
+    [ "$(grep -E '^DOTFILES_(GROUPS|SELECTION)=' "${tmp_dir}/${case_name}.env")" = \
+        "DOTFILES_SELECTION=${selection}" ] ||
+        fail "DOTFILES_GROUPS=${old} did not migrate to ${selection}"
+    for name in $steps; do
+        grep -Fx "step $name" "$calls" >/dev/null ||
+            fail "DOTFILES_GROUPS=${old} lost install step: $name"
+    done
+    cp "${tmp_dir}/${case_name}.env" "${tmp_dir}/before.env"
+    run_install "$case_name" || fail "second install after migration failed"
+    reject_log install 'Migrated' "install migrated DOTFILES_GROUPS=${old} twice"
+    cmp -s "${tmp_dir}/${case_name}.env" "${tmp_dir}/before.env" ||
+        fail "second install rewrote the migrated env file"
+done <<'CASES'
+core|dev/lint,dev/hooks,work/identity|cli-tools
+core,agents|dev,agents,work/identity|cli-tools node developer-tools agent-config
+core,desktop|editors/vscode,dev/lint,dev/hooks,apps,work/identity|cli-tools fonts macos-apps
+core,agents,desktop|editors/vscode,dev,agents,apps,work/identity|cli-tools node fonts agent-config
+CASES
+echo "[INFO] install: old group settings migrate once"
 
 # Doctor: real planners. Core tools are simulated without mise.
 cat >"${stub_dir}/core-tools" <<'STUB'
@@ -281,10 +333,10 @@ run_doctor none all || {
     cat "${tmp_dir}/doctor.log" >&2
     fail "doctor failed for installed groups that are not selected"
 }
-for group in agents desktop; do
-    grep -Fx "[SKIP] groups: Group ${group} is installed but not selected; dotfiles do not update it. Run: make enable group=${group}" \
-        "${tmp_dir}/doctor.log" >/dev/null ||
-        fail "doctor did not name installed group $group"
+for notice in 'agents is installed but not selected; dotfiles do not update it. Run: make enable path=agents' \
+    'desktop is installed but not selected; dotfiles do not update it. Run: make enable path=editors/vscode; make enable path=apps'; do
+    grep -Fx "[SKIP] groups: Group ${notice}" "${tmp_dir}/doctor.log" >/dev/null ||
+        fail "doctor did not name the installed group: ${notice}"
 done
 [ "$(grep -c '] groups:' "${tmp_dir}/doctor.log")" -eq 2 ] ||
     fail "doctor printed an unexpected number of group notices"
@@ -295,11 +347,11 @@ reject_log doctor '] groups:' "doctor named a group that is not installed"
 echo "[INFO] doctor: installed unselected groups get one notice each"
 
 : >"$calls"
-if run_doctor unknown; then fail "doctor accepted an unknown group"; fi
-expect_log doctor '[ERROR] Unknown install group "gaming"' \
-    "doctor did not explain the unknown group"
-[ ! -s "$calls" ] || fail "doctor planned with an unknown group"
-echo "[INFO] doctor: unknown group fails clearly"
+if run_doctor unknown; then fail "doctor accepted an unknown path"; fi
+expect_log doctor '[ERROR] Unknown install tree path "gaming"' \
+    "doctor did not explain the unknown path"
+[ ! -s "$calls" ] || fail "doctor planned with an unknown path"
+echo "[INFO] doctor: unknown path fails clearly"
 
 # Sync: a fixture checkout with one upstream commit to fast-forward.
 remote_dir="${tmp_dir}/remote.git"
@@ -340,13 +392,13 @@ run_sync() {
 }
 
 : >"$calls"
-if run_sync unknown; then fail "sync accepted an unknown group"; fi
-expect_log sync '[ERROR] Unknown install group "gaming"' \
-    "sync did not explain the unknown group"
+if run_sync unknown; then fail "sync accepted an unknown path"; fi
+expect_log sync '[ERROR] Unknown install tree path "gaming"' \
+    "sync did not explain the unknown path"
 expect_log sync '[RESULT] FAIL' "sync omitted its failed result"
-[ ! -e "${checkout}/upstream" ] || fail "sync pulled before group validation"
-[ ! -s "$calls" ] || fail "sync changed the machine with an unknown group"
-echo "[INFO] sync: unknown group fails before fetch"
+[ ! -e "${checkout}/upstream" ] || fail "sync pulled before selection validation"
+[ ! -s "$calls" ] || fail "sync changed the machine with an unknown path"
+echo "[INFO] sync: unknown path fails before fetch"
 
 : >"$calls"
 run_sync core || {
@@ -379,6 +431,7 @@ echo "[INFO] sync: all groups refresh every group"
 
 git -C "$publisher" commit --quiet --allow-empty -m "test: last upstream"
 git -C "$publisher" push --quiet
+write_env "${tmp_dir}/none.env"
 : >"$calls"
 run_sync none || {
     cat "${tmp_dir}/sync.log" >&2
@@ -387,12 +440,14 @@ run_sync none || {
 expect_log sync '[SKIP] Node and agent tools: group agents is not selected' \
     "sync without a setting did not skip agents"
 expect_log sync '[RESULT] PASS' "sync without a setting did not pass"
-echo "[INFO] sync: no setting refreshes core only"
+expect_log sync '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
+    "sync without a setting did not migrate it"
+echo "[INFO] sync: no setting migrates and refreshes core only"
 
 # Group commands: the fixture checkout runs the real group script and logs
 # install runs.
 mkdir -p "${tmp_dir}/fixture/scripts"
-for script in groups.sh managed-links.sh; do
+for script in groups.sh managed-links.sh install-tree.py; do
     ln -s "${DOTFILES_DIR}/scripts/${script}" \
         "${tmp_dir}/fixture/scripts/${script}"
 done
@@ -432,44 +487,78 @@ run_group_tty() {
     return "$status"
 }
 
-# Print the group setting lines of the command fixture.
+# Print the selection lines of the command fixture.
 group_lines() {
-    grep -E '^[[:space:]]*(export[[:space:]]+)?DOTFILES_GROUPS=' "$group_env"
+    grep -E '^[[:space:]]*(export[[:space:]]+)?DOTFILES_(GROUPS|SELECTION)=' \
+        "$group_env"
 }
 
-write_env "$group_env"
-run_group_command groups || fail "make groups failed without a setting"
-expect_log group 'Install groups - 1 of 3 selected' \
-    "make groups did not count core as the default"
-for row in '✓ core .* required' '○ agents .* make enable group=agents' \
-    '○ desktop .* make enable group=desktop'; do
-    grep -Ex "    ${row}" "${tmp_dir}/group.log" >/dev/null ||
-        fail "make groups has no row: ${row}"
-done
-(
-    # shellcheck source=scripts/groups.sh
-    source "${DOTFILES_DIR}/scripts/groups.sh"
-    for group in $DOTFILES_GROUP_NAMES; do
-        [ -n "$(group_description "$group")" ] ||
-            fail "install group has no description: $group"
-    done
-)
-echo "[INFO] groups: the table names every group and its command"
+expect_row() {
+    grep -Ex "    $1" "${tmp_dir}/group.log" >/dev/null ||
+        fail "make groups has no row '$1' for $2"
+}
 
-# A template line keeps its position; other lines stay unchanged.
+# Without a setting, groups shows the translated selection and writes
+# nothing.
+write_env "$group_env"
+cp "$group_env" "${tmp_dir}/group-before.env"
+run_group_command groups || fail "make groups failed without a setting"
+expect_log group 'Install tree - ' "make groups printed no title"
+for row in '✓ shell +[0-9]+ of [0-9]+ +required' '○ agents +0 of [0-9]+ +AI agents' \
+    '○ apps +0 of [0-9]+ +Applications' '✓   work/identity +Employer.*'; do
+    expect_row "$row" "no setting"
+done
+expect_log group '[INFO] no DOTFILES_GROUPS setting migrates on the next install or sync to:' \
+    "make groups did not announce the migration"
+cmp -s "$group_env" "${tmp_dir}/group-before.env" || fail "make groups wrote the env file"
+echo "[INFO] groups: the tree shows the translated old setting"
+
+# Selection rules: a branch selects its descendants, an exclusion removes
+# one, and the most specific path wins.
+write_env "$group_env" 'DOTFILES_SELECTION=agents'
+run_group_command groups || fail "make groups failed for a branch"
+expect_row '✓ agents +[0-9]+ of [0-9]+ +AI agents' "a selected branch"
+write_env "$group_env" 'DOTFILES_SELECTION=agents,-agents/mcp/exa'
+run_group_command groups || fail "make groups failed for an exclusion"
+for row in '~ agents .*' '~   agents/mcp .*' '○     agents/mcp/exa +exa' \
+    '✓     agents/mcp/playwright +playwright' '✓   agents/tools .*'; do
+    expect_row "$row" "an exclusion"
+done
+write_env "$group_env" 'DOTFILES_SELECTION=agents,-agents/mcp,agents/mcp/exa'
+run_group_command groups || fail "make groups failed for a nested selection"
+for row in '~   agents/mcp .*' '✓     agents/mcp/exa +exa' \
+    '○     agents/mcp/playwright +playwright'; do
+    expect_row "$row" "the most specific path"
+done
+# A condition the machine does not meet, and a dependency that is not
+# selected, name their reason.
+write_env "$group_env" 'DOTFILES_SELECTION=editors/vscode'
+DOTFILES_SCREEN=no DOTFILES_PLATFORM=linux run_group_command groups ||
+    fail "make groups failed without a screen"
+expect_row '!   shell/terminal +[0-9]+ of [0-9]+ +needs a screen' "no screen"
+DOTFILES_SCREEN=yes DOTFILES_PLATFORM=linux run_group_command groups ||
+    fail "make groups failed with a screen"
+expect_row '!     editors/vscode/extensions +requires apps/dev/vscode' \
+    "a missing dependency"
+expect_row '!     shell/terminal/ghostty +macOS only' "another platform"
+echo "[INFO] groups: branch, exclusion and most specific path resolve"
+
+# The first old group line keeps its position; other lines stay unchanged.
 printf '%s\n' 'EMAIL=test@example.com' '# Install groups' 'DOTFILES_GROUPS=' \
     'WORK_EMAIL=work@example.com' 'EDITOR=vim' >"$group_env"
 : >"$calls"
-run_group_command enable group=agents || {
+run_group_command enable path=agents || {
     cat "${tmp_dir}/group.log" >&2
     fail "make enable agents failed"
 }
-[ "$(sed -n 3p "$group_env")" = 'DOTFILES_GROUPS=core,agents' ] ||
-    fail "make enable agents did not replace the setting in place"
+[ "$(sed -n 3p "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,work/identity' ] ||
+    fail "make enable agents did not migrate and replace the setting in place"
 [ "$(sed -n '1,2p;4,5p' "$group_env")" = "$(printf '%s\n' \
     'EMAIL=test@example.com' '# Install groups' \
     'WORK_EMAIL=work@example.com' 'EDITOR=vim')" ] ||
     fail "make enable changed other env lines"
+expect_log group '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
+    "make enable did not print the migration"
 grep -Fx 'step agent-config' "$calls" >/dev/null ||
     fail "make enable agents did not install the agents group"
 grep -Fx 'step fonts' "$calls" >/dev/null &&
@@ -477,43 +566,53 @@ grep -Fx 'step fonts' "$calls" >/dev/null &&
 echo "[INFO] enable: agents is written in place and installed"
 
 : >"$calls"
-run_group_command enable group=desktop || fail "make enable desktop failed"
-[ "$(group_lines)" = 'DOTFILES_GROUPS=core,agents,desktop' ] ||
-    fail "make enable desktop did not keep the canonical group order"
+run_group_command enable path=apps || fail "make enable apps failed"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
+    fail "make enable apps did not keep the tree order"
 grep -Fx 'step fonts' "$calls" >/dev/null ||
-    fail "make enable desktop did not install the desktop group"
+    fail "make enable apps did not install the desktop group"
 
 : >"$calls"
-run_group_command enable group=agents || fail "enabling a selected group failed"
-expect_log group '[INFO] Group agents is already selected' \
-    "make enable did not report a selected group"
-[ "$(group_lines)" = 'DOTFILES_GROUPS=core,agents,desktop' ] ||
-    fail "enabling a selected group changed the setting"
-echo "[INFO] enable: a second group keeps canonical order"
+run_group_command enable path=agents || fail "enabling a selected path failed"
+expect_log group '[INFO] agents is already selected' \
+    "make enable did not report a selected path"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
+    fail "enabling a selected path changed the setting"
+echo "[INFO] enable: a second path keeps tree order"
 
 : >"$calls"
-run_group_command disable group=agents || fail "make disable agents failed"
-[ "$(group_lines)" = 'DOTFILES_GROUPS=core,desktop' ] ||
-    fail "make disable agents did not remove the group"
+run_group_command disable path=agents/mcp/exa || fail "make disable of an element failed"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,-agents/mcp/exa,apps,work/identity' ] ||
+    fail "make disable did not exclude one element"
 [ ! -s "$calls" ] || fail "make disable ran an install"
-expect_log group 'Installed elements of group agents stay on this machine' \
+expect_log group 'Installed elements of agents/mcp/exa stay on this machine' \
     "make disable did not say that installed elements stay"
+run_group_command enable path=agents/mcp || fail "make enable of a subgroup failed"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
+    fail "enabling a subgroup did not drop the exclusion below it"
+: >"$calls"
+run_group_command disable path=agents || fail "make disable agents failed"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,apps,work/identity' ] ||
+    fail "make disable agents did not remove the branch"
+run_group_command disable path=agents/mcp/exa || fail "disabling an unselected path failed"
+expect_log group '[INFO] agents/mcp/exa is not selected' \
+    "make disable did not report an unselected path"
 
 # An exported duplicate setting collapses into the first line.
 printf '%s\n' 'EMAIL=test@example.com' 'WORK_EMAIL=work@example.com' \
-    'export DOTFILES_GROUPS="core, desktop"' 'EDITOR=vim' \
-    'DOTFILES_GROUPS=core,desktop' >"$group_env"
-run_group_command disable group=desktop || fail "disable with duplicate lines failed"
-[ "$(group_lines)" = 'DOTFILES_GROUPS=core' ] ||
+    'export DOTFILES_SELECTION="apps"' 'DOTFILES_GROUPS=core' 'EDITOR=vim' \
+    'DOTFILES_SELECTION=apps' >"$group_env"
+run_group_command disable path=apps || fail "disable with duplicate lines failed"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=' ] ||
     fail "disable did not collapse duplicate settings"
-[ "$(sed -n 3p "$group_env")" = 'DOTFILES_GROUPS=core' ] ||
+[ "$(sed -n 3p "$group_env")" = 'DOTFILES_SELECTION=' ] ||
     fail "disable did not keep the first setting position"
-echo "[INFO] disable: removes the group and keeps installed elements"
+echo "[INFO] disable: excludes a path and keeps installed elements"
 
-# Without a group, enable and disable ask on a terminal. Without one, or with
-# a wrong answer, they fail. A cancel, or nothing to choose, changes nothing
-# and passes without a make error.
-write_env "$group_env" 'DOTFILES_GROUPS=core'
+# Without a path, enable and disable ask for a top-level group on a
+# terminal. Without one, or with a wrong answer, they fail. A cancel, or
+# nothing to choose, changes nothing and passes without a make error.
+write_env "$group_env" 'DOTFILES_SELECTION='
 expect_setting() {
     [ "$(group_lines)" = "$1" ] && [ ! -s "$calls" ] ||
         fail "$2 changed the machine"
@@ -523,69 +622,71 @@ expect_quiet_pass() {
     reject_log group '[ERROR]' "$1 printed an error"
 }
 : >"$calls"
-if run_group_command enable; then fail "make enable without a group passed"; fi
-expect_log group 'Usage: make enable group=NAME, where NAME is one of: agents, desktop' \
-    "make enable without a group and terminal did not print the usage"
-expect_setting 'DOTFILES_GROUPS=core' "make enable without a terminal"
+if run_group_command enable; then fail "make enable without a path passed"; fi
+expect_log group 'Usage: make enable path=PATH, where PATH is a group (editors, dev, agents, apps, work) or a path from: make groups' \
+    "make enable without a path and terminal did not print the usage"
+expect_setting 'DOTFILES_SELECTION=' "make enable without a terminal"
 run_group_tty $'\n' enable || fail "a cancelled choice failed"
 expect_log group '[INFO] No group chosen; nothing changed' \
     "a cancelled choice did not say that nothing changed"
 expect_quiet_pass "a cancelled choice"
-expect_setting 'DOTFILES_GROUPS=core' "a cancelled choice"
-if run_group_tty $'3\n' enable; then fail "make enable accepted 3 of 2 groups"; fi
-expect_log group '[ERROR] "3" is not a group number: 1-2' \
+expect_setting 'DOTFILES_SELECTION=' "a cancelled choice"
+if run_group_tty $'6\n' enable; then fail "make enable accepted 6 of 5 groups"; fi
+expect_log group '[ERROR] "6" is not a group number: 1-5' \
     "make enable did not reject a number outside the list"
-expect_setting 'DOTFILES_GROUPS=core' "a wrong answer"
-run_group_tty $'2\n' enable || {
+expect_setting 'DOTFILES_SELECTION=' "a wrong answer"
+run_group_tty $'4\n' enable || {
     cat "${tmp_dir}/group.log" >&2
     fail "make enable did not accept a chosen group"
 }
-expect_log group '    2) desktop  Fonts, terminal colors and GUI apps' \
-    "make enable did not offer the unselected groups"
-[ "$(group_lines)" = 'DOTFILES_GROUPS=core,desktop' ] ||
+expect_log group '    4) apps     Applications' \
+    "make enable did not offer the groups that are not fully selected"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=apps' ] ||
     fail "make enable did not select the chosen group"
 grep -Fx 'step fonts' "$calls" >/dev/null ||
     fail "make enable did not install the chosen group"
 : >"$calls"
 run_group_tty $'1\n' disable || fail "make disable did not accept a chosen group"
 expect_log group 'Group number [1, Enter cancels]:' \
-    "make disable offered core or an unselected group"
-expect_setting 'DOTFILES_GROUPS=core' "make disable"
-write_env "$group_env" 'DOTFILES_GROUPS=core,agents,desktop'
+    "make disable offered a required or an unselected group"
+expect_setting 'DOTFILES_SELECTION=' "make disable"
+write_env "$group_env" 'DOTFILES_SELECTION=editors,dev,agents,apps,work'
 run_group_command enable || fail "make enable failed with all groups selected"
 expect_log group '[INFO] All install groups are already selected' \
     "make enable did not say that all groups are selected"
 expect_quiet_pass "make enable with all groups selected"
-expect_setting 'DOTFILES_GROUPS=core,agents,desktop' "make enable with all groups"
-write_env "$group_env" 'DOTFILES_GROUPS=core'
-run_group_command disable || fail "make disable failed with only core"
-expect_log group '[INFO] Only core is selected, and core is required' \
-    "make disable did not explain that only core is selected"
-expect_quiet_pass "make disable with only core"
-expect_setting 'DOTFILES_GROUPS=core' "make disable with only core"
-echo "[INFO] group commands: a missing group is chosen on a terminal"
+expect_setting 'DOTFILES_SELECTION=editors,dev,agents,apps,work' "make enable with all groups"
+write_env "$group_env" 'DOTFILES_SELECTION='
+run_group_command disable || fail "make disable failed with required nodes only"
+expect_log group '[INFO] Only required install groups are selected' \
+    "make disable did not explain that only required groups are selected"
+expect_quiet_pass "make disable with required nodes only"
+expect_setting 'DOTFILES_SELECTION=' "make disable with required nodes only"
+echo "[INFO] group commands: a missing path is chosen on a terminal"
 
-
-# Invalid commands leave the env file and the machine unchanged.
-cp "$group_env" "${tmp_dir}/group-before.env"
-for args in 'disable group=core' 'enable group=gaming' 'disable group=gaming'; do
-    : >"$calls"
-    # shellcheck disable=SC2086
-    if run_group_command $args; then fail "make $args passed"; fi
-    cmp -s "$group_env" "${tmp_dir}/group-before.env" ||
-        fail "make $args changed the env file"
-    [ ! -s "$calls" ] || fail "make $args ran an install"
+# Invalid commands leave the env file and the machine unchanged, also
+# when an old setting waits for migration.
+for setting in 'DOTFILES_SELECTION=agents' 'DOTFILES_GROUPS=core,agents'; do
+    write_env "$group_env" "$setting"
+    cp "$group_env" "${tmp_dir}/group-before.env"
+    for args in 'disable path=git' 'disable path=cli/files/bat' \
+        'enable path=gaming' 'disable path=gaming'; do
+        : >"$calls"
+        # shellcheck disable=SC2086
+        if run_group_command $args; then fail "make $args passed"; fi
+        cmp -s "$group_env" "${tmp_dir}/group-before.env" ||
+            fail "make $args changed the env file with ${setting}"
+        [ ! -s "$calls" ] || fail "make $args ran an install"
+    done
 done
-run_group_command disable group=core || true
-expect_log group '[ERROR] Group core is required' \
-    "make disable core did not explain the required group"
-run_group_command enable group=gaming || true
-expect_log group '[ERROR] Unknown install group "gaming"' \
-    "make enable did not explain the unknown group"
-expect_log group 'Use: core, agents, desktop' \
-    "make enable did not name the valid groups"
+run_group_command disable path=git || true
+expect_log group '[ERROR] git is required; it cannot be disabled' \
+    "make disable git did not explain the required node"
+run_group_command enable path=gaming || true
+expect_log group '[ERROR] Unknown install tree path "gaming". Run: make groups' \
+    "make enable did not explain the unknown path"
 rm "$group_env"
-if run_group_command enable group=agents; then
+if run_group_command enable path=agents; then
     fail "make enable passed without an env file"
 fi
 [ ! -e "$group_env" ] || fail "make enable created a partial env file"

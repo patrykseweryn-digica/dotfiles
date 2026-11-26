@@ -24,8 +24,8 @@ make export
 make export-skills
 ```
 
-Run `just` or `make` to see the menu. It shows the install groups of this
-machine, the first step on a new machine (`install`, then `machine`), and the
+Run `just` or `make` to see the menu. It shows the top-level install groups
+of this machine with "n of m" selected elements, the first step on a new machine (`install`, then `machine`), and the
 commands in groups. The Make commands do not install or require `just`. They
 work with the same no-sudo setup as `./install.sh`. `scripts/menu.sh` prints
 the status for both runners. `scripts/smoke-menu.sh` fails when the
@@ -239,52 +239,77 @@ just sync     # pull and apply safe local and upstream changes
 
 ### Install groups
 
-Each machine selects install groups in its local `.env`. `install` and `sync`
-install and update only elements of the selected groups.
+`config/install-tree.toml` declares the install tree: groups, subgroups,
+and elements, each named by a slash-separated path such as
+`agents/mcp/exa`. Each machine stores its selection of paths as
+`DOTFILES_SELECTION` in its local `.env`, for example
+`DOTFILES_SELECTION=dev,agents,-agents/mcp/exa`:
 
-| Group | Contents |
-|---|---|
-| `core` | zsh, Oh My Zsh, CLI tools (gh, shellcheck, gnupg), Git, SSH, managed links |
-| `agents` | Node, pnpm, agent CLIs and settings, MCP, skills, plugins, AXI |
-| `desktop` | fonts, Ghostty and VS Code config, terminal colors, macOS apps (Brewfile casks) |
+- A selected branch selects all its descendants, also elements added later.
+- `-<path>` excludes a descendant of a selected branch.
+- The most specific path wins.
+- Required nodes (shell, Git, SSH, CLI tools, nvim, language runtimes) are
+  always selected, cannot be excluded, and are not stored.
 
-No setting, or an empty value, selects `core` only. Add or remove a group
-with these commands:
+An unknown path, or an excluded required node, stops `install`, `sync`,
+`machine`, `enable` and `disable` before any change.
 
 ```bash
-just groups           # show the selected groups
-just enable agents    # select agents, then run install
-just disable desktop  # stop installing and updating desktop
-just enable           # choose a group from a numbered list
+just groups                  # show the tree status of this machine
+just enable agents           # select a path, then run install
+just disable agents/mcp/exa  # exclude a path; installed elements stay
+just enable                  # choose a top-level group from a numbered list
 ```
 
-The Make equivalents are `make groups`, `make enable group=agents`, and
-`make disable group=desktop`. Without a group, `enable` and `disable` ask for
-one on a terminal and print the usage otherwise. An empty answer cancels:
-nothing changes and `enable` does not run install.
+The Make equivalents are `make groups`, `make enable path=agents`, and
+`make disable path=agents/mcp/exa`. Without a path, `enable` and `disable`
+ask for a top-level group on a terminal and print the usage otherwise. An
+empty answer cancels: nothing changes and `enable` does not run install.
 
-`just groups` prints one row per group: a mark (✓ selected, ○ not selected),
-the group, what it installs, and the command that changes it:
+`just groups` shows the top-level groups, and expands a branch when its
+elements differ in status. Marks: ✓ selected, ○ not selected, ~ partly
+selected, ! selected but skipped, with the reason (for example
+`needs a screen`, `macOS only`, or `requires apps/dev/vscode`). Branches
+show "n of m" selected elements. The `just` menu header shows the
+top-level groups the same way. Colors appear only on a terminal; set
+`NO_COLOR` or `JUST_COLOR=never` to turn them off.
 
 ```text
-Install groups - 2 of 3 selected
-    ✓ core     Shell, Git, SSH and CLI tools        required
-    ✓ agents   AI agents, skills, MCP and Node.js   just disable agents
-    ○ desktop  Fonts, terminal colors and GUI apps  just enable desktop
+Install tree - 244 of 263 elements selected
+    ✓ shell                 11 of 11    required
+    ✓ git                   7 of 7      required
+    ~ agents                189 of 190  AI agents
+    ✓   agents/skills       120 of 120  Skills by author
+    ~   agents/mcp          11 of 12    MCP servers
+    ○     agents/mcp/exa                exa
+    ○ apps                  0 of 14     Applications
 ```
 
-The descriptions live in `group_description` in `scripts/groups.sh`. Colors
-appear only on a terminal; set `NO_COLOR` or `JUST_COLOR=never` to turn them
-off.
+`scripts/install-tree.py` resolves the selection; it needs Python 3.11 or
+newer, or `uv`. On a new machine without either, `install` installs `uv`
+first.
 
-The commands write `DOTFILES_GROUPS` in `.env`, for example
-`DOTFILES_GROUPS=core,agents`. `core` is required and cannot be disabled.
-An unknown group or a list without `core` stops `install`, `sync` and
-`machine` before any change and names the valid groups.
+The old `DOTFILES_GROUPS` setting migrates once, on `install`, `sync`,
+`enable` or `disable`, which rewrite `.env` and print the new selection.
+Every old setting also selects `work/identity`:
 
-A machine set up before `core` became the default keeps its other groups
-installed. When managed links of an unselected group remain, `sync` and
-`machine` print one row for each group:
+| `DOTFILES_GROUPS` | `DOTFILES_SELECTION` |
+|---|---|
+| empty or `core` | `dev/lint,dev/hooks,work/identity` |
+| `core,agents` | `dev,agents,work/identity` |
+| `core,desktop` | `editors/vscode,dev/lint,dev/hooks,apps,work/identity` |
+
+A list of several groups selects the union of their rows.
+
+Install and sync still install by the old groups `core`, `agents` and
+`desktop` until each step reads its own node. `core` is always selected.
+`agents` is selected when any element below `agents` is selected.
+`desktop` is selected when any element below `editors/vscode` or `apps` is
+selected. Until then, an excluded element of a selected group still
+installs.
+
+When managed links of an unselected old group remain, `sync` and `machine`
+print one row for each group:
 `[SKIP] groups: Group agents is installed but not selected; ...
 Run: just enable agents`.
 

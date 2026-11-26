@@ -21,10 +21,14 @@ from tempfile import TemporaryDirectory
 # conditional branches. Do not derive this inventory from the files filters.
 HOST = "scripts/host-tools.sh"
 OPERATION = "scripts/operation.sh"
+# scripts/groups.sh resolves the selection from the install tree and the
+# inventories that derive its skill, plugin and MCP elements.
+GROUPS = """scripts/groups.sh scripts/install-tree.py config/install-tree.toml
+    .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json"""
 NODE = f"{OPERATION} bootstrap.d/07-node.sh config/mise/config.toml"
-INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh scripts/groups.sh"
+INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh {GROUPS}"
 AGENT_TOOLS = (
-    f"{OPERATION} scripts/agent-tools.sh bootstrap.d/05-tools.sh scripts/groups.sh"
+    f"{OPERATION} scripts/agent-tools.sh bootstrap.d/05-tools.sh {GROUPS}"
 )
 AGENT_DATA = """.agents/mcp-servers.json .agents/plugin-manifest.json
 config/claude/settings.json config/codex/settings.toml
@@ -32,17 +36,17 @@ config/pi/settings.json config/pi/models.json config/pi/billion-context.json"""
 PI_RESOURCES = "config/pi/themes/* config/pi/extensions/*"
 AGENT_LINKS = """.agents/AGENTS.md config/claude/CLAUDE.md config/codex/AGENTS.md
 config/pi/AGENTS.md"""
-SYNC = f"{OPERATION} sync-agents.sh scripts/groups.sh {AGENT_LINKS}"
+SYNC = f"{OPERATION} sync-agents.sh {GROUPS} {AGENT_LINKS}"
 SYNC_TEMPLATES = (
     "config/codex/settings.toml config/pi/settings.json"
 )
 LINKS = "config/managed-links.tsv .agents/AGENTS.md"
 MANAGED_LINK_HOOKS = {"install-dotfiles-smoke", "doctor-smoke", "install-groups-smoke"}
-PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/groups.sh"
+PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh {GROUPS}"
 
 INPUTS = {
     "tool-plan-smoke": f"""{HOST} {NODE} scripts/smoke-tool-plan.sh scripts/core-tools.sh
-        bootstrap.d/*.sh scripts/groups.sh .agents/tool-versions.json Brewfile""",
+        bootstrap.d/*.sh {GROUPS} .agents/tool-versions.json Brewfile""",
     "zsh-plan-smoke": f"{HOST} scripts/smoke-zsh-plan.sh bootstrap.d/00-utils.sh bootstrap.d/02-zsh.sh",
     "zshrc-startup-smoke": "scripts/smoke-zshrc-startup.sh .zshrc",
     "agent-repo-layout-smoke": f"""scripts/smoke-agent-repo-layout.sh {AGENT_LINKS}
@@ -82,7 +86,7 @@ INPUTS = {
         config/codex/settings.toml config/pi/*.json""",
     "operation-smoke": f"{OPERATION} scripts/smoke-operation.sh",
     "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
-        scripts/groups.sh scripts/sync-local.sh scripts/update-local.sh""",
+        {GROUPS} scripts/sync-local.sh scripts/update-local.sh""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
         Makefile scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh .agents/tool-versions.json""",
     "transactional-export-smoke": f"""{HOST} {SYNC} {AGENT_TOOLS} {AGENT_DATA}
@@ -94,7 +98,7 @@ INPUTS = {
         scripts/claude-herdr-hook.jq sync-agents.sh .agents/tool-versions.json""",
     "hook-filters-smoke": """scripts/smoke-hook-filters.py .pre-commit-config.yaml justfile
         config/managed-links.tsv config/install-tree.toml""",
-    "menu-smoke": "scripts/smoke-menu.sh scripts/menu.sh scripts/groups.sh justfile Makefile",
+    "menu-smoke": f"scripts/smoke-menu.sh scripts/menu.sh {GROUPS} justfile Makefile",
     "issue-body-check": """scripts/issue-bodies.py config/install-tree.toml
         issues/*.md""",
     "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py

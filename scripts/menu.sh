@@ -1,6 +1,6 @@
 #!/bin/bash
-# Print the default command menu of `just` and `make help`: the install group
-# status, the first step on a new machine, and the command list. Each runner
+# Print the default command menu of `just` and `make help`: the top-level
+# install groups with "n of m" selected elements, the first step on a new machine, and the command list. Each runner
 # pipes its own list into stdin: `just --list`, or the Makefile help text,
 # because make must work without just. The menu smoke test compares them.
 set -uo pipefail
@@ -15,11 +15,9 @@ if [ -t 0 ]; then
 fi
 
 groups_colors
-# An invalid group setting prints its error; the command list still follows.
-if groups_load; then
-    printf '%sdotfiles - %s install groups selected%s\n' \
-        "$GROUPS_BOLD" "$(groups_count)" "$GROUPS_RESET"
-    groups_table
+# An invalid selection prints its error; the command list still follows.
+if groups_load && groups_view menu; then
+    :
 else
     printf '%sdotfiles%s\n' "$GROUPS_BOLD" "$GROUPS_RESET"
 fi
@@ -28,7 +26,7 @@ printf '\nNew machine: run `%s`, then `%s`.\n\n' \
 printf '%sCommands%s\n' "$GROUPS_BOLD" "$GROUPS_RESET"
 
 # Just has no syntax for an optional argument, so its recipes declare an
-# empty default: `enable group=''`. Show that argument as `[group]`, then
+# empty default: `enable path=''`. Show that argument as `[path]`, then
 # align the descriptions again. Bold the [group] titles.
 awk -v bold="$GROUPS_BOLD" -v reset="$GROUPS_RESET" -v q="'" '
     function render(command,    count, i, word, words, out) {

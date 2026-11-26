@@ -32,20 +32,20 @@ sync:
 update:
     ./scripts/update-local.sh
 
-# Show the install groups of this machine.
+# Show the install tree status of this machine.
 [group('install groups')]
 groups:
     bash scripts/groups.sh show
 
-# Select an install group, then install its elements.
+# Select a tree path, then install the selection.
 [group('install groups')]
-enable group="":
-    bash scripts/groups.sh enable "{{ group }}"
+enable path="":
+    bash scripts/groups.sh enable "{{ path }}"
 
-# Stop updating an install group; keep its elements.
+# Stop updating a tree path; keep its elements.
 [group('install groups')]
-disable group="":
-    bash scripts/groups.sh disable "{{ group }}"
+disable path="":
+    bash scripts/groups.sh disable "{{ path }}"
 
 # Save local additions; `export skills` picks skills.
 [group('export')]

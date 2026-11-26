@@ -103,18 +103,21 @@ plan_links() {
     fi
 }
 
-# Name each unselected group whose managed links are still installed.
-# Without a setting only core is selected, so a machine set up before that
-# default keeps its other groups installed but no longer updates them.
+# Name each unselected group whose managed links are still installed, and
+# the commands that select its paths again.
 plan_groups() {
-    local installed group
+    local installed group path commands
 
     installed="$(managed_link_rows installed)" || return 1
     for group in $DOTFILES_GROUP_NAMES; do
         grep -Fx "$group" <<<"$installed" >/dev/null || continue
+        commands=""
+        for path in $(group_paths "$group"); do
+            commands="${commands:+$commands; }$(dotfiles_command enable "$path")"
+        done
         printf 'SKIP\tgroups\tnone\t%s %s\n' \
             "Group ${group} is installed but not selected;" \
-            "dotfiles do not update it. Run: $(dotfiles_command enable "$group")"
+            "dotfiles do not update it. Run: ${commands}"
     done
 }
 

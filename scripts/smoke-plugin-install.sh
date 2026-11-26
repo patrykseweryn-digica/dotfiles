@@ -7,7 +7,7 @@ trap 'rm -rf "$task_dir"' EXIT
 set_smoke_base_path "$task_dir"
 # The machine group setting must not change fixture results.
 export DOTFILES_ENV_FILE="${task_dir}/all-groups.env"
-printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$DOTFILES_ENV_FILE"
+printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
 just_bin="$(command -v just)"
 uv_bin="$(command -v uv)"
 # Disposable HOMEs share uv caches; a fresh Python download per HOME is flaky.

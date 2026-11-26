@@ -97,7 +97,7 @@ chmod +x "$task_dir/bin/skills" "$task_dir/bin/curl" "$task_dir/bin/gh"
 
 home="$task_dir/fresh home"
 mkdir -p "$home"
-printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$task_dir/all-groups.env"
+printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$task_dir/all-groups.env"
 run_sync_agents() {
     env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
         -u PI_SKILLS_DIR -u CLAUDE_SETTINGS_FILE HOME="$home" \

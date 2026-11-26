@@ -3,7 +3,7 @@
 Build one offline, read-only plan without installing tools or copying
 credentials. Every category reports `PASS`, `SKIP`, `UPDATE`, `EXPORT`, or
 `FAIL`. `SKIP` records why no action applies. A `FAIL` row makes the command
-fail. An invalid group setting, a malformed plan row, or a planner error
+fail. An invalid selection, a malformed plan row, or a planner error
 also make it fail.
 
 ## Sub-features

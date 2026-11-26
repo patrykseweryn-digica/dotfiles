@@ -8,7 +8,7 @@
 	test architecture
 
 export DOTFILES_RUNNER := make
-export group
+export path
 export SYNC_AGENTS ?= ./sync-agents.sh
 
 help:
@@ -21,9 +21,9 @@ help:
 		'    sync                 # Pull repository changes, then update this machine.' \
 		'' \
 		'    [install groups]' \
-		'    groups               # Show the install groups of this machine.' \
-		'    enable [group=NAME]  # Select an install group, then install its elements.' \
-		'    disable [group=NAME] # Stop updating an install group; keep its elements.' \
+		'    groups               # Show the install tree status of this machine.' \
+		'    enable [path=PATH]   # Select a tree path, then install the selection.' \
+		'    disable [path=PATH]  # Stop updating a tree path; keep its elements.' \
 		'' \
 		'    [export]' \
 		'    export               # Save local additions; `export-skills` picks skills.' \
@@ -46,10 +46,10 @@ groups:
 	@bash scripts/groups.sh show
 
 enable:
-	@bash scripts/groups.sh enable "$$group"
+	@bash scripts/groups.sh enable "$$path"
 
 disable:
-	@bash scripts/groups.sh disable "$$group"
+	@bash scripts/groups.sh disable "$$path"
 
 export:
 	@"$$SYNC_AGENTS" export

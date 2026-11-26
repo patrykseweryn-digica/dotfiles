@@ -375,14 +375,23 @@ main() {
     fi
 
     load_env
-    # Reject an invalid group setting before any machine change.
-    groups_load || return 1
+    # The selection resolver needs Python 3.11 or uv. A new machine without
+    # either gets uv first; this is the only change before validation.
+    if ! install_tree_runtime; then
+        echo "[INFO] Installing uv to read the install tree"
+        install_uv || return 1
+        export PATH="${HOME}/.local/bin:${PATH}"
+    fi
+    # Reject an invalid selection before any other machine change, and
+    # write a translated old group setting once.
+    selection_migrate || return 1
     ensure_install_dirs
     setup_repo_git
 
     echo "[INFO] Starting dotfiles installation..."
     echo "[INFO] Sudo available: ${HAS_SUDO}"
     echo "[INFO] Install directory: ${INSTALL_DIR}"
+    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
     echo "[INFO] Install groups: ${DOTFILES_SELECTED_GROUPS}"
     RUN_STEP_RESULTS=()
 

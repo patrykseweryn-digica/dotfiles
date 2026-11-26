@@ -3,7 +3,9 @@
 #   - `install-tree.py json` gives jq the tree, with derived skill paths;
 #   - `install-tree.py check` passes on this checkout and fails on fixture
 #     checkouts where an inventory entry has no tree node, or a tree node has
-#     no inventory entry.
+#     no inventory entry;
+#   - `make groups` on a fixture selects an element added to a selected
+#     branch.
 set -eu -o pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -209,5 +211,21 @@ tools = ["fixture-tool"]
 ["ghost"]
 label = "Ghost"'
 expect_error 'ghost/child: declare the parent "ghost" first'
+
+# A selected branch also selects an element added to it later: the stored
+# selection does not change. Drive the fixture checkout's public command.
+new_fixture future-element
+add_tree '["dev/lint/ghost"]
+label = "Ghost linter"
+files = ["README.md"]'
+printf '%s\n' 'DOTFILES_SELECTION=dev/lint,-dev/lint/shellcheck' \
+    >"${tmp_dir}/future.env"
+output="$(DOTFILES_ENV_FILE="${tmp_dir}/future.env" DOTFILES_RUNNER=make \
+    make --no-print-directory -C "$fixture" groups 2>&1)" ||
+    fail "make groups failed on the fixture: ${output}"
+grep -Eq '^    ✓     dev/lint/ghost +Ghost linter$' <<<"$output" ||
+    fail "a new element of a selected branch is not selected:"$'\n'"${output}"
+grep -Eq '^    ○     dev/lint/shellcheck +ShellCheck$' <<<"$output" ||
+    fail "the exclusion next to a new element was lost:"$'\n'"${output}"
 
 echo "[OK] Install tree converts to JSON and matches the inventories."

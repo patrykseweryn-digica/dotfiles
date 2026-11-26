@@ -140,7 +140,7 @@ grep -Fx 'mise uninstall --all npm:@openai/codex' "$CODEX_LOG" >/dev/null ||
 echo "[INFO] Linux: a former mise npm Codex is replaced"
 
 # Doctor requires the Codex that the platform channel manages.
-printf 'DOTFILES_GROUPS=core,agents,desktop\n' >"$task_dir/all-groups.env"
+printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$task_dir/all-groups.env"
 manifest="$task_dir/tools.json"
 printf '%s\n' '{"tools":[{"name":"Codex","command":"codex",' \
     '"installer":"codex-native","channel":"latest","group":"agents"}]}' \

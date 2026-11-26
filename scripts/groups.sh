@@ -1,21 +1,59 @@
 #!/bin/bash
-# Install groups select which inventory elements a machine installs.
-# The local environment file sets DOTFILES_GROUPS, for example:
-#   DOTFILES_GROUPS=core,agents
-# No setting selects core only. Core is always required.
-# Run as a script to show or change the setting: see groups_main.
+# Install selection: the install tree paths this machine selects. The local
+# environment file sets DOTFILES_SELECTION, for example:
+#   DOTFILES_SELECTION=agents,dev,-agents/tools/gnhf
+# scripts/install-tree.py resolves it; see SELECTION RULES there. Required
+# nodes are always selected and never stored.
+# An old DOTFILES_GROUPS setting migrates once on install, sync, enable and
+# disable; other commands translate it without writing.
+# Install and sync still ask for the old groups: group_selected answers from
+# the resolver. Run as a script to show or change the selection: groups_main.
 
+# Old groups; scripts that source this file and the architecture map read it.
+# shellcheck disable=SC2034
 DOTFILES_GROUP_NAMES="core agents desktop"
+# The resolver reads the tree of this checkout, even when DOTFILES_DIR names
+# another one (sync tests use a fixture checkout).
+INSTALL_TREE_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-tree.py"
 DOTFILES_SELECTED_GROUPS=""
+DOTFILES_SELECTION_VALUE=""
+SELECTION_ARGS=()
+SELECTION_MIGRATE=false
+SELECTION_OLD=""
 
-# Describe what each group installs in at most 36 characters, so that the
-# groups table stays below 80 columns. The menu smoke test checks the width.
-group_description() {
-    case "$1" in
-    core) echo "Shell, Git, SSH and CLI tools" ;;
-    agents) echo "AI agents, skills, MCP and Node.js" ;;
-    desktop) echo "Fonts, terminal colors and GUI apps" ;;
-    esac
+# Print a Python with tomllib (3.11 or newer) for scripts/install-tree.py.
+install_tree_python() {
+    local candidate
+    for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
+        command -v "$candidate" >/dev/null 2>&1 || continue
+        if "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Run scripts/install-tree.py with such a Python, else through uv, which
+# provides one. install.sh installs uv first when neither exists.
+install_tree() {
+    local script="$INSTALL_TREE_SCRIPT"
+    [ -n "${INSTALL_TREE_PYTHON:-}" ] ||
+        INSTALL_TREE_PYTHON="$(install_tree_python)" ||
+        INSTALL_TREE_PYTHON=""
+    if [ -n "$INSTALL_TREE_PYTHON" ]; then
+        "$INSTALL_TREE_PYTHON" "$script" "$@"
+    elif command -v uv >/dev/null 2>&1; then
+        uv run --quiet --no-project --script "$script" "$@"
+    else
+        echo "[ERROR] The install tree needs Python 3.11 or newer, or uv." \
+            "Run: ./install.sh" >&2
+        return 1
+    fi
+}
+
+install_tree_runtime() {
+    install_tree_python >/dev/null || command -v uv >/dev/null 2>&1
 }
 
 # jq filters for inventory entries; pass --arg groups and --arg names.
@@ -30,64 +68,66 @@ groups_env_file() {
     printf '%s\n' "${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
 }
 
-# Read only the environment file, so every entry point uses one source.
-# A file that cannot be sourced fails instead of selecting every group.
-groups_setting() {
-    local env_file
+# Read only the environment file, so every entry point uses one source, and
+# set SELECTION_ARGS for scripts/install-tree.py. Without DOTFILES_SELECTION
+# the old DOTFILES_GROUPS setting is translated (SELECTION_MIGRATE=true).
+# A file that cannot be sourced fails instead of selecting anything.
+selection_read() {
+    local env_file values is_set="" selection="" old=""
     env_file="$(groups_env_file)"
-    [ -f "$env_file" ] || return 0
-    (
-        unset DOTFILES_GROUPS
-        set +eu
-        # shellcheck disable=SC1090
-        . "$env_file" >/dev/null 2>&1 || exit 1
-        printf '%s' "${DOTFILES_GROUPS-}"
-    )
-}
-
-# Validate the setting and store the selected groups in canonical order.
-groups_load() {
-    local raw group known selected="" env_file
-    local -a words=()
-
-    env_file="$(groups_env_file)"
-    raw="$(groups_setting)" || {
-        echo "[ERROR] Could not read DOTFILES_GROUPS from ${env_file}" >&2
-        return 1
-    }
-    read -r -a words <<<"${raw//,/ }"
-    if [ "${#words[@]}" -eq 0 ]; then
-        DOTFILES_SELECTED_GROUPS=core
-        return 0
-    fi
-    for group in "${words[@]}"; do
-        case " $DOTFILES_GROUP_NAMES " in
-        *" $group "*) ;;
-        *)
-            printf '[ERROR] Unknown install group "%s" in %s (%s). %s\n' \
-                "$group" DOTFILES_GROUPS "$env_file" \
-                "Use: ${DOTFILES_GROUP_NAMES// /, }" >&2
+    if [ -f "$env_file" ]; then
+        values="$(
+            unset DOTFILES_SELECTION DOTFILES_GROUPS
+            set +eu
+            # shellcheck disable=SC1090
+            . "$env_file" >/dev/null 2>&1 || exit 1
+            printf '%s\n%s\n%s\n' "${DOTFILES_SELECTION+set}" \
+                "${DOTFILES_SELECTION-}" "${DOTFILES_GROUPS-}"
+        )" || {
+            echo "[ERROR] Could not read DOTFILES_SELECTION from ${env_file}" >&2
             return 1
-            ;;
-        esac
-    done
-    for known in $DOTFILES_GROUP_NAMES; do
-        case " ${words[*]} " in
-        *" $known "*) selected="${selected:+$selected }$known" ;;
-        esac
-    done
-    case " $selected " in
-    *" core "*) ;;
-    *)
-        printf '[ERROR] DOTFILES_GROUPS must include core (%s): %s\n' \
-            "$env_file" "$raw" >&2
-        return 1
-        ;;
-    esac
-    DOTFILES_SELECTED_GROUPS="$selected"
+        }
+        {
+            IFS= read -r is_set
+            IFS= read -r selection
+            IFS= read -r old
+        } <<<"$values"
+    fi
+    SELECTION_OLD=""
+    if [ "$is_set" = set ]; then
+        SELECTION_MIGRATE=false
+        SELECTION_ARGS=("--selection=${selection}")
+    else
+        SELECTION_MIGRATE=true
+        SELECTION_OLD="$old"
+        SELECTION_ARGS=("--groups=${old}")
+    fi
+    SELECTION_ARGS+=("--env-file=${env_file}")
 }
 
-# An invalid setting stops the process; it never means "not selected".
+# Store the lines of `install-tree.py select`: the old groups and the
+# selection. SELECTION_BEFORE holds the selection before a change.
+selection_parse() {
+    local key value
+    while IFS=$'\t' read -r key value; do
+        case "$key" in
+        groups) DOTFILES_SELECTED_GROUPS="$value" ;;
+        before) SELECTION_BEFORE="$value" ;;
+        selection) DOTFILES_SELECTION_VALUE="$value" ;;
+        esac
+    done <<<"$1"
+}
+
+# Validate the selection and store the old groups it selects. An invalid
+# path stops here, before any change.
+groups_load() {
+    local output
+    selection_read || return 1
+    output="$(install_tree select "${SELECTION_ARGS[@]}")" || return 1
+    selection_parse "$output"
+}
+
+# An invalid selection stops the process; it never means "not selected".
 group_selected() {
     [ -n "$DOTFILES_SELECTED_GROUPS" ] || groups_load || exit 1
     case " $DOTFILES_SELECTED_GROUPS " in
@@ -107,13 +147,21 @@ group_skip_row() {
         "$category" "$element" "$(group_skip_reason "$group")"
 }
 
+# Print the paths that select an old group: agents -> agents.
+group_paths() {
+    case "$1" in
+    agents) echo agents ;;
+    desktop) echo editors/vscode apps ;;
+    esac
+}
+
 # Print a public command in the syntax of the runner that called us:
-#   dotfiles_command enable desktop -> just enable desktop
-#                                   -> make enable group=desktop
+#   dotfiles_command enable apps -> just enable apps
+#                                -> make enable path=apps
 dotfiles_command() {
     local runner="${DOTFILES_RUNNER:-just}"
     if [ "$runner" = make ] && [ $# -gt 1 ]; then
-        printf 'make %s group=%s\n' "$1" "$2"
+        printf 'make %s path=%s\n' "$1" "$2"
     else
         printf '%s %s\n' "$runner" "$*"
     fi
@@ -122,70 +170,46 @@ dotfiles_command() {
 # Set ANSI styles for stdout. NO_COLOR or JUST_COLOR=never turns them off,
 # JUST_COLOR=always turns them on, and otherwise only a terminal gets them.
 groups_colors() {
-    GROUPS_BOLD="" GROUPS_GREEN="" GROUPS_DIM="" GROUPS_RESET=""
+    GROUPS_BOLD="" GROUPS_RESET="" GROUPS_COLOR_ARGS=()
     [ -z "${NO_COLOR:-}" ] || return 0
     case "${JUST_COLOR:-auto}" in
     always) ;;
     never) return 0 ;;
     *) [ -t 1 ] || return 0 ;;
     esac
-    GROUPS_BOLD=$'\033[1m' GROUPS_GREEN=$'\033[32m'
-    GROUPS_DIM=$'\033[2m' GROUPS_RESET=$'\033[0m'
+    # menu.sh prints its own titles with these styles.
+    # shellcheck disable=SC2034
+    GROUPS_BOLD=$'\033[1m' GROUPS_RESET=$'\033[0m' GROUPS_COLOR_ARGS=(--color)
 }
 
-# Print "<selected> of <all>" for the loaded selection.
-groups_count() {
-    local -a known_groups=() selected_groups=()
-    read -r -a known_groups <<<"$DOTFILES_GROUP_NAMES"
-    read -r -a selected_groups <<<"$DOTFILES_SELECTED_GROUPS"
-    printf '%s of %s\n' "${#selected_groups[@]}" "${#known_groups[@]}"
-}
-
-# Print one row per group: a mark, the name, the description and the command
-# that changes the selection. Core is required, so it has no command.
+# Print the tree status (`tree`) or the top-level groups (`menu`).
 # Call groups_load and groups_colors first.
-groups_table() {
-    local group mark hint description name_width=0 text_width=0
-    for group in $DOTFILES_GROUP_NAMES; do
-        description="$(group_description "$group")"
-        [ "${#group}" -le "$name_width" ] || name_width="${#group}"
-        [ "${#description}" -le "$text_width" ] || text_width="${#description}"
-    done
-    for group in $DOTFILES_GROUP_NAMES; do
-        if ! group_selected "$group"; then
-            mark="${GROUPS_DIM}○${GROUPS_RESET}"
-            hint="$(dotfiles_command enable "$group")"
-        elif [ "$group" = core ]; then
-            mark="${GROUPS_GREEN}✓${GROUPS_RESET}"
-            hint=required
-        else
-            mark="${GROUPS_GREEN}✓${GROUPS_RESET}"
-            hint="$(dotfiles_command disable "$group")"
-        fi
-        printf '    %s %-*s  %-*s  %s\n' "$mark" "$name_width" "$group" \
-            "$text_width" "$(group_description "$group")" \
-            "${GROUPS_DIM}${hint}${GROUPS_RESET}"
-    done
+groups_view() {
+    install_tree show "$1" "${SELECTION_ARGS[@]}" \
+        ${GROUPS_COLOR_ARGS[@]+"${GROUPS_COLOR_ARGS[@]}"}
 }
 
-# Print the install groups of this machine as a table.
+# Print the install tree status of this machine.
 groups_show() {
     groups_load || return 1
     groups_colors
-    printf '%sInstall groups - %s selected%s\n' \
-        "$GROUPS_BOLD" "$(groups_count)" "$GROUPS_RESET"
-    groups_table
+    groups_view tree || return 1
+    if [ "$SELECTION_MIGRATE" = true ] && [ -f "$(groups_env_file)" ]; then
+        printf '[INFO] %s migrates on the next install or sync to:\n' \
+            "$(selection_old_name "$SELECTION_OLD")"
+        printf '[INFO]   DOTFILES_SELECTION=%s\n' "$DOTFILES_SELECTION_VALUE"
+    fi
 }
 
-# Write DOTFILES_GROUPS=<groups> into the env file. The first setting line
-# keeps its position, other setting lines go, and other lines stay. With no
-# setting line, the setting goes at the end.
-groups_write() {
-    local value="${1// /,}" env_file tmp
+# Write DOTFILES_SELECTION=<value> into the env file. The first selection
+# or old group line keeps its position, other such lines go, and other
+# lines stay. Without such a line, the setting goes at the end.
+selection_write() {
+    local env_file tmp
     env_file="$(groups_env_file)"
     tmp="$(mktemp "${env_file}.XXXXXX")" || return 1
-    if ! awk -v line="DOTFILES_GROUPS=${value}" '
-        /^[[:space:]]*(export[[:space:]]+)?DOTFILES_GROUPS=/ {
+    if ! awk -v line="DOTFILES_SELECTION=$1" '
+        /^[[:space:]]*(export[[:space:]]+)?DOTFILES_(SELECTION|GROUPS)=/ {
             if (!written) print line
             written = 1
             next
@@ -202,99 +226,104 @@ groups_write() {
         return 1
     }
     rm -f "$tmp"
-    DOTFILES_SELECTED_GROUPS=""
     groups_load
 }
 
-# Add or remove one group in the env file.
+# Name an old group setting: DOTFILES_GROUPS=<value>, or its absence.
+selection_old_name() {
+    if [ -n "$1" ]; then
+        printf 'DOTFILES_GROUPS=%s\n' "$1"
+    else
+        printf 'no DOTFILES_GROUPS setting\n'
+    fi
+}
+
+# Print the migration of an old group setting $1 into the selection $2.
+selection_migrated_info() {
+    printf '[INFO] Migrated %s to DOTFILES_SELECTION=%s\n' \
+        "$(selection_old_name "$1")" "$2"
+    echo "[INFO] Required nodes are always selected. Review: $(dotfiles_command groups)"
+}
+
+# Write a translated old group setting once and print the new selection.
+# Install and sync call this before any other change.
+selection_migrate() {
+    groups_load || return 1
+    local old="$SELECTION_OLD"
+    [ "$SELECTION_MIGRATE" = true ] && [ -f "$(groups_env_file)" ] || return 0
+    selection_write "$DOTFILES_SELECTION_VALUE" || return 1
+    selection_migrated_info "$old" "$DOTFILES_SELECTION_VALUE"
+}
+
+# Select (enable) or exclude (disable) one path in the env file. The path
+# is validated before any write; an old group setting migrates with it.
 groups_change() {
-    local command="$1" group="$2" env_file known selected=""
+    local command="$1" path="$2" env_file output migrate old before
     env_file="$(groups_env_file)"
     [ -f "$env_file" ] || {
         echo "[ERROR] ${env_file} does not exist. Run: ${DOTFILES_RUNNER:-just} install" >&2
         return 1
     }
-    case " $DOTFILES_GROUP_NAMES " in
-    *" $group "*) ;;
-    *)
-        printf '[ERROR] Unknown install group "%s". Use: %s\n' \
-            "$group" "${DOTFILES_GROUP_NAMES// /, }" >&2
+    selection_read || return 1
+    output="$(install_tree select "${SELECTION_ARGS[@]}" "--${command}=${path}")" ||
         return 1
-        ;;
-    esac
-    groups_load || return 1
-    if [ "$command:$group" = disable:core ]; then
-        echo "[ERROR] Group core is required; it cannot be disabled" >&2
-        return 1
-    fi
-    case "$command" in
-    enable)
-        if group_selected "$group"; then
-            echo "[INFO] Group ${group} is already selected"
-            return 0
-        fi
-        ;;
-    disable)
-        if ! group_selected "$group"; then
-            echo "[INFO] Group ${group} is not selected"
-            return 0
-        fi
-        ;;
-    esac
-    for known in $DOTFILES_GROUP_NAMES; do
-        if [ "$known" = "$group" ]; then
-            [ "$command" = disable ] && continue
+    selection_parse "$output"
+    migrate="$SELECTION_MIGRATE" old="$SELECTION_OLD" before="$SELECTION_BEFORE"
+    if [ "$before" = "$DOTFILES_SELECTION_VALUE" ] && [ "$migrate" = false ]; then
+        if [ "$command" = enable ]; then
+            echo "[INFO] ${path} is already selected"
         else
-            group_selected "$known" || continue
+            echo "[INFO] ${path} is not selected"
         fi
-        selected="${selected:+$selected }$known"
-    done
-    groups_write "$selected" || return 1
-    echo "[INFO] Install groups: ${DOTFILES_SELECTED_GROUPS// /, }"
+        return 0
+    fi
+    selection_write "$DOTFILES_SELECTION_VALUE" || return 1
+    [ "$migrate" = false ] || selection_migrated_info "$old" "$before"
+    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
     if [ "$command" = disable ]; then
-        echo "[INFO] Installed elements of group ${group} stay on this machine;" \
+        echo "[INFO] Installed elements of ${path} stay on this machine;" \
             "dotfiles no longer install or update them"
     fi
 }
 
-# Let the user pick the group for `enable` or `disable` from a numbered list,
-# and store it in GROUPS_CHOICE. Enable offers unselected groups; disable
-# offers selected groups but core. Nothing to choose, or an empty answer,
-# leaves GROUPS_CHOICE empty and succeeds. Without a terminal on stdin, or
-# with an answer outside the list, print the reason and fail.
+# Let the user pick a top-level group for `enable` or `disable` from a
+# numbered list, and store it in GROUPS_CHOICE. Enable offers groups that
+# are not fully selected; disable offers selected groups but required ones.
+# Nothing to choose, or an empty answer, leaves GROUPS_CHOICE empty and
+# succeeds. Without a terminal on stdin, or with an answer outside the
+# list, print the reason and fail.
 groups_choose() {
-    local command="$1" group answer range index=0 width=0 names=""
-    local -a choices=()
+    local command="$1" output group label answer range index=0 width=0 names=""
+    local -a choices=() labels=()
     GROUPS_CHOICE=""
     groups_load || return 1
-    for group in $DOTFILES_GROUP_NAMES; do
-        if group_selected "$group"; then
-            [ "$command" = disable ] && [ "$group" != core ] || continue
-        else
-            [ "$command" = enable ] || continue
-        fi
+    output="$(install_tree choices "$command" "${SELECTION_ARGS[@]}")" || return 1
+    while IFS=$'\t' read -r group label; do
+        [ -n "$group" ] || continue
         choices+=("$group")
+        labels+=("$label")
         names="${names:+$names, }$group"
         [ "${#group}" -le "$width" ] || width="${#group}"
-    done
+    done <<<"$output"
     if [ "${#choices[@]}" -eq 0 ]; then
         if [ "$command" = enable ]; then
             echo "[INFO] All install groups are already selected"
         else
-            echo "[INFO] Only core is selected, and core is required"
+            echo "[INFO] Only required install groups are selected"
         fi
         return 0
     fi
     if [ ! -t 0 ]; then
-        printf 'Usage: %s, where NAME is one of: %s\n' \
-            "$(dotfiles_command "$command" NAME)" "$names" >&2
+        printf 'Usage: %s, where PATH is a group (%s) or a path from: %s\n' \
+            "$(dotfiles_command "$command" PATH)" "$names" \
+            "$(dotfiles_command groups)" >&2
         return 1
     fi
     printf 'Install groups you can %s:\n' "$command" >&2
     for group in "${choices[@]}"; do
+        printf '    %s) %-*s  %s\n' "$((index + 1))" "$width" "$group" \
+            "${labels[index]}" >&2
         index=$((index + 1))
-        printf '    %s) %-*s  %s\n' "$index" "$width" "$group" \
-            "$(group_description "$group")" >&2
     done
     range=1
     [ "$index" -eq 1 ] || range="1-${index}"
@@ -333,9 +362,9 @@ groups_main() {
     enable:?* | disable:?*) groups_apply "$1" "$2" ;;
     *)
         if [ "${DOTFILES_RUNNER:-just}" = make ]; then
-            echo "Usage: make groups | make enable [group=NAME] | make disable [group=NAME]" >&2
+            echo "Usage: make groups | make enable [path=PATH] | make disable [path=PATH]" >&2
         else
-            echo "Usage: $0 show | enable [group] | disable [group]" >&2
+            echo "Usage: $0 show | enable [path] | disable [path]" >&2
         fi
         return 1
         ;;
