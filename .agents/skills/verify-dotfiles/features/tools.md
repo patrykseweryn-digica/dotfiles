@@ -24,8 +24,9 @@ developer releases without editing that inventory.
 
 ## How to get to it (user POV)
 
-- `just sync` for the full controlled local and upstream update.
-- `just install` for setup including missing tools.
+- `just sync` or `make sync` for the full controlled local and upstream
+  update.
+- `just install` or `make install` for setup including missing tools.
 
 ## Driving it with Bash smoke scripts
 

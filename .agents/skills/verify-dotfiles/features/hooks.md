@@ -7,8 +7,8 @@ select smoke tests. Agent instruction files are runtime inputs. Repo-layout
 policy inputs include `.agents/skills/` (including the allowed `verify-dotfiles`
 skill), `.agents/skills-custom`, the Claude `skills-custom` symlink path, and the
 legacy root `skills-lock.json` path. The non-smoke `architecture-map` check always
-runs, even on docs-only commits. `just test` and the CI check job run all hooks,
-independent of the staged paths.
+runs, even on docs-only commits. `just test`, `make test` and the CI check job
+run all hooks, independent of the staged paths.
 
 Run `prek validate-config .pre-commit-config.yaml` and `just test`. The
 `hook-filters-smoke` hook checks the real prek selector against the fixture
@@ -16,12 +16,15 @@ input inventory in `scripts/smoke-hook-filters.py`. It also checks literal
 checkout paths in shell fixture entries and follows their ShellCheck source
 annotations independently of the inventory. This is not a complete dependency
 scan. Update the inventory and `.pre-commit-config.yaml` together when a fixture
-starts using another checkout script, config or data file. Include sourced and
-executed dependencies and platform branches; distinguish checkout inputs from
-generated fixtures. The audit also checks selection for representative forbidden
-paths before and after staging them in a disposable Git repo. Layout checks
-for required repo-local docs and arbitrary broken symlinks still run in the
-full suite; the staged filter does not cover ordinary docs or unknown symlinks.
+starts using another checkout script, config or data file. Each `files` entry
+in `config/install-tree.toml` must be tracked and must select
+`install-tree-smoke`. Source paths in `config/managed-links.tsv` select the
+managed-link hooks. Include sourced and executed dependencies and platform
+branches; distinguish checkout inputs from generated fixtures. The audit also
+checks selection for representative forbidden paths before and after staging
+them in a disposable Git repo. Layout checks for required repo-local docs and
+arbitrary broken symlinks still run in the full suite; the staged filter does
+not cover ordinary docs or unknown symlinks.
 
 For staged selection, use an isolated checkout with the candidate config,
 `prek install`, and an empty disposable index diff. Stage a harmless edit to
@@ -29,7 +32,8 @@ For staged selection, use an isolated checkout with the candidate config,
 a deletion of `docs/architecture.json` and confirm `git commit` rejects it;
 restore the artifact before proceeding. Stage a harmless edit to
 `scripts/groups.sh` and confirm `local-update-smoke` and the other consumers run.
-Stage a harmless edit to `Makefile` and confirm `install-groups-smoke` runs.
+Stage a harmless edit to `Makefile` and confirm `install-groups-smoke` and
+`menu-smoke` run.
 Stage a deletion of `scripts/host-tools.sh` and confirm its consumers are
 selected and the commit fails. Restore it, then stage each policy probe on its
 own: a nested non-Markdown file under `.agents/skills/`, a file at

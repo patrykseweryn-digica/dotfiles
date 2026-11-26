@@ -17,7 +17,8 @@ other elements as `SKIP ... skipped: group <name> is not selected`.
   An empty answer, or nothing to choose, prints one `[INFO]` line, changes
   nothing and exits 0; `enable` then skips install. A wrong number, or no
   terminal, fails and changes nothing. `scripts/groups.sh enable` runs
-  install itself after a change.
+  install itself after a change. `enable` of a group that is already
+  selected prints one `[INFO]` line and still runs install.
 - `validation` rejects an unknown group or a list without `core` before
   any change: before install steps, the sync fetch, and machine planning.
 - `install` skips install steps of unselected groups and names the group in
@@ -29,17 +30,21 @@ other elements as `SKIP ... skipped: group <name> is not selected`.
 - `tree`: `config/install-tree.toml` declares the install tree. Its header
   explains the node keys and the skill, plugin and MCP paths. Install, sync
   and machine do not read the tree yet.
-  `scripts/install-tree.py json` prints the tree as JSON for jq.
-  `scripts/install-tree.py check` compares the tree with the inventories.
+  `uv run --no-project --script scripts/install-tree.py json` prints the
+  tree as JSON for jq. The same command with `check` compares the tree with
+  the inventories. `--root <dir>` checks another checkout.
   It fails when an inventory entry has no tree node.
   It also fails when a tree node has no inventory entry.
 - `notice`: when managed links of an unselected group remain, the plan adds
   `SKIP groups: Group <name> is installed but not selected; ...` with
-  `Run: just enable <name>`. Sync and machine still pass.
+  `Run: just enable <name>` (`make enable group=<name>` under Make). Sync
+  and machine still pass.
 
 ## How to get to it (user POV)
 
 - Run `just groups`, `just enable agents` or `just disable desktop`.
+- Run `just` or `make` alone: the menu header shows the group status
+  ([command menu](README.md)).
 - Run `just install`, `just sync` or `just machine`.
 - With Make, use `make groups`, `make enable group=agents`, or
   `make disable group=desktop`.

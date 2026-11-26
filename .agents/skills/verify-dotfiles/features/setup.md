@@ -103,6 +103,8 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   startup, correct platform paths, Cursor/Grok command precedence, unknown
   terminal fallback, preservation of a known terminal, and `~/.zfunc`
   completions ahead of zsh's own (`delta` maps to `_delta`, not `_sccs`).
+  The test runs without carapace on PATH. With carapace, `.zshrc` gives
+  carapace the commands it completes, so this test does not cover them.
 - **SSH startup.** Run `bash scripts/smoke-ssh-zsh.sh`. Require generated
   startup files to execute noninteractive Bash commands and start Zsh only
   for interactive sessions. This does not cover migration of old blocks.

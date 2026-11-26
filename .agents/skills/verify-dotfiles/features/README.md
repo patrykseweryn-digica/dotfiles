@@ -9,11 +9,12 @@ Run the affected recipes after each change; `just test` runs them all.
 - [Install groups](groups.md): per-machine group selection and the install
   tree declaration.
 - [Commit hooks](hooks.md): staged-file selection and full-suite coverage.
-- Command menu: run `just` and `make` at 80 columns on a terminal, with
+- Command menu: run `just` and `make` on an 80-column terminal, with
   `NO_COLOR=1`, piped, and `PATH=/usr/bin:/bin make help` without `just`.
   Then run `bash scripts/smoke-menu.sh`: it checks the group status, the
-  colors, the line width, and that both runners list the same commands.
-- Architecture map: run `just architecture`, then
+  colors, lines below 80 columns, and that both runners list the same
+  commands. Without just, it checks only the Make menu.
+- Architecture map: run `just architecture` or `make architecture`. Then run
   `prek run architecture-map --all-files` to check both generated files.
 
 Record the feature, command, platform, exit code and observable result.

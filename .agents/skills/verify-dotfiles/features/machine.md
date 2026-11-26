@@ -2,7 +2,9 @@
 
 Build one offline, read-only plan without installing tools or copying
 credentials. Every category reports `PASS`, `SKIP`, `UPDATE`, `EXPORT`, or
-`FAIL`. `SKIP` records why no action applies. Only `FAIL` makes the command fail.
+`FAIL`. `SKIP` records why no action applies. A `FAIL` row makes the command
+fail. An invalid group setting, a malformed plan row, or a planner error
+also make it fail.
 
 ## Sub-features
 
@@ -11,6 +13,8 @@ credentials. Every category reports `PASS`, `SKIP`, `UPDATE`, `EXPORT`, or
 - `diagnostics` bounds output and omits raw config diffs.
 - `skip` reports every constraint without failing machine or sync,
   including elements of unselected install groups ([groups](groups.md)).
+  `bash scripts/smoke-groups.sh` drives the group skips; `smoke-doctor.sh`
+  selects every group.
 
 ## How to get to it (user POV)
 
@@ -21,9 +25,10 @@ credentials. Every category reports `PASS`, `SKIP`, `UPDATE`, `EXPORT`, or
 Preconditions: repository dependencies; retain before/after evidence.
 
 - **Test statuses and failures.** Run `bash scripts/smoke-doctor.sh`. Its
-  isolated public `just machine` drives the shared plan through matching,
-  skip, update, export and failure states. Require the summary to report
-  differences for `UPDATE` and `EXPORT`, without a nonzero exit. The test checks
+  isolated public `just machine` (`make machine` without just) drives the
+  shared plan through matching, skip, update, export and failure states.
+  Require the summary to report differences for `UPDATE` and `EXPORT`,
+  without a nonzero exit. The test checks
   `SKIP` reasons, broken links, missing tools, invalid Node, and disabled hooks.
   The real adapters name MCP, skill, and plugin additions without printing
   marketplace URLs. An invalid skill lock must fail the plan. A secret sentinel
