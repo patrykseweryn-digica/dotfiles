@@ -102,6 +102,8 @@ INPUTS = {
     "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py
         config/install-tree.toml config/managed-links.tsv Brewfile .agents/tool-versions.json
         .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json""",
+    "picker-boundary-check": """scripts/check-install-tree-contract.py
+        scripts/install_tree/*.py""",
 }
 TREE_HOOK = "install-tree-smoke"
 

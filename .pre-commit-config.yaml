@@ -538,3 +538,15 @@ repos:
         pass_filenames: false
         include_deleted: true
         priority: 0
+      - id: picker-boundary-check
+        files: >-
+          (?x)^(?:scripts/install_tree/.+\.py|
+          scripts/check-install-tree-contract\.py)$
+        name: Install tree contract and picker boundary check
+        description: >-
+          Verify install tree contract symbols and keep TOML/.env access out of the picker
+        entry: uv run --no-project --script scripts/check-install-tree-contract.py
+        language: system
+        pass_filenames: false
+        include_deleted: true
+        priority: 0
