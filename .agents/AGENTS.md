@@ -8,11 +8,6 @@
 - When work can continue, recommend one concrete next step after the status.
   If nothing remains, say so. Do not end with a generic offer.
 - Never use the em dash (U+2014). Use plain dash "-" instead.
-- When I say that a term is unclear, explain it in plain language and record
-  the agreed meaning immediately in the repository's authoritative vocabulary
-  document. Prefer an existing glossary or context file; create `GLOSSARY.md`
-  only when the repository has no vocabulary document. Reuse the canonical
-  term instead of introducing synonyms.
 
 ## ASD-STE100 Clarity
 
