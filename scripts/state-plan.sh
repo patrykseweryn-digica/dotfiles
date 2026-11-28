@@ -13,6 +13,39 @@ source "${DOTFILES_DIR}/scripts/managed-links.sh"
 # shellcheck source=bootstrap.d/02-zsh.sh
 source "${DOTFILES_DIR}/bootstrap.d/02-zsh.sh"
 
+short_home_path() {
+    case "$1" in
+    "$HOME"/*) printf '%s/%s\n' '~' "${1#"$HOME"/}" ;;
+    *) printf '%s\n' "$1" ;;
+    esac
+}
+
+# Deduplicate newline-separated items, strip control characters, and cap length.
+format_plan_list() {
+    local raw="$1" limit="${2:-5}"
+    local -a items=()
+    local item shown="" count=0 idx=0
+
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        items+=("$item")
+    done < <(printf '%s\n' "$raw" | LC_ALL=C tr -d '\000-\011\013-\037\177' |
+        LC_ALL=C sort -u)
+    count="${#items[@]}"
+    [ "$count" -gt 0 ] || return 0
+    for item in "${items[@]}"; do
+        if [ "$idx" -lt "$limit" ]; then
+            shown="${shown:+${shown}, }${item}"
+        fi
+        idx=$((idx + 1))
+    done
+    if [ "$count" -gt "$limit" ]; then
+        printf '%s (+%d more)\n' "$shown" "$((count - limit))"
+    else
+        printf '%s\n' "$shown"
+    fi
+}
+
 validate_plan() {
     local status category action message extra failed=false
 
@@ -60,19 +93,39 @@ plan_sync() {
 }
 
 plan_tools() {
-    "$CORE_TOOLS" plan || return
-    "$AGENT_TOOLS" plan
+    local tmp_dir core_out agent_out core_pid agent_pid core_rc=0 agent_rc=0
+    tmp_dir="$(mktemp -d)" || return 1
+    core_out="${tmp_dir}/core"
+    agent_out="${tmp_dir}/agent"
+
+    "$CORE_TOOLS" plan >"$core_out" &
+    core_pid=$!
+    "$AGENT_TOOLS" plan >"$agent_out" &
+    agent_pid=$!
+
+    wait "$core_pid" || core_rc=$?
+    wait "$agent_pid" || agent_rc=$?
+
+    cat "$core_out"
+    if [ "$core_rc" -ne 0 ]; then
+        rm -rf "$tmp_dir"
+        return "$core_rc"
+    fi
+    cat "$agent_out"
+    rm -rf "$tmp_dir"
+    return "$agent_rc"
 }
 
 plan_links() {
-    local rows skipped source target group root link broken=false
+    local rows skipped source target group root link
+    local broken_managed="" broken_skills="" managed_list="" skills_list=""
 
     rows="$(managed_link_rows selected)" || return 1
     skipped="$(managed_link_rows skipped)" || return 1
     while IFS='|' read -r source target; do
         [ -n "$target" ] || continue
         if [ ! -L "$target" ] || [ "$(readlink "$target")" != "$source" ]; then
-            broken=true
+            broken_managed="${broken_managed:+${broken_managed}$'\n'}$(short_home_path "$target")"
         fi
     done <<<"$rows"
     while IFS='|' read -r group target; do
@@ -89,15 +142,32 @@ plan_links() {
         )
     fi
     for root in ${skill_roots[@]+"${skill_roots[@]}"}; do
+        # Pi links directly to ~/.agents/skills; avoid reporting the same broken entries twice.
+        if [ "$root" = "${HOME}/.pi/agent/skills" ] && [ -L "$root" ] &&
+            [ "$(readlink "$root")" = "${HOME}/.agents/skills" ]; then
+            continue
+        fi
+        if [ -L "$root" ] && [ ! -e "$root" ]; then
+            broken_skills="${broken_skills:+${broken_skills}$'\n'}$(short_home_path "$root")"
+            continue
+        fi
         [ -d "$root" ] || continue
         for link in "$root"/*; do
             [ -L "$link" ] && [ ! -e "$link" ] || continue
-            broken=true
+            broken_skills="${broken_skills:+${broken_skills}$'\n'}$(short_home_path "$link")"
         done
     done
 
-    if [ "$broken" = true ]; then
-        printf 'FAIL\tlinks\tupdate\tManaged links are missing or broken\n'
+    managed_list="$(format_plan_list "$broken_managed")"
+    skills_list="$(format_plan_list "$broken_skills")"
+    if [ -n "$managed_list" ] && [ -n "$skills_list" ]; then
+        printf 'FAIL\tlinks\tupdate\tManaged links missing or broken (%s); stale skill links: %s\n' \
+            "$managed_list" "$skills_list"
+    elif [ -n "$managed_list" ]; then
+        printf 'FAIL\tlinks\tupdate\tManaged links are missing or broken: %s\n' \
+            "$managed_list"
+    elif [ -n "$skills_list" ]; then
+        printf 'FAIL\tlinks\tupdate\tStale skill links: %s\n' "$skills_list"
     else
         printf 'PASS\tlinks\tnone\tManaged links match repository intent\n'
     fi
@@ -132,17 +202,21 @@ plan_shell() {
 }
 
 plan_node() {
-    local status=0
+    local status=0 node_err="" reason=""
 
     if ! group_selected agents; then
         group_skip_row node "Node" agents
         return 0
     fi
-    bash "$NODE_CHECK" check >/dev/null 2>&1 || status=$?
+    node_err="$(bash "$NODE_CHECK" check 2>&1 >/dev/null)" || status=$?
+    reason="$(sed -n 's/^\[ERROR\] //p' <<<"$node_err" |
+        LC_ALL=C tr -d '\000-\011\013-\037\177' | head -n 1)"
     case "$status" in
     0) printf 'PASS\tnode\tnone\tNode matches the local version policy\n' ;;
-    2) printf 'UPDATE\tnode\tupdate\tActive Node needs the local repository state\n' ;;
-    *) printf 'FAIL\tnode\tupdate\tNode is missing, invalid, or unreadable\n' ;;
+    2) printf 'UPDATE\tnode\tupdate\t%s\n' \
+        "${reason:-Active Node needs the local repository state}" ;;
+    *) printf 'FAIL\tnode\tupdate\t%s\n' \
+        "${reason:-Node is missing, invalid, or unreadable}" ;;
     esac
 }
 
@@ -162,8 +236,42 @@ plan_platform() {
 }
 
 plan_all() {
-    plan_sync || return
-    plan_tools || return
+    local tmp_dir sync_out core_out agent_out
+    local sync_pid core_pid agent_pid
+    local sync_rc=0 core_rc=0 agent_rc=0
+
+    tmp_dir="$(mktemp -d)" || return 1
+    sync_out="${tmp_dir}/sync"
+    core_out="${tmp_dir}/core"
+    agent_out="${tmp_dir}/agent"
+
+    plan_sync >"$sync_out" &
+    sync_pid=$!
+    "$CORE_TOOLS" plan >"$core_out" &
+    core_pid=$!
+    "$AGENT_TOOLS" plan >"$agent_out" &
+    agent_pid=$!
+
+    wait "$sync_pid" || sync_rc=$?
+    wait "$core_pid" || core_rc=$?
+    wait "$agent_pid" || agent_rc=$?
+
+    cat "$sync_out"
+    if [ "$sync_rc" -ne 0 ]; then
+        rm -rf "$tmp_dir"
+        return "$sync_rc"
+    fi
+    cat "$core_out"
+    if [ "$core_rc" -ne 0 ]; then
+        rm -rf "$tmp_dir"
+        return "$core_rc"
+    fi
+    cat "$agent_out"
+    rm -rf "$tmp_dir"
+    if [ "$agent_rc" -ne 0 ]; then
+        return "$agent_rc"
+    fi
+
     plan_links || return
     plan_groups || return
     plan_shell || return
@@ -173,6 +281,7 @@ plan_all() {
 
 # Reject an invalid group setting before planning any element.
 groups_load || exit 1
+groups_export_cache
 
 case "${1:-all}" in
 all)

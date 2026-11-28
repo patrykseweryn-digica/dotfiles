@@ -19,8 +19,9 @@ install:
 
 # Check this machine against the repo; read-only.
 [group('start')]
-machine:
-    ./scripts/doctor.sh
+[positional-arguments]
+machine *args:
+    ./scripts/doctor.sh "$@"
 
 # Pull repository changes, then update this machine.
 [group('daily')]

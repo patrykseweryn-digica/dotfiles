@@ -214,6 +214,13 @@ snapshot_state "${tmp_dir}/before"
 run_doctor || fail "doctor rejected a healthy plan"
 grep -Fxq '[INFO] Live machine matches repository intent' "${tmp_dir}/doctor.log" ||
     fail "doctor did not confirm a healthy machine"
+grep -Fq '[PASS] tools: 2 checks passed' "${tmp_dir}/doctor.log" ||
+    fail "doctor did not collapse multi-row PASS tools"
+grep -Fq 'Summary: ' "${tmp_dir}/doctor.log" ||
+    fail "doctor omitted the summary line"
+DOTFILES_VERBOSE=1 run_doctor || fail "verbose doctor rejected a healthy plan"
+grep -Fq '[PASS] tools: Core tool is available' "${tmp_dir}/doctor.log" ||
+    fail "verbose doctor did not expand PASS tools"
 snapshot_state "${tmp_dir}/after"
 cmp "${tmp_dir}/before" "${tmp_dir}/after" ||
     fail "doctor changed HOME or checkout"
@@ -225,6 +232,8 @@ rm "${home_dir}/.zshrc"
 if run_doctor; then fail "doctor passed with a missing managed link"; fi
 grep -F '[FAIL] links:' "${tmp_dir}/doctor.log" >/dev/null ||
     fail "doctor omitted the missing managed link"
+grep -F -- '~'"/.zshrc" "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "doctor did not name the missing managed link"
 repair_managed_links
 run_doctor || fail "doctor rejected a repaired managed link"
 [ -L "${home_dir}/.zshrc" ] || fail "sync adapter did not restore .zshrc"
@@ -287,6 +296,8 @@ fi
 
 ln -s "${home_dir}/missing" "${home_dir}/.agents/skills/broken-link"
 if run_doctor; then fail "doctor passed with a broken skill link"; fi
+grep -F -- '~'"/.agents/skills/broken-link" "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "doctor did not name the broken skill link"
 rm "${home_dir}/.agents/skills/broken-link"
 
 TOOL_DRIFT=true
@@ -467,8 +478,8 @@ cp "$CLAUDE_SETTINGS_FILE" "${tmp_dir}/claude-settings.before"
 jq '.model = "changed"' "$CLAUDE_SETTINGS_FILE" >"${tmp_dir}/changed.json"
 mv "${tmp_dir}/changed.json" "$CLAUDE_SETTINGS_FILE"
 real_plan
-grep -E '^UPDATE[[:space:]]+settings:claude[[:space:]]' \
-    "${tmp_dir}/real-plan" >/dev/null || fail "settings drift is not UPDATE"
+grep -E '^UPDATE[[:space:]]+settings:claude[[:space:]].*differs in:.*model' \
+    "${tmp_dir}/real-plan" >/dev/null || fail "settings drift did not name changed key"
 mv "${tmp_dir}/claude-settings.before" "$CLAUDE_SETTINGS_FILE"
 
 mv "$CLAUDE_SETTINGS_FILE" "${tmp_dir}/claude-settings.saved"
@@ -499,7 +510,12 @@ grep -E '^EXPORT[[:space:]]+skills[[:space:]]' \
     "${tmp_dir}/real-plan" >/dev/null || fail "local skill addition is not EXPORT"
 grep -E '^EXPORT[[:space:]]+skills[[:space:]].*local-skill' \
     "${tmp_dir}/real-plan" >/dev/null || fail "plan did not name the local skill"
-rm -rf "${home_dir}/.agents/skills/local-skill"
+ln -s "${home_dir}/missing" "${home_dir}/.agents/skills/dangling-skill"
+real_plan
+grep -E '^FAIL[[:space:]]+skills[[:space:]].*dangling-skill' \
+    "${tmp_dir}/real-plan" >/dev/null ||
+    fail "stale skill link FAIL was masked by EXPORT or omitted link name"
+rm -rf "${home_dir}/.agents/skills/local-skill" "${home_dir}/.agents/skills/dangling-skill"
 
 market="${home_dir}/.codex/.tmp/marketplaces/third/.agents/plugins"
 cache="${home_dir}/.codex/plugins/cache/third"

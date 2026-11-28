@@ -231,7 +231,7 @@ declared_npm_packages() {
 }
 
 tool_export_dirs() {
-    local command_name command_path
+    local command_name command_path dir
     if [ -n "${TOOL_EXPORT_BIN_DIRS:-}" ]; then
         tr ':' '\n' <<<"$TOOL_EXPORT_BIN_DIRS"
         return
@@ -239,7 +239,10 @@ tool_export_dirs() {
 
     while IFS= read -r command_name; do
         command_path="$(command -v "$command_name" 2>/dev/null || true)"
-        [[ "$command_path" == /* ]] && dirname "$command_path"
+        if [[ "$command_path" == /* ]]; then
+            dir="${command_path%/*}"
+            printf '%s\n' "${dir:-/}"
+        fi
     done < <(declared_commands)
     [ ! -d "${HOME}/.local/bin" ] || printf '%s\n' "${HOME}/.local/bin"
 }
@@ -313,6 +316,7 @@ build_tool_export_candidate() {
         # Working npm links resolve to ../lib/node_modules; skip readlink elsewhere.
         npm_bin=false
         [ ! -d "$directory/../lib/node_modules" ] || npm_bin=true
+        [ "$report_unknown" = true ] || [ "$npm_bin" = true ] || continue
         for path in "$directory"/*; do
             [ -x "$path" ] || continue
             command_name="${path##*/}"
@@ -345,18 +349,23 @@ build_tool_export_candidate() {
     done < <(tool_export_dirs | awk 'NF && !seen[$0]++')
 
     sort -u -o "$report" "$report"
-    jq -s '.' "$additions" >"$addition_array"
-    jq --slurpfile additions "$addition_array" \
-        '.tools += $additions[0]' "$VERSIONS_FILE" >"$rendered"
-    local previous_versions="$VERSIONS_FILE"
-    VERSIONS_FILE="$rendered"
-    if ! validate_manifest; then
+    if [ -s "$additions" ]; then
+        jq -s '.' "$additions" >"$addition_array"
+        jq --slurpfile additions "$addition_array" \
+            '.tools += $additions[0]' "$VERSIONS_FILE" >"$rendered"
+        local previous_versions="$VERSIONS_FILE"
+        VERSIONS_FILE="$rendered"
+        if ! validate_manifest; then
+            VERSIONS_FILE="$previous_versions"
+            rm -f "$additions" "$addition_array" "$rendered"
+            return 1
+        fi
         VERSIONS_FILE="$previous_versions"
-        rm -f "$additions" "$addition_array" "$rendered"
-        return 1
+        mv "$rendered" "$output"
+    else
+        cp "$VERSIONS_FILE" "$output"
+        rm -f "$rendered"
     fi
-    VERSIONS_FILE="$previous_versions"
-    mv "$rendered" "$output"
     rm -f "$additions" "$addition_array"
 }
 

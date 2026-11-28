@@ -102,6 +102,10 @@
     },
     {
       "from": "scripts/doctor.sh",
+      "to": "scripts/groups.sh"
+    },
+    {
+      "from": "scripts/doctor.sh",
       "to": "scripts/state-plan.sh"
     },
     {

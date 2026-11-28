@@ -24,9 +24,9 @@ SELECTION_OLD=""
 # Print a Python with tomllib (3.11 or newer) for scripts/install-tree.py.
 install_tree_python() {
     local candidate
-    for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
+    for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
         command -v "$candidate" >/dev/null 2>&1 || continue
-        if "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
+        if "$candidate" -S -c 'import tomllib' >/dev/null 2>&1; then
             printf '%s\n' "$candidate"
             return 0
         fi
@@ -42,6 +42,7 @@ install_tree() {
         INSTALL_TREE_PYTHON="$(install_tree_python)" ||
         INSTALL_TREE_PYTHON=""
     if [ -n "$INSTALL_TREE_PYTHON" ]; then
+        export INSTALL_TREE_PYTHON
         "$INSTALL_TREE_PYTHON" "$script" "$@"
     elif command -v uv >/dev/null 2>&1; then
         uv run --quiet --no-project --script "$script" "$@"
@@ -121,10 +122,28 @@ selection_parse() {
 # Validate the selection and store the old groups it selects. An invalid
 # path stops here, before any change.
 groups_load() {
-    local output
+    local output env_file
+    env_file="$(groups_env_file)"
+    if [ -n "${DOTFILES_GROUPS_CACHE_ENV:-}" ] &&
+        [ "$DOTFILES_GROUPS_CACHE_ENV" = "$env_file" ] &&
+        [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ]; then
+        DOTFILES_SELECTED_GROUPS="$DOTFILES_GROUPS_CACHE_GROUPS"
+        DOTFILES_SELECTION_VALUE="${DOTFILES_GROUPS_CACHE_VALUE:-}"
+        SELECTION_MIGRATE="${DOTFILES_GROUPS_CACHE_MIGRATE:-false}"
+        return 0
+    fi
     selection_read || return 1
     output="$(install_tree select "${SELECTION_ARGS[@]}")" || return 1
     selection_parse "$output"
+}
+
+groups_export_cache() {
+    local env_file
+    env_file="$(groups_env_file)"
+    export DOTFILES_GROUPS_CACHE_ENV="$env_file"
+    export DOTFILES_GROUPS_CACHE_GROUPS="$DOTFILES_SELECTED_GROUPS"
+    export DOTFILES_GROUPS_CACHE_VALUE="$DOTFILES_SELECTION_VALUE"
+    export DOTFILES_GROUPS_CACHE_MIGRATE="$SELECTION_MIGRATE"
 }
 
 # An invalid selection stops the process; it never means "not selected".
@@ -226,6 +245,8 @@ selection_write() {
         return 1
     }
     rm -f "$tmp"
+    unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_GROUPS \
+        DOTFILES_GROUPS_CACHE_VALUE DOTFILES_GROUPS_CACHE_MIGRATE
     groups_load
 }
 

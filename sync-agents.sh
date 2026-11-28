@@ -1095,6 +1095,11 @@ check_marketplace_provider() {
 validate_plugin_manifest() {
     local manifest_file="$1"
 
+    if [ -n "${PLAN_VALIDATED_MANIFEST:-}" ] &&
+        [ "$manifest_file" = "$PLAN_VALIDATED_MANIFEST" ]; then
+        return 0
+    fi
+
     [ -f "$manifest_file" ] || {
         echo "[ERROR] Manifest not found: $manifest_file" >&2
         return 1
@@ -1166,30 +1171,40 @@ validate_plugin_manifest() {
 
 render_codex_remote_plugins() {
     local target_file="$1"
-    local rows
-    rows="$(mktemp)"
-    : >"$rows"
+    local -a markers=()
+    local marker
 
     if [ -d "$CODEX_REMOTE_PLUGIN_CACHE" ]; then
-        local marker cache_name remote_plugin_id
         for marker in "$CODEX_REMOTE_PLUGIN_CACHE"/*/.codex-remote-plugin-install.json; do
             [ -f "$marker" ] || continue
-            cache_name="$(basename "$(dirname "$marker")")"
-            remote_plugin_id="$(jq -er '.remote_plugin_id | strings' "$marker")" || {
-                rm -f "$rows"
-                echo "[ERROR] Invalid Codex plugin marker: $marker" >&2
-                return 1
-            }
-            jq -cn \
-                --arg cache_name "$cache_name" \
-                --arg remote_plugin_id "$remote_plugin_id" \
-                '{cacheName: $cache_name, remotePluginId: $remote_plugin_id}' \
-                >>"$rows"
+            markers+=("$marker")
         done
     fi
 
-    jq -s 'sort_by(.remotePluginId)' "$rows" >"$target_file"
-    rm -f "$rows"
+    if [ "${#markers[@]}" -eq 0 ]; then
+        printf '[]\n' >"$target_file"
+        return 0
+    fi
+
+    if jq -n '
+        [inputs | {
+            cacheName: (input_filename | split("/") | .[-2]),
+            remotePluginId: (
+                .remote_plugin_id |
+                if type == "string" then . else error("invalid remote_plugin_id") end
+            )
+        }] | sort_by(.remotePluginId)
+    ' "${markers[@]}" >"$target_file" 2>/dev/null; then
+        return 0
+    fi
+
+    for marker in "${markers[@]}"; do
+        jq -er '.remote_plugin_id | strings' "$marker" >/dev/null 2>&1 || {
+            echo "[ERROR] Invalid Codex plugin marker: $marker" >&2
+            return 1
+        }
+    done
+    return 1
 }
 
 codex_remote_plugin_state_available() {
@@ -2057,8 +2072,10 @@ check_staged_skill_paths() {
 # Fail on a path that leaves the docs directory.
 skill_doc_rows() (
     set -o pipefail
-    local skills_root="$1" names name skill_file
-    names="$(jq -r '.skills | keys[]' "$SKILL_LOCK_REPO")" || return 1
+    local skills_root="$1" names="${2:-}" name skill_file
+    if [ -z "$names" ]; then
+        names="$(jq -r '.skills | keys[]' "$SKILL_LOCK_REPO")" || return 1
+    fi
     case "$skills_root" in /*) ;; *) skills_root="./$skills_root" ;; esac
     set --
     while IFS= read -r name; do
@@ -2163,9 +2180,58 @@ stage_skill_docs() {
 # Return 1 for a missing doc and 2 for an unsafe link.
 check_skill_docs() {
     local runtime root rows name path failed=false unsafe=false
+    local names canonical_root agent_rows="" agent_scanned=false agent_unsafe=false
+    local reuse_agent link_target
 
+    names="$(jq -r '.skills | keys[]' "$SKILL_LOCK_REPO")" || return 2
     while IFS='|' read -r runtime root; do
-        rows="$(skill_doc_rows "$root")" || unsafe=true
+        canonical_root="$root"
+        if [ -L "$root" ]; then
+            link_target="$(readlink "$root")"
+            case "$link_target" in
+            /*) canonical_root="$link_target" ;;
+            *) canonical_root="$(dirname "$root")/$link_target" ;;
+            esac
+        fi
+        reuse_agent=false
+        if [ "$agent_scanned" = true ]; then
+            if [ "$canonical_root" = "$AGENT_SKILLS_DIR" ]; then
+                reuse_agent=true
+            elif [ -d "$root" ]; then
+                reuse_agent=true
+                while IFS= read -r name; do
+                    [ -n "$name" ] || continue
+                    if [ -e "${root}/${name}/SKILL.md" ]; then
+                        if [ ! -L "${root}/${name}" ] ||
+                            [ "$(readlink "${root}/${name}")" != "${AGENT_SKILLS_DIR}/${name}" ]; then
+                            reuse_agent=false
+                            break
+                        fi
+                    elif [ -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ]; then
+                        reuse_agent=false
+                        break
+                    fi
+                done <<<"$names"
+            fi
+        fi
+        if [ "$reuse_agent" = true ]; then
+            rows="$agent_rows"
+            [ "$agent_unsafe" = false ] || unsafe=true
+        else
+            if rows="$(skill_doc_rows "$root" "$names")"; then
+                if [ "$canonical_root" = "$AGENT_SKILLS_DIR" ]; then
+                    agent_rows="$rows"
+                    agent_scanned=true
+                fi
+            else
+                unsafe=true
+                if [ "$canonical_root" = "$AGENT_SKILLS_DIR" ]; then
+                    agent_rows="$rows"
+                    agent_scanned=true
+                    agent_unsafe=true
+                fi
+            fi
+        fi
         while IFS=$'\t' read -r name path; do
             [ -n "$path" ] || continue
             [ -f "${root%/*}/docs/${path}" ] && continue
@@ -4176,6 +4242,39 @@ emit_state_plan() {
     printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"
 }
 
+short_home_path() {
+    case "$1" in
+    "$HOME"/*) printf '%s/%s\n' '~' "${1#"$HOME"/}" ;;
+    *) printf '%s\n' "$1" ;;
+    esac
+}
+
+# Deduplicate newline-separated items, strip control characters, and cap length.
+format_plan_list() {
+    local raw="$1" limit="${2:-5}" sep="${3:-, }"
+    local -a items=()
+    local item shown="" count=0 idx=0
+
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        items+=("$item")
+    done < <(printf '%s\n' "$raw" | LC_ALL=C tr -d '\000-\011\013-\037\177' |
+        LC_ALL=C sort -u)
+    count="${#items[@]}"
+    [ "$count" -gt 0 ] || return 0
+    for item in "${items[@]}"; do
+        if [ "$limit" -le 0 ] || [ "$idx" -lt "$limit" ]; then
+            shown="${shown:+${shown}${sep}}${item}"
+        fi
+        idx=$((idx + 1))
+    done
+    if [ "$limit" -gt 0 ] && [ "$count" -gt "$limit" ]; then
+        printf '%s (+%d more)\n' "$shown" "$((count - limit))"
+    else
+        printf '%s\n' "$shown"
+    fi
+}
+
 plan_check() {
     local category="$1" label="$2" status=0
     shift 2
@@ -4185,13 +4284,28 @@ plan_check() {
 }
 
 emit_plan_check() {
-    local status="$1" category="$2" label="$3"
+    local status="$1" category="$2" label="$3" detail="${4:-}"
     case "$status:$category" in
     0:*) emit_state_plan PASS "$category" none "$label state matches repository intent" ;;
-    2:*) emit_state_plan UPDATE "$category" update "$label state needs repository state" ;;
+    2:*)
+        if [ -n "$detail" ]; then
+            emit_state_plan UPDATE "$category" update \
+                "$label state needs repository state (${detail})"
+        else
+            emit_state_plan UPDATE "$category" update \
+                "$label state needs repository state"
+        fi
+        ;;
     3:*) emit_state_plan EXPORT "$category" export "$label state has portable local changes" ;;
     4:settings:codex) emit_state_plan FAIL "$category" update "$CODEX_CHECK_ENV_ERROR" ;;
-    *) emit_state_plan FAIL "$category" update "$label state is missing, invalid, or unreadable" ;;
+    *)
+        if [ -n "$detail" ]; then
+            emit_state_plan FAIL "$category" update "$detail"
+        else
+            emit_state_plan FAIL "$category" update \
+                "$label state is missing, invalid, or unreadable"
+        fi
+        ;;
     esac
 }
 
@@ -4207,18 +4321,151 @@ merge_plan_status() {
 }
 
 emit_category_plan() {
-    local status="$1" category="$2" label="$3" names="${4:-}"
+    local status="$1" category="$2" label="$3" names="${4:-}" detail="${5:-}"
 
     case "$status" in
     PASS) emit_state_plan PASS "$category" none "$label state matches repository intent" ;;
-    UPDATE) emit_state_plan UPDATE "$category" update "$label state needs repository state" ;;
+    UPDATE)
+        if [ -n "$detail" ]; then
+            emit_state_plan UPDATE "$category" update \
+                "$label state needs repository state (${detail})"
+        else
+            emit_state_plan UPDATE "$category" update \
+                "$label state needs repository state"
+        fi
+        ;;
     EXPORT)
         names="$(printf '%s\n' "$names" | LC_ALL=C sort -u |
             LC_ALL=C tr -d '\000-\011\013-\037\177' | paste -sd, -)"
         emit_state_plan EXPORT "$category" export "${label} local additions or changes: ${names}"
         ;;
-    FAIL) emit_state_plan FAIL "$category" update "$label state is missing, invalid, or conflicting" ;;
+    FAIL)
+        if [ -n "$detail" ]; then
+            emit_state_plan FAIL "$category" update \
+                "$label state failed (${detail})"
+        else
+            emit_state_plan FAIL "$category" update \
+                "$label state is missing, invalid, or conflicting"
+        fi
+        ;;
     esac
+}
+
+plan_claude_settings() {
+    local settings="$1" expected diff_keys summary display_path
+    display_path="$(short_home_path "$CLAUDE_SETTINGS_FILE")"
+    if [ ! -e "$CLAUDE_SETTINGS_FILE" ] && [ ! -L "$CLAUDE_SETTINGS_FILE" ]; then
+        emit_state_plan FAIL settings:claude update \
+            "Claude settings file is missing: ${display_path}"
+        return 0
+    fi
+    if [ -z "$settings" ]; then
+        emit_state_plan FAIL settings:claude update \
+            "Claude settings file is unreadable or invalid JSON: ${display_path}"
+        return 0
+    fi
+    expected="$(mktemp)" || return 1
+    if ! render_claude_settings "$expected" >/dev/null 2>&1; then
+        rm -f "$expected"
+        emit_state_plan FAIL settings:claude update \
+            'Claude settings template or plugin manifest is invalid'
+        return 0
+    fi
+    diff_keys="$(jq -r --slurpfile expected "$expected" '
+        if type != "object" then "(not a JSON object)"
+        elif . == $expected[0] then empty
+        else
+            . as $live | $expected[0] as $want |
+            (([($live | keys[]), ($want | keys[])] | unique)[]) |
+            select($live[.] != $want[.])
+        end
+    ' <<<"$settings" 2>/dev/null)" || {
+        rm -f "$expected"
+        emit_state_plan FAIL settings:claude update \
+            "Claude settings file is unreadable or invalid JSON: ${display_path}"
+        return 0
+    }
+    rm -f "$expected"
+    if [ -z "$diff_keys" ]; then
+        emit_plan_check 0 settings:claude "Claude settings"
+    else
+        summary="$(format_plan_list "$diff_keys")"
+        emit_plan_check 2 settings:claude "Claude settings" "differs in: ${summary}"
+    fi
+}
+
+plan_pi_settings() {
+    local settings tmp res_err diff_keys pkg_name missing_pkgs=""
+    local display_path
+    display_path="$(short_home_path "$PI_SETTINGS_FILE")"
+    local -a reasons=()
+    local joined="" reason
+
+    if [ ! -e "$PI_SETTINGS_FILE" ] && [ ! -L "$PI_SETTINGS_FILE" ]; then
+        emit_state_plan FAIL settings:pi update \
+            "Pi settings file is missing: ${display_path}"
+        return 0
+    fi
+    if ! settings="$(read_json_config "$PI_SETTINGS_FILE" pi-install 2>/dev/null)"; then
+        emit_state_plan FAIL settings:pi update \
+            "Pi settings file is unreadable or invalid JSON: ${display_path}"
+        return 0
+    fi
+
+    if ! res_err="$(pi_resources check 2>&1)"; then
+        res_err="$(sed -n 's/^\[ERROR\] Pi resource drift: //p' <<<"$res_err" |
+            awk -F '/' '{ print $(NF-1) "/" $NF }')"
+        if [ -n "$res_err" ]; then
+            reasons+=("resources: $(format_plan_list "$res_err")")
+        else
+            reasons+=("resources")
+        fi
+    fi
+    pi_models check >/dev/null 2>&1 || reasons+=("models.json")
+    pi_billion_context check >/dev/null 2>&1 || reasons+=("billion-context.json")
+
+    tmp="$(mktemp)" || return 1
+    if ! render_pi_settings - "$tmp" <<<"$settings" >/dev/null 2>&1; then
+        rm -f "$tmp"
+        emit_state_plan FAIL settings:pi update \
+            'Pi settings template or live settings JSON is invalid'
+        return 0
+    fi
+    diff_keys="$(jq -r --slurpfile wanted "$tmp" '
+        if type != "object" then "(not a JSON object)"
+        elif . == $wanted[0] then empty
+        else
+            . as $live | $wanted[0] as $want |
+            (([($live | keys[]), ($want | keys[])] | unique)[]) |
+            select($live[.] != $want[.])
+        end
+    ' <<<"$settings" 2>/dev/null)" || {
+        rm -f "$tmp"
+        emit_state_plan FAIL settings:pi update \
+            "Pi settings file is unreadable or invalid JSON: ${display_path}"
+        return 0
+    }
+    rm -f "$tmp"
+    [ -z "$diff_keys" ] ||
+        reasons+=("settings.json: $(format_plan_list "$diff_keys")")
+
+    while IFS= read -r pkg_name; do
+        [ -n "$pkg_name" ] || continue
+        if ! pi_package_installed "$pkg_name"; then
+            missing_pkgs="${missing_pkgs:+${missing_pkgs}$'\n'}${pkg_name}"
+        fi
+    done < <(jq -r '.packages[]' "$PI_SETTINGS_TEMPLATE")
+    [ -z "$missing_pkgs" ] ||
+        reasons+=("missing packages: $(format_plan_list "$missing_pkgs")")
+
+    if [ "${#reasons[@]}" -eq 0 ]; then
+        emit_plan_check 0 settings:pi "Pi settings"
+    else
+        for reason in "${reasons[@]}"; do
+            joined="${joined:+${joined}; }${reason}"
+        done
+        emit_plan_check 2 settings:pi "Pi settings" "$joined"
+    fi
 }
 
 plan_herdr_hook() {
@@ -4240,6 +4487,7 @@ plan_herdr_hook() {
 cmd_mcp_plan() {
     local claude_json pi_json
     local rows filtered wanted conflicts actual runtime names
+    local missing_configs="" filter_err non_portable mcp_err drifted=""
     local status=PASS
     if ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
         { [ -e "$CLAUDE_USER_CONFIG" ] || [ -L "$CLAUDE_USER_CONFIG" ]; }; then
@@ -4251,8 +4499,12 @@ cmd_mcp_plan() {
         emit_state_plan FAIL mcp none 'Pi MCP config is unreadable or invalid'
         return 0
     fi
-    if [ ! -f "$CODEX_CONFIG" ] || [ -z "$claude_json" ] || [ -z "$pi_json" ]; then
-        emit_category_plan FAIL mcp MCP
+    [ -f "$CODEX_CONFIG" ] || missing_configs="${missing_configs:+${missing_configs}$'\n'}codex"
+    [ -n "$claude_json" ] || missing_configs="${missing_configs:+${missing_configs}$'\n'}claude"
+    [ -n "$pi_json" ] || missing_configs="${missing_configs:+${missing_configs}$'\n'}pi"
+    if [ -n "$missing_configs" ]; then
+        emit_category_plan FAIL mcp MCP "" \
+            "missing config: $(format_plan_list "$missing_configs")"
         return 0
     fi
     rows="$(mktemp)" || return 1
@@ -4260,7 +4512,7 @@ cmd_mcp_plan() {
 
     if ! normalize_mcp_inventory "$MCP_SERVERS" >"$wanted"; then
         rm -f "$rows" "$wanted"
-        emit_category_plan FAIL mcp MCP
+        emit_category_plan FAIL mcp MCP "" "invalid repository MCP inventory"
         return 0
     fi
     if ! {
@@ -4269,26 +4521,36 @@ cmd_mcp_plan() {
             collect_pi_mcp - <<<"$pi_json"
     } >"$rows"; then
         rm -f "$rows" "$wanted"
-        emit_category_plan FAIL mcp MCP
+        mcp_err="$(jq -r '.mcpError // empty' <<<"$codex_plan" 2>/dev/null || true)"
+        emit_category_plan FAIL mcp MCP "" \
+            "${mcp_err:-could not collect MCP servers}"
         return 0
     fi
     filtered="$(mktemp)"
-    if ! filter_portable_mcp_rows "$rows" "$filtered"; then
+    if ! filter_err="$(filter_portable_mcp_rows "$rows" "$filtered" 2>&1)"; then
         rm -f "$rows" "$filtered" "$wanted"
-        emit_category_plan FAIL mcp MCP
+        non_portable="$(sed -n 's/^\[ERROR\] Managed MCP server '\''\([^'\'']*\)'\''.*/\1/p' \
+            <<<"$filter_err")"
+        if [ -n "$non_portable" ]; then
+            emit_category_plan FAIL mcp MCP "" \
+                "non-portable managed servers: $(format_plan_list "$non_portable")"
+        else
+            emit_category_plan FAIL mcp MCP "" "non-portable managed MCP server"
+        fi
         return 0
     fi
     mv "$filtered" "$rows"
 
-    conflicts=$(jq -s --slurpfile wanted "$wanted" '
+    conflicts="$(jq -r -s --slurpfile wanted "$wanted" '
         map(.name as $name | select(($wanted[0] | has($name)) | not)) |
         sort_by(.name, .runtime) | group_by(.name) |
-        map(select((map(.server | tojson) | unique | length) > 1)) |
-        length
-    ' "$rows") || conflicts=1
-    if [ "$conflicts" -gt 0 ]; then
+        map(select((map(.server | tojson) | unique | length) > 1) | .[0].name) |
+        .[]
+    ' "$rows" 2>/dev/null)" || conflicts='(unreadable)'
+    if [ -n "$conflicts" ]; then
         rm -f "$rows" "$wanted"
-        emit_category_plan FAIL mcp MCP
+        emit_category_plan FAIL mcp MCP "" \
+            "conflicting across runtimes: $(format_plan_list "$conflicts")"
         return 0
     fi
 
@@ -4306,11 +4568,17 @@ cmd_mcp_plan() {
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
         if ! cmp -s "$wanted" "$actual"; then
             status="$(merge_plan_status "$status" UPDATE)"
+            drifted="${drifted:+${drifted}$'\n'}${runtime}"
         fi
         rm -f "$actual"
     done
     rm -f "$rows" "$wanted"
-    emit_category_plan "$status" mcp MCP "$names"
+    if [ "$status" = UPDATE ] && [ -n "$drifted" ]; then
+        emit_category_plan "$status" mcp MCP "$names" \
+            "drifted: $(format_plan_list "$drifted")"
+    else
+        emit_category_plan "$status" mcp MCP "$names"
+    fi
 }
 
 read_applied_skill_lock() {
@@ -4341,7 +4609,11 @@ is_retired_skill_entry() {
 
 cmd_skills_plan() {
     local tmp_dir live_lock unmanaged repo_lock applied changes expected actual additions
-    local root name status=PASS
+    local runtime root name status=PASS
+    local stale_links stale_names="" missing_names="" retired_names=""
+    local docs_err docs_items missing_dirs=""
+    local -a fail_reasons=() update_reasons=()
+    local detail="" reason
     tmp_dir="$(mktemp -d)"
     live_lock="${tmp_dir}/live-lock.json"
     unmanaged="${tmp_dir}/unmanaged.txt"
@@ -4357,6 +4629,11 @@ cmd_skills_plan() {
     fi
     if ! build_live_skill_inventory "$live_lock" "$unmanaged"; then
         status=FAIL
+        if [ -s "$unmanaged" ]; then
+            fail_reasons+=("unmanaged: $(format_plan_list "$(cat "$unmanaged")")")
+        else
+            fail_reasons+=("live skill lock is missing or invalid")
+        fi
         printf '{"skills":{}}\n' >"$live_lock"
     fi
 
@@ -4381,19 +4658,29 @@ cmd_skills_plan() {
         rm -rf "$tmp_dir"
         return 1
     fi
-    if [ "$status" = PASS ] &&
-        { ! cmp -s "$repo_lock" "$live_lock" || ! pi_skills_link_current; }; then
+    retired_names="$(awk -F '\t' '$1 == "retired" {print $2}' "$changes")"
+    if [ -n "$retired_names" ]; then
+        update_reasons+=("retired: $(format_plan_list "$retired_names")")
+    fi
+    if ! pi_skills_link_current; then
+        status="$(merge_plan_status "$status" UPDATE)"
+        update_reasons+=("Pi skills directory is not linked")
+    elif [ "$status" = PASS ] && ! cmp -s "$repo_lock" "$live_lock"; then
         status=UPDATE
     fi
 
     write_expected_skill_names "$expected"
-    while IFS='|' read -r _ root; do
+    while IFS='|' read -r runtime root; do
         if ! write_live_skill_names "$root" "$actual"; then
             status=FAIL
+            missing_dirs="${missing_dirs:+${missing_dirs}$'\n'}${runtime}"
             continue
         fi
-        if [ -n "$(comm -23 "$expected" "$actual")" ]; then
+        local runtime_missing
+        runtime_missing="$(comm -23 "$expected" "$actual")"
+        if [ -n "$runtime_missing" ]; then
             status="$(merge_plan_status "$status" UPDATE)"
+            missing_names="${missing_names:+${missing_names}$'\n'}${runtime_missing}"
         fi
         while IFS= read -r name; do
             if ! is_retired_skill_entry "$root" "$name" "$changes" &&
@@ -4402,22 +4689,63 @@ cmd_skills_plan() {
                 return 1
             fi
         done < <(comm -13 "$expected" "$actual")
-        if [ -n "$(list_stale_skill_links "$root")" ]; then
+        stale_links="$(list_stale_skill_links "$root")"
+        if [ -n "$stale_links" ]; then
             status=FAIL
+            while IFS= read -r name; do
+                [ -n "$name" ] || continue
+                stale_names="${stale_names:+${stale_names}$'\n'}${name##*/}"
+            done <<<"$stale_links"
         fi
     done < <(skill_runtime_rows)
+    [ -z "$missing_dirs" ] ||
+        fail_reasons+=("missing skill dir: $(format_plan_list "$missing_dirs")")
+    [ -z "$stale_names" ] ||
+        fail_reasons+=("stale links: $(format_plan_list "$stale_names")")
+    [ -z "$missing_names" ] ||
+        update_reasons+=("missing: $(format_plan_list "$missing_names")")
+
     local docs_status=0
-    check_skill_docs 2>/dev/null || docs_status=$?
+    docs_err="$(check_skill_docs 2>&1)" || docs_status=$?
     case "$docs_status" in
     0) ;;
-    1) status="$(merge_plan_status "$status" UPDATE)" ;;
-    *) status=FAIL ;;
+    1)
+        status="$(merge_plan_status "$status" UPDATE)"
+        docs_items="$(sed -n 's/^\[ERROR\] [^ ]* missing support doc: //p' <<<"$docs_err")"
+        if [ -n "$docs_items" ]; then
+            update_reasons+=("missing docs: $(format_plan_list "$docs_items")")
+        else
+            update_reasons+=("missing support docs")
+        fi
+        ;;
+    *)
+        status=FAIL
+        docs_items="$(sed -n 's/^\[ERROR\] Unsafe support doc path in //p' <<<"$docs_err")"
+        if [ -n "$docs_items" ]; then
+            fail_reasons+=("unsafe support doc: $(format_plan_list "$docs_items")")
+        else
+            fail_reasons+=("unsafe support doc path")
+        fi
+        ;;
     esac
 
     if [ -s "$additions" ]; then
-        status=EXPORT
+        status="$(merge_plan_status "$status" EXPORT)"
     fi
-    emit_category_plan "$status" skills Skills "$(cat "$additions")"
+    if [ "$status" = FAIL ]; then
+        for reason in ${fail_reasons[@]+"${fail_reasons[@]}"}; do
+            detail="${detail:+${detail}; }${reason}"
+        done
+    elif [ "$status" = UPDATE ]; then
+        if [ "${#update_reasons[@]}" -eq 0 ]; then
+            detail="skill lock out of sync"
+        else
+            for reason in "${update_reasons[@]}"; do
+                detail="${detail:+${detail}; }${reason}"
+            done
+        fi
+    fi
+    emit_category_plan "$status" skills Skills "$(cat "$additions")" "$detail"
     rm -rf "$tmp_dir"
 }
 
@@ -4436,7 +4764,7 @@ write_plugin_memberships() {
 
 cmd_plugins_plan() {
     local candidate wanted actual extra missing requested_quiet
-    local status=PASS claude_plugins plugin_error
+    local status=PASS claude_plugins plugin_error detail=""
     if plugin_error="$(jq -er '.pluginError' <<<"$codex_plan")"; then
         emit_state_plan FAIL plugins none "$plugin_error"
         return 0
@@ -4446,24 +4774,29 @@ cmd_plugins_plan() {
     actual="$(mktemp)"
     claude_plugins="${HOME}/.claude/plugins/installed_plugins.json"
 
-    if ! validate_plugin_manifest "$PLUGIN_MANIFEST" >/dev/null 2>&1 ||
-        { ! codex_remote_plugin_state_available &&
-            ! codex_marketplace_plugin_state_available &&
-            ! claude_plugin_state_available "$claude_plugins"; }; then
+    if ! validate_plugin_manifest "$PLUGIN_MANIFEST" >/dev/null 2>&1; then
         rm -f "$candidate" "$wanted" "$actual"
-        emit_category_plan FAIL plugins Plugins
+        emit_category_plan FAIL plugins Plugins "" "invalid plugin manifest"
+        return 0
+    fi
+    if ! codex_remote_plugin_state_available &&
+        ! codex_marketplace_plugin_state_available &&
+        ! claude_plugin_state_available "$claude_plugins"; then
+        rm -f "$candidate" "$wanted" "$actual"
+        emit_category_plan FAIL plugins Plugins "" "no local plugin provider state"
         return 0
     fi
 
     cp "$PLUGIN_MANIFEST" "$candidate"
     local CODEX_PLUGIN_MANIFEST="$candidate"
     local CLAUDE_MANIFEST="$candidate"
+    local PLAN_VALIDATED_MANIFEST="$candidate"
     requested_quiet="$QUIET"
     QUIET=true
     if ! cmd_plugins_export >/dev/null 2>&1; then
         QUIET="$requested_quiet"
         rm -f "$candidate" "$wanted" "$actual"
-        emit_category_plan FAIL plugins Plugins
+        emit_category_plan FAIL plugins Plugins "" "could not read live plugin state"
         return 0
     fi
     QUIET="$requested_quiet"
@@ -4472,15 +4805,19 @@ cmd_plugins_plan() {
     write_plugin_memberships "$candidate" "$actual"
     extra="$(comm -13 "$wanted" "$actual")"
     missing="$(comm -23 "$wanted" "$actual")"
-    [ -z "$missing" ] || status=UPDATE
+    if [ -n "$missing" ]; then
+        status=UPDATE
+        detail="missing: $(format_plan_list "$(cut -f3 <<<"$missing")")"
+    fi
     [ -z "$extra" ] || status=EXPORT
     rm -f "$candidate" "$wanted" "$actual"
-    emit_category_plan "$status" plugins Plugins "$(cut -f3 <<<"$extra")"
+    emit_category_plan "$status" plugins Plugins "$(cut -f3 <<<"$extra")" "$detail"
 }
 
 cmd_state_plan() {
     local category label python codex_status=1 codex_plan='{}' codex_error=''
-    local claude_settings
+    local codex_diff_keys="" codex_detail="" claude_settings
+    local PLAN_VALIDATED_MANIFEST=""
 
     # Every category here belongs to the agents group.
     groups_load || return 1
@@ -4504,6 +4841,12 @@ ROWS
                 plan "$CODEX_CONFIG" "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" \
                 "$CODEX_HOME" 2>/dev/null)"; then
                 codex_status="$(jq -er '.settings' <<<"$codex_plan")" || return 1
+                if [ "$codex_status" -eq 2 ]; then
+                    codex_diff_keys="$(jq -r '(.settingsDiffKeys // [])[]' \
+                        <<<"$codex_plan" 2>/dev/null || true)"
+                    [ -z "$codex_diff_keys" ] ||
+                        codex_detail="differs in: $(format_plan_list "$codex_diff_keys")"
+                fi
             else
                 codex_plan='{}'
                 codex_error='Codex configuration is invalid or unreadable; check its TOML and the MCP inventory'
@@ -4511,16 +4854,22 @@ ROWS
         else
             codex_error="$CODEX_CHECK_ENV_ERROR"
         fi
+    else
+        codex_detail="Codex settings file is missing: $(short_home_path "$CODEX_CONFIG")"
     fi
     if [ -n "$codex_error" ]; then
         emit_state_plan FAIL settings:codex none "$codex_error"
     else
-        emit_plan_check "$codex_status" settings:codex "Codex settings"
+        emit_plan_check "$codex_status" settings:codex "Codex settings" "$codex_detail"
+    fi
+    if [ "$CLAUDE_MANIFEST" = "$PLUGIN_MANIFEST" ] &&
+        validate_plugin_manifest "$PLUGIN_MANIFEST" >/dev/null 2>&1; then
+        PLAN_VALIDATED_MANIFEST="$PLUGIN_MANIFEST"
     fi
     # Reuse these values within this plan only.
     claude_settings="$(read_json_config "$CLAUDE_SETTINGS_FILE")" || claude_settings=''
-    plan_check settings:claude "Claude settings" check_claude_settings "$claude_settings"
-    plan_check settings:pi "Pi settings" cmd_pi_check
+    plan_claude_settings "$claude_settings" || return 1
+    plan_pi_settings || return 1
     plan_herdr_hook "$claude_settings" || return 1
     cmd_mcp_plan || return 1
     cmd_skills_plan || return 1

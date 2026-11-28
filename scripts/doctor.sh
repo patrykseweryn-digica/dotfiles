@@ -4,11 +4,67 @@ set -uo pipefail
 default_dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 STATE_PLAN="${STATE_PLAN:-${DOTFILES_DIR}/scripts/state-plan.sh}"
+# shellcheck source=scripts/groups.sh
+source "${DOTFILES_DIR}/scripts/groups.sh"
+
+verbose=false
+[ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    -v | --verbose)
+        verbose=true
+        shift
+        ;;
+    -h | --help)
+        echo "Usage: $0 [--verbose|-v]"
+        exit 0
+        ;;
+    *)
+        echo "[ERROR] Unknown option: $1" >&2
+        echo "Usage: $0 [--verbose|-v]" >&2
+        exit 1
+        ;;
+    esac
+done
+
 failed=false
 unaligned=false
 
+init_status_colors() {
+    groups_colors
+    COLOR_PASS="" COLOR_FAIL="" COLOR_UPDATE="" COLOR_EXPORT="" COLOR_SKIP=""
+    [ -n "$GROUPS_BOLD" ] || return 0
+    COLOR_PASS=$'\033[32m'
+    COLOR_FAIL=$'\033[31m'
+    COLOR_UPDATE=$'\033[33m'
+    COLOR_EXPORT=$'\033[36m'
+    COLOR_SKIP=$'\033[2m'
+}
+
+print_row() {
+    local status="$1" category="$2" message="$3" color=""
+    case "$status" in
+    PASS) color="$COLOR_PASS" ;;
+    FAIL) color="$COLOR_FAIL" ;;
+    UPDATE) color="$COLOR_UPDATE" ;;
+    EXPORT) color="$COLOR_EXPORT" ;;
+    SKIP) color="$COLOR_SKIP" ;;
+    esac
+    if [ -n "$color" ]; then
+        printf '%s[%s]%s %s: %s\n' \
+            "$color" "$status" "$GROUPS_RESET" "$category" "$message"
+    else
+        printf '[%s] %s: %s\n' "$status" "$category" "$message"
+    fi
+}
+
 run_plan() {
     local output status category action message
+    local -a fail_rows=() export_rows=() update_rows=() pass_rows=() skip_rows=()
+    local -a tool_pass_rows=()
+    local pass_count=0 fail_count=0 update_count=0 export_count=0 skip_count=0
+    local need_update=false need_export=false
+    local row
 
     output=$(mktemp) || {
         echo "[FAIL] Could not create the state plan file" >&2
@@ -22,18 +78,83 @@ run_plan() {
     fi
 
     while IFS=$'\t' read -r status category action message; do
-        echo "[$status] ${category}: ${message}"
+        row="${status}"$'\t'"${category}"$'\t'"${message}"
         case "$action" in
-        update) echo "Run: ${DOTFILES_RUNNER:-just} sync" ;;
-        export) echo "Run: ${DOTFILES_RUNNER:-just} export" ;;
+        update) need_update=true ;;
+        export) need_export=true ;;
         esac
         case "$status" in
-        FAIL) failed=true ;;
-        UPDATE | EXPORT) unaligned=true ;;
+        FAIL)
+            failed=true
+            fail_count=$((fail_count + 1))
+            fail_rows+=("$row")
+            ;;
+        EXPORT)
+            unaligned=true
+            export_count=$((export_count + 1))
+            export_rows+=("$row")
+            ;;
+        UPDATE)
+            unaligned=true
+            update_count=$((update_count + 1))
+            update_rows+=("$row")
+            ;;
+        PASS)
+            pass_count=$((pass_count + 1))
+            if [ "$category" = tools ]; then
+                tool_pass_rows+=("$row")
+            else
+                pass_rows+=("$row")
+            fi
+            ;;
+        SKIP)
+            skip_count=$((skip_count + 1))
+            skip_rows+=("$row")
+            ;;
         esac
     done <"$output"
     rm -f "$output"
+
+    for row in \
+        ${fail_rows[@]+"${fail_rows[@]}"} \
+        ${export_rows[@]+"${export_rows[@]}"} \
+        ${update_rows[@]+"${update_rows[@]}"}; do
+        IFS=$'\t' read -r status category message <<<"$row"
+        print_row "$status" "$category" "$message"
+    done
+
+    for row in ${pass_rows[@]+"${pass_rows[@]}"}; do
+        IFS=$'\t' read -r status category message <<<"$row"
+        print_row "$status" "$category" "$message"
+    done
+
+    if [ "${#tool_pass_rows[@]}" -gt 0 ]; then
+        if [ "$verbose" = true ] || [ "${#tool_pass_rows[@]}" -eq 1 ]; then
+            for row in "${tool_pass_rows[@]}"; do
+                IFS=$'\t' read -r status category message <<<"$row"
+                print_row "$status" "$category" "$message"
+            done
+        else
+            print_row PASS tools "${#tool_pass_rows[@]} checks passed"
+        fi
+    fi
+
+    for row in ${skip_rows[@]+"${skip_rows[@]}"}; do
+        IFS=$'\t' read -r status category message <<<"$row"
+        print_row "$status" "$category" "$message"
+    done
+
+    printf 'Summary: %d passed, %d failed, %d update, %d export, %d skipped\n' \
+        "$pass_count" "$fail_count" "$update_count" "$export_count" "$skip_count"
+    if [ "$need_export" = true ]; then
+        echo "Run: ${DOTFILES_RUNNER:-just} export"
+    fi
+    if [ "$need_update" = true ]; then
+        echo "Run: ${DOTFILES_RUNNER:-just} sync"
+    fi
 }
+
+init_status_colors
 if ! run_plan || [ "$failed" = true ]; then
     echo "[ERROR] Live machine failures detected" >&2
     exit 1

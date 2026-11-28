@@ -243,14 +243,28 @@ def git_plugin_state(config, home):
     return {"installed": installed, "marketplaces": marketplaces}
 
 
+def diff_keys(live, expected):
+    left = {k: v for k, v in live.items() if k not in MODEL_KEYS}
+    right = {k: v for k, v in expected.items() if k not in MODEL_KEYS}
+    return sorted(
+        key
+        for key in (left.keys() | right.keys())
+        if key not in left or key not in right or not equal(left[key], right[key])
+    )
+
+
 def plan_state(source, config, expected, home):
+    changed_keys = diff_keys(config, expected)
     result: dict[str, object] = {
         "settings": check_settings(source, config, expected, quiet=True),
     }
+    if changed_keys:
+        result["settingsDiffKeys"] = changed_keys
     try:
         result["mcp"] = mcp_state(config)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError) as exc:
         result["mcp"] = None
+        result["mcpError"] = str(exc)
     try:
         result.update(git_plugin_state(config, home))
     except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:

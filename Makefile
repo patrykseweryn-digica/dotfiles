@@ -37,7 +37,7 @@ install:
 	@./install.sh
 
 machine:
-	@./scripts/doctor.sh
+	@./scripts/doctor.sh $(ARGS)
 
 sync:
 	@./scripts/sync-local.sh

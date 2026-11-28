@@ -208,8 +208,94 @@ run_mise_tools() {
         echo "[WARN] Could not update tldr pages; see $(operation_log_path)" >&2
 }
 
-# Print name, command and completion source (args or file, as JSON) of
-# selected mise tools that declare a zsh completion.
+MISE_PLAN_CACHED=false
+MISE_PLAN_FULL_PATH=""
+MISE_PLAN_ONLY_PATH=""
+MISE_PLAN_ACTIVE_SOURCES=""
+MISE_PLAN_INSTALL_DIRS=""
+MISE_PLAN_AVAILABLE_CMDS=""
+
+# Capture mise PATH and active installs once so show_plan avoids dozens of
+# sequential mise subprocesses. Falls back cleanly on minimal mise stubs.
+load_mise_plan_cache() {
+    local env_json ls_json parsed
+    MISE_PLAN_CACHED=false
+    MISE_PLAN_FULL_PATH=""
+    MISE_PLAN_ONLY_PATH=""
+    MISE_PLAN_ACTIVE_SOURCES=""
+    MISE_PLAN_INSTALL_DIRS=""
+    MISE_PLAN_AVAILABLE_CMDS=""
+
+    env_json="$(env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
+        env --json 2>/dev/null)" || return 0
+    ls_json="$(env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
+        ls --current --offline --json 2>/dev/null)" || return 0
+
+    parsed="$(jq -r -n --argjson env "$env_json" --argjson ls "$ls_json" '
+        ($env | type == "object" and (.PATH | type == "string")) and
+        ($ls | type == "object") |
+        if not then error("invalid mise json") else
+        ($ls | to_entries | map(
+            .key as $k |
+            (.value | map(select(.installed == true and .active == true)) | .[0]) as $a |
+            select($a != null and ($a.install_path | type == "string")) |
+            {key: $k, path: $a.install_path}
+        )) as $active |
+        ($active | map(.path | split("/") | .[:-2] | join("/")) | unique) as $roots |
+        ($env.PATH | split(":") | map(
+            . as $dir |
+            select(any($roots[]; . as $r | ($dir | startswith($r + "/"))))
+        ) | join(":")) as $only |
+        "FULL\t" + $env.PATH,
+        "ONLY\t" + $only,
+        ($active[] | "SRC\t" + .key + "\t" + .path)
+        end
+    ' 2>/dev/null)" || return 0
+
+    local kind field1 field2
+    while IFS=$'\t' read -r kind field1 field2; do
+        case "$kind" in
+        FULL) MISE_PLAN_FULL_PATH="$field1" ;;
+        ONLY) MISE_PLAN_ONLY_PATH="$field1" ;;
+        SRC)
+            MISE_PLAN_ACTIVE_SOURCES+=$'\n'"${field1}"$'\n'
+            MISE_PLAN_INSTALL_DIRS+="${field1}"$'\t'"${field2}"$'\n'
+            ;;
+        esac
+    done <<<"$parsed"
+    [ -n "$MISE_PLAN_FULL_PATH" ] || return 0
+    MISE_PLAN_CACHED=true
+}
+
+mise_plan_install_dir() {
+    local source="$1" key path
+    while IFS=$'\t' read -r key path; do
+        if [ "$key" = "$source" ]; then
+            printf '%s\n' "$path"
+            return 0
+        fi
+    done <<<"$MISE_PLAN_INSTALL_DIRS"
+    return 1
+}
+
+mise_command_available() {
+    local source="$1" command_name="$2"
+    if [ "$MISE_PLAN_CACHED" = true ]; then
+        case "$MISE_PLAN_ACTIVE_SOURCES" in
+        *$'\n'"$source"$'\n'*)
+            [ -n "$MISE_PLAN_ONLY_PATH" ] &&
+                PATH="$MISE_PLAN_ONLY_PATH" command -v "$command_name" >/dev/null 2>&1
+            return $?
+            ;;
+        *) return 1 ;;
+        esac
+    fi
+    env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
+        which "$command_name" >/dev/null 2>&1
+}
+
+# Print name, command and completion source (args or file) of selected mise
+# tools that declare a zsh completion. Args are joined by unit separator (\037).
 completion_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
@@ -218,30 +304,40 @@ completion_rows() {
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
         select('"$GROUP_SELECTED_JQ"') |
-        [.name, (.mise // .name), .commands[0],
-         (.zshCompletion | keys[0]),
-         (.zshCompletion | to_entries[0].value | tojson)] | @tsv
+        (.zshCompletion | to_entries[0]) as $entry |
+        [.name, (.mise // .name), .commands[0], $entry.key,
+         (if $entry.key == "args" then ($entry.value | join("\u001f"))
+          else $entry.value end)] | @tsv
     ' "$TOOL_INVENTORY"
 }
 
 # Write the zsh completion of one tool into a file.
 render_completion() {
     local source="$1" command_name="$2" kind="$3" value="$4" output="$5"
-    local dir arg
+    local dir
     local -a args=()
 
     case "$kind" in
     args)
-        while IFS= read -r arg; do args+=("$arg"); done < <(
-            jq_run -r '.[]' <<<"$value")
-        env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
-            exec -- "$command_name" "${args[@]}" >"$output" 2>/dev/null ||
-            return 1
+        IFS=$'\037' read -r -a args <<<"$value"
+        if [ "$MISE_PLAN_CACHED" = true ]; then
+            env -u MISE_NODE_VERSION PATH="$MISE_PLAN_FULL_PATH" \
+                "$command_name" "${args[@]}" >"$output" 2>/dev/null ||
+                return 1
+        else
+            env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
+                exec -- "$command_name" "${args[@]}" >"$output" 2>/dev/null ||
+                return 1
+        fi
         ;;
     file)
-        dir="$(env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
-            where "$source" 2>/dev/null)" || return 1
-        cp "${dir}/$(jq_run -r . <<<"$value")" "$output" 2>/dev/null ||
+        if [ "$MISE_PLAN_CACHED" = true ]; then
+            dir="$(mise_plan_install_dir "$source")" || return 1
+        else
+            dir="$(env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
+                where "$source" 2>/dev/null)" || return 1
+        fi
+        cp "${dir}/${value}" "$output" 2>/dev/null ||
             return 1
         ;;
     *) return 1 ;;
@@ -256,8 +352,14 @@ outdated_completions() {
     while IFS=$'\t' read -r name source command_name kind value; do
         [ -n "$name" ] || continue
         # A missing tool already has its own plan row.
-        env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
-            which "$command_name" >/dev/null 2>&1 || continue
+        if [ -n "$MISE_PLAN_AVAILABLE_CMDS" ]; then
+            case "$MISE_PLAN_AVAILABLE_CMDS" in
+            *$'\n'"$command_name"$'\n'*) ;;
+            *) continue ;;
+            esac
+        else
+            mise_command_available "$source" "$command_name" || continue
+        fi
         if ! render_completion "$source" "$command_name" "$kind" "$value" \
             "$candidate" ||
             ! cmp -s "$candidate" "${ZSH_COMPLETION_DIR}/_${command_name}"; then
@@ -396,15 +498,17 @@ skipped_tool_rows() {
 show_plan() {
     local platform="$1" name source command_name status group outdated
     local commands apt dnf pacman brew requires
+    load_mise_plan_cache
+    MISE_PLAN_AVAILABLE_CMDS=$'\n'
     while IFS=$'\t' read -r name group; do
         [ -n "$name" ] || continue
         group_skip_row tools "$name" "$group"
     done < <(skipped_tool_rows "$platform")
     while IFS=$'\t' read -r name source command_name; do
         status=INSTALL
-        if env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
-            which "$command_name" >/dev/null 2>&1; then
+        if mise_command_available "$source" "$command_name"; then
             status=PASS
+            MISE_PLAN_AVAILABLE_CMDS+="${command_name}"$'\n'
         fi
         if [ "$status" = PASS ]; then
             printf 'PASS\ttools\tnone\t%s is available through mise\n' "$name"
