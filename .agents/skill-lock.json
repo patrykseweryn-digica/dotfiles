@@ -350,7 +350,7 @@
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "plain-talk": {
-      "skillPath": "skills/productivity/plain-talk/SKILL.md",
+      "skillPath": "plugins/plain-talk/skills/plain-talk/SKILL.md",
       "source": "p-severin/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
@@ -731,12 +731,6 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
     },
-    "web-scraping-pipeline-design": {
-      "skillPath": "skills/scraping/web-scraping-pipeline-design/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
     "web-scraping-references": {
       "skillPath": "skills/scraping/web-scraping-references/SKILL.md",
       "source": "p-severin/skills",
@@ -745,12 +739,6 @@
     },
     "web-scraping-scout": {
       "skillPath": "skills/scraping/web-scraping-scout/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
-    "web-scraping-simple": {
-      "skillPath": "skills/scraping/web-scraping-simple/SKILL.md",
       "source": "p-severin/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"

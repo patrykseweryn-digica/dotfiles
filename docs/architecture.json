@@ -467,13 +467,13 @@
           "mattpocock/skills": 28,
           "mlflow/skills": 7,
           "mvanhorn/last30days-skill": 1,
-          "p-severin/skills": 10,
+          "p-severin/skills": 8,
           "pydantic/skills": 3,
           "steipete/agent-scripts": 5,
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 120,
+        "skill_count": 118,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",
