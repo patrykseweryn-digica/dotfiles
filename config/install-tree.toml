@@ -518,6 +518,9 @@ label = "last30days"
 ["agents/plugins/obsidian-skills"]
 label = "Obsidian skills"
 
+["agents/plugins/p-severin-skills"]
+label = "p-severin skills"
+
 ["agents/plugins/ui-ux-pro-max-skill"]
 label = "UI UX Pro Max"
 

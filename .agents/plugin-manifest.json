@@ -9,6 +9,7 @@
     "impeccable": "https://github.com/pbakaus/impeccable.git",
     "last30days-skill": "https://github.com/mvanhorn/last30days-skill.git",
     "obsidian-skills": "https://github.com/kepano/obsidian-skills.git",
+    "p-severin-skills": "https://github.com/p-severin/skills.git",
     "ponytail": "https://github.com/DietrichGebert/ponytail.git",
     "pydantic-skills": "https://github.com/pydantic/skills.git",
     "ui-ux-pro-max-skill": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git"
@@ -18,6 +19,7 @@
     "last30days@last30days-skill",
     "logfire@pydantic-skills",
     "obsidian@obsidian-skills",
+    "plain-talk@p-severin-skills",
     "ponytail@ponytail",
     "ui-ux-pro-max@ui-ux-pro-max-skill"
   ],
@@ -44,6 +46,10 @@
     },
     "obsidian-skills": {
       "repo": "kepano/obsidian-skills",
+      "source": "github"
+    },
+    "p-severin-skills": {
+      "repo": "p-severin/skills",
       "source": "github"
     },
     "pydantic-skills": {
@@ -122,6 +128,9 @@
     },
     "pages": {
       "codex": "plugin_connector_1p_4a72ddeef4c481918f92d8e8df18fb2c"
+    },
+    "plain-talk": {
+      "claude": "plain-talk@p-severin-skills"
     },
     "playwright": {
       "claude": "playwright@claude-plugins-official"

@@ -189,6 +189,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/kunchenguid/headless.git"
     },
+    "hook-setup": {
+      "skillPath": "skills/engineering/hook-setup/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "implement": {
       "skillPath": "skills/engineering/implement/SKILL.md",
       "source": "mattpocock/skills",
@@ -219,6 +225,12 @@
       "source": "cursor/plugins",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
+    },
+    "issue-loop": {
+      "skillPath": "skills/engineering/issue-loop/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
     },
     "kolbs-reflection": {
       "skillPath": "skills/learning/kolbs-reflection/SKILL.md",
@@ -348,12 +360,6 @@
       "source": "emilkowalski/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
-    },
-    "plain-talk": {
-      "skillPath": "plugins/plain-talk/skills/plain-talk/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
     },
     "poteto-help": {
       "ref": "main",
@@ -551,6 +557,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
     },
+    "refine-md": {
+      "skillPath": "skills/engineering/refine-md/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "reflect": {
       "skillPath": "harness/pstack/claude-code/skills/reflect/SKILL.md",
       "source": "cursor/plugins",
@@ -643,6 +655,18 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/steipete/agent-scripts.git"
     },
+    "skill-create": {
+      "skillPath": "skills/productivity/skill-create/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
+    "skill-refine": {
+      "skillPath": "skills/productivity/skill-refine/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "software-factory": {
       "skillPath": "skills/in-progress/software-factory/SKILL.md",
       "source": "mattpocock/skills",
@@ -662,6 +686,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
+    "step-by-step": {
+      "skillPath": "skills/productivity/step-by-step/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "swarm": {
       "ref": "main",
       "skillPath": "harness/pstack/claude-code/skills/swarm/SKILL.md",
@@ -674,6 +704,12 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "to-contract-tickets": {
+      "skillPath": "skills/engineering/to-contract-tickets/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
     },
     "to-questionnaire": {
       "skillPath": "skills/productivity/to-questionnaire/SKILL.md",

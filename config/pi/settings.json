@@ -40,7 +40,8 @@
     "git:github.com/algal/pi-openai-server-compaction",
     "npm:pi-subagents",
     "npm:pi-powerline-footer",
-    "npm:pi-processes"
+    "npm:pi-processes",
+    "git:github.com/p-severin/skills"
   ],
   "quietStartup": true,
   "steeringMode": "all",
