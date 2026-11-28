@@ -95,6 +95,9 @@ for skill in "${skills[@]}"; do
     group-*)
         folder=$skill
         ;;
+    silent-skip-*)
+        continue
+        ;;
     *)
         echo "No matching skills found for: $skill" >&2
         exit 1
@@ -276,6 +279,45 @@ rg -q -- \
 }
 rg -q '^preserve me$' "$multi_home/.agents/skills/preserve/SKILL.md"
 test ! -e "$multi_home/.agents/.skill-lock.json"
+
+# skills CLI can exit 0 while silently skipping missing upstream skills.
+jq '
+    .skills["silent-skip-a"] = (
+        .skills["poteto-mode"] |
+        .installName = "silent-skip-a" |
+        del(.runtimeName)
+    ) |
+    .skills["silent-skip-b"] = (
+        .skills["poteto-mode"] |
+        .installName = "silent-skip-b" |
+        del(.runtimeName)
+    )
+' "$task_dir/lock.json" >"$task_dir/silent-skip-lock.json"
+if env -u CODEX_HOME -u PI_CODING_AGENT_DIR \
+    -u PI_SKILLS_DIR HOME="$preflight_home" \
+    SKILL_LOCK_LIVE="$preflight_home/.agents/.skill-lock.json" \
+    SKILL_LOCK_REPO="$task_dir/silent-skip-lock.json" \
+    PATH="$task_dir/bin:$PATH" SKILLS_CLI="$task_dir/bin/skills" \
+    SKILL_TEST_LOG="$task_dir/silent-skip-calls" \
+    DOTFILES_OPERATION_LOG="$task_dir/silent-skip-ops.log" \
+    "$repo/sync-agents.sh" skills-preflight >"$task_dir/silent-skip-output" 2>&1; then
+    echo 'Silently skipped upstream skills passed' >&2
+    exit 1
+fi
+for expected_text in \
+    'Staged skills missing from https://github.com/example/plugins/tree/main/harness/pstack/claude-code:' \
+    '  - silent-skip-a' \
+    '  - silent-skip-b' \
+    'cause: skills CLI exited 0 without installing them' \
+    'next: ' \
+    "log: $task_dir/silent-skip-ops.log"; do
+    rg -qF -- "$expected_text" "$task_dir/silent-skip-output" || {
+        echo "[ERROR] Missing silent-skip diagnostic: $expected_text" >&2
+        cat "$task_dir/silent-skip-output" >&2
+        exit 1
+    }
+done
+test ! -e "$preflight_home/.agents"
 
 extra_home="$task_dir/extra inventory home"
 mkdir -p "$extra_home/.agents/skills/preserve"

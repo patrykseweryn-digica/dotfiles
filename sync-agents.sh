@@ -403,7 +403,7 @@ collect_pi_mcp() {
 }
 
 available_mcp_runtimes() {
-    command -v codex >/dev/null 2>&1 && echo codex
+    { [ -n "${codex_plan:-}" ] || command -v codex >/dev/null 2>&1; } && echo codex
     [ -f "$CLAUDE_USER_CONFIG" ] && echo claude
     [ -f "$PI_MCP_CONFIG" ] && echo pi
     return 0
@@ -871,6 +871,8 @@ cmd_export() {
     require_clean_export_checkout || return 1
 
     local root candidate target label reply index
+    local codex_plan="" codex_python="" codex_plugin_error=""
+    local codex_plugin_plan=""
     root="$(mktemp -d)" || return 1
     EXPORT_TARGETS=()
     EXPORT_CANDIDATES=()
@@ -886,6 +888,29 @@ cmd_export() {
         EXPORT_TARGETS+=("$CODEX_SETTINGS_TEMPLATE")
         EXPORT_CANDIDATES+=("$candidate")
         EXPORT_LABELS+=("Codex settings")
+    fi
+
+    if [ -f "$CODEX_CONFIG" ] && codex_python="$(codex_check_python)"; then
+        if ! codex_plan="$("$codex_python" -IB \
+            "${DOTFILES_DIR}/scripts/codex-toml.py" plan "$CODEX_CONFIG" \
+            "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" "$CODEX_HOME" \
+            2>/dev/null)"; then
+            codex_plan=""
+        fi
+    fi
+    if [ -n "$codex_plan" ] && [ -z "${CODEX_PLUGIN_LIST_FILE:-}" ]; then
+        if codex_plugin_error="$(jq -er '.pluginError' \
+            <<<"$codex_plan" 2>/dev/null)"; then
+            echo "[ERROR] $codex_plugin_error" >&2
+            rm -rf "$root"
+            return 1
+        fi
+        if [ -d "${CODEX_HOME}/.tmp/marketplaces" ] ||
+            jq -e '(.marketplaces // [] | length > 0) or
+                (.installed // [] | length > 0)' \
+                <<<"$codex_plan" >/dev/null 2>&1; then
+            codex_plugin_plan="$codex_plan"
+        fi
     fi
 
     while IFS='|' read -r label target candidate runtime live; do
@@ -930,7 +955,8 @@ EOF
     local plugin_candidate="${root}/plugin-manifest.json"
     local requested_quiet="$QUIET"
     QUIET=true
-    if ! build_plugin_candidate "$plugin_candidate"; then
+    if ! codex_plan="$codex_plugin_plan" \
+        build_plugin_candidate "$plugin_candidate"; then
         QUIET="$requested_quiet"
         rm -rf "$root"
         return 1
@@ -1304,20 +1330,20 @@ codex_marketplace_plugin_state_available() {
 }
 
 raw_codex_plugin_state() {
-    if [ -n "${codex_plan:-}" ]; then
-        jq -e '.installed | arrays | {installed: .}' <<<"$codex_plan"
-    elif [ -n "${CODEX_PLUGIN_LIST_FILE:-}" ]; then
+    if [ -n "${CODEX_PLUGIN_LIST_FILE:-}" ]; then
         cat "$CODEX_PLUGIN_LIST_FILE"
+    elif [ -n "${codex_plan:-}" ]; then
+        jq -e '.installed | arrays | {installed: .}' <<<"$codex_plan"
     else
         codex plugin list --json
     fi
 }
 
 raw_codex_marketplace_state() {
-    if [ -n "${codex_plan:-}" ]; then
-        jq -e '.marketplaces | arrays | {marketplaces: .}' <<<"$codex_plan"
-    elif [ -n "${CODEX_MARKETPLACE_LIST_FILE:-}" ]; then
+    if [ -n "${CODEX_MARKETPLACE_LIST_FILE:-}" ]; then
         cat "$CODEX_MARKETPLACE_LIST_FILE"
+    elif [ -n "${codex_plan:-}" ]; then
+        jq -e '.marketplaces | arrays | {marketplaces: .}' <<<"$codex_plan"
     else
         codex plugin marketplace list --json
     fi
@@ -2171,6 +2197,8 @@ ensure_github_token() {
 stage_skill_group() {
     local group_dir="$1" skills_cli="$2"
     local group source install_source names install_name
+    local group_skills missing unreadable="" name runtime_name skill_file
+    local problems
 
     group="$(cat "${group_dir}/group.json")" || return 1
     source="$(jq -r '.[0].source' <<<"$group")"
@@ -2191,6 +2219,49 @@ stage_skill_group() {
         echo "[ERROR] Failed to stage current skills: $names (from $source)" >&2
         return 1
     }
+
+    group_skills="${group_dir}/home/.agents/skills"
+    mkdir -p "$group_skills" || return 1
+    jq -r '.[].name' "${group_dir}/group.json" |
+        sort -u >"${group_dir}/expected-skills" || return 1
+    write_live_skill_names "$group_skills" "${group_dir}/actual-skills" ||
+        return 1
+
+    missing="$(comm -23 "${group_dir}/expected-skills" \
+        "${group_dir}/actual-skills")"
+    while IFS=$'\t' read -r name runtime_name; do
+        [ -n "$name" ] || continue
+        grep -qxF "$name" "${group_dir}/actual-skills" || continue
+        skill_file="${group_skills}/${name}/SKILL.md"
+        if [ ! -r "$skill_file" ]; then
+            unreadable="${unreadable}${unreadable:+$'\n'}${name}"
+            continue
+        fi
+        if [ -n "$runtime_name" ]; then
+            set_staged_skill_runtime_name "$skill_file" "$runtime_name" ||
+                return 1
+        fi
+    done < <(jq -r '.[] | [.name, .runtimeName] | @tsv' \
+        "${group_dir}/group.json")
+
+    if [ -n "$missing" ] || [ -n "$unreadable" ]; then
+        problems="$(printf '%s\n%s\n' "$missing" "$unreadable" |
+            awk 'NF && !seen[$0]++')"
+        echo "[ERROR] Staged skills missing from ${install_source}:" >&2
+        printf '%s\n' "$problems" | sed 's/^/  - /' >&2
+        echo "  cause: skills CLI exited 0 without installing them" \
+            "(removed or renamed upstream, or installName mismatch)" >&2
+        echo "  next: verify upstream or remove stale local skills, then retry" >&2
+        echo "  log: $(operation_log_path)" >&2
+        return 1
+    fi
+    if ! cmp -s "${group_dir}/expected-skills" \
+        "${group_dir}/actual-skills"; then
+        echo "[ERROR] Staged skill inventory differs from repository lock (${install_source})" >&2
+        diff -u "${group_dir}/expected-skills" \
+            "${group_dir}/actual-skills" >&2 || true
+        return 1
+    fi
 }
 
 stage_locked_skills() {
@@ -2215,7 +2286,6 @@ stage_locked_skills() {
 
     local groups group name
     local skills_cli resolved_skills_cli
-    local runtime_name skill_file
     local groups_root="${STAGED_SKILLS_ROOT}/groups" group_count=0
     local group_dir group_skills lane pid lane_pids="" lane_status index claim
     local duplicates
@@ -2311,7 +2381,6 @@ stage_locked_skills() {
         lane_status=0
         wait "$pid" || lane_status=$?
         if [ "$lane_status" -ne 0 ]; then
-            echo "[ERROR] Skill staging lane ${pid} exited ${lane_status}" >&2
             failed=true
         fi
     done
@@ -2319,38 +2388,15 @@ stage_locked_skills() {
         [ -f "${groups_root}/lane.${lane}.out" ] || continue
         cat "${groups_root}/lane.${lane}.out" >&2
     done
+    if [ "$failed" = true ] && [ ! -e "${groups_root}/failed" ]; then
+        echo "[ERROR] Skill staging lane exited unexpectedly" >&2
+    fi
 
     : >"${STAGED_SKILLS_ROOT}/group-locks"
     index=1
     while [ "$failed" = false ] && [ "$index" -le "$group_count" ]; do
         group_dir="${groups_root}/${index}"
         group_skills="${group_dir}/home/.agents/skills"
-        while IFS=$'\t' read -r name runtime_name; do
-            skill_file="${group_skills}/${name}/SKILL.md"
-            if [ ! -r "$skill_file" ]; then
-                echo "[ERROR] Staged skill missing expected file: $name/SKILL.md" >&2
-                failed=true
-                break
-            fi
-            if [ -n "$runtime_name" ] &&
-                ! set_staged_skill_runtime_name "$skill_file" "$runtime_name"; then
-                failed=true
-                break
-            fi
-        done < <(jq -r '.[] | [.name, .runtimeName] | @tsv' "${group_dir}/group.json")
-        [ "$failed" = false ] || break
-        jq -r '.[].name' "${group_dir}/group.json" |
-            sort -u >"${group_dir}/expected-skills" &&
-            write_live_skill_names "$group_skills" "${group_dir}/actual-skills" ||
-            failed=true
-        [ "$failed" = false ] || break
-        if ! cmp -s "${group_dir}/expected-skills" "${group_dir}/actual-skills"; then
-            echo "[ERROR] Staged skill inventory differs from repository lock" >&2
-            diff -u "${group_dir}/expected-skills" \
-                "${group_dir}/actual-skills" >&2 || true
-            failed=true
-            break
-        fi
         while IFS= read -r name; do
             mv "${group_skills}/${name}" \
                 "${STAGED_SKILLS_HOME}/.agents/skills/${name}" || {
@@ -3324,20 +3370,129 @@ validate_skill_export_continuity() {
 }
 
 preflight_skill_candidate() {
-    local candidate_lock="$1"
-    local SKILL_LOCK_REPO="$candidate_lock"
-    stage_locked_skills || return 1
+    local candidate_lock="$1" delta_lock delta_count status=0
+    delta_lock="$(mktemp)" || return 1
+    if [ -f "$SKILL_LOCK_REPO" ]; then
+        jq -S --slurpfile base "$SKILL_LOCK_REPO" '
+            ($base[0].skills // {}) as $old |
+            {
+                dismissed: (.dismissed // {}),
+                skills: (
+                    .skills | to_entries |
+                    map(select($old[.key] != .value)) |
+                    from_entries
+                )
+            }
+        ' "$candidate_lock" >"$delta_lock" || {
+            rm -f "$delta_lock"
+            return 1
+        }
+    else
+        cp "$candidate_lock" "$delta_lock" || {
+            rm -f "$delta_lock"
+            return 1
+        }
+    fi
+    delta_count="$(jq '.skills | length' "$delta_lock")" || {
+        rm -f "$delta_lock"
+        return 1
+    }
+    if [ "$delta_count" -eq 0 ]; then
+        rm -f "$delta_lock"
+        log_info "No added or changed skills to preflight"
+        return 0
+    fi
+    local SKILL_LOCK_REPO="$delta_lock"
+    stage_locked_skills || status=$?
     cleanup_staged_skills
+    rm -f "$delta_lock"
+    return "$status"
+}
+
+report_non_portable_skills() {
+    local non_portable_file="$1"
+    [ -s "$non_portable_file" ] || return 0
+    echo "[ERROR] Live skills with non-portable sources cannot be exported:" >&2
+    sed 's/^/  - /' "$non_portable_file" >&2
+    echo "Publish each skill to GitHub and reinstall it with" \
+        "'${SKILLS_CLI} add', or remove it from ${AGENT_SKILLS_DIR}." >&2
+    return 1
 }
 
 build_skill_export_candidate() {
-    local candidate_lock="$1" unmanaged status=0
+    local candidate_lock="$1" unmanaged applied non_portable tmp retired status=0
     unmanaged="$(mktemp)" || return 1
     build_live_skill_inventory "$candidate_lock" "$unmanaged" &&
         report_unmanaged_skills "$unmanaged" || status=$?
     rm -f "$unmanaged"
     [ "$status" -eq 0 ] || return 1
-    local tmp
+
+    # Skip managed skills already retired in the repository lock but still
+    # present locally until sync removes them.
+    applied="$(mktemp)" || return 1
+    read_applied_skill_lock >"$applied" 2>/dev/null ||
+        printf '{"skills":{}}\n' >"$applied"
+    retired="$(jq -r --slurpfile repo "$SKILL_LOCK_REPO" \
+        --slurpfile old "$applied" '
+        def applied_origin: if . == null then null
+            else {source, sourceType, sourceUrl, skillPath, ref} end;
+        .skills | to_entries[] |
+        select($repo[0].skills[.key] == null) |
+        select(($old[0].skills[.key] | applied_origin) == (.value | applied_origin)) |
+        .key
+    ' "$candidate_lock" | paste -sd, - | sed 's/,/, /g')" || {
+        rm -f "$applied"
+        return 1
+    }
+    if [ -n "$retired" ]; then
+        log_info "Skipping retired managed skills pending sync: $retired"
+        tmp="$(mktemp)" || { rm -f "$applied"; return 1; }
+        if ! jq -S --slurpfile repo "$SKILL_LOCK_REPO" \
+            --slurpfile old "$applied" '
+            def applied_origin: if . == null then null
+                else {source, sourceType, sourceUrl, skillPath, ref} end;
+            .skills |= with_entries(
+                select(
+                    $repo[0].skills[.key] != null or
+                    ($old[0].skills[.key] | applied_origin) != (.value | applied_origin)
+                )
+            )
+        ' "$candidate_lock" >"$tmp" || ! mv "$tmp" "$candidate_lock"; then
+            rm -f "$applied" "$tmp"
+            return 1
+        fi
+    fi
+    rm -f "$applied"
+
+    non_portable="$(mktemp)" || return 1
+    jq -r '
+        def portable_github:
+            .sourceType == "github" and
+            (.source | type == "string" and
+                test("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")) and
+            (((.sourceUrl // "") | sub("\\.git$"; "")) ==
+                ("https://github.com/" + .source)) and
+            (.installName == null or
+                (.installName | type == "string" and
+                    test("^[a-zA-Z0-9][a-zA-Z0-9._-]*$"))) and
+            (.runtimeName == null or
+                (.runtimeName | type == "string" and
+                    test("^[a-zA-Z0-9][a-zA-Z0-9 ._-]*$"))) and
+            all(.skillPath, .ref; . == null or
+                (type == "string" and
+                    test("^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$") and
+                    (split("/") | all(. != ".." and . != "."))));
+        .skills | to_entries[] |
+        select((.value | portable_github) | not) |
+        "\(.key) (\(.value.sourceType // "unknown"): \(.value.sourceUrl // .value.source // "unknown"))"
+    ' "$candidate_lock" >"$non_portable" || {
+        rm -f "$non_portable"
+        return 1
+    }
+    report_non_portable_skills "$non_portable" || status=$?
+    rm -f "$non_portable"
+    [ "$status" -eq 0 ] || return 1
+
     # Live decides membership. For a skill that the repository already
     # tracks from the same source, the repository decides how to install it.
     tmp="$(mktemp)" || return 1
@@ -3403,12 +3558,22 @@ cmd_export_skills() (
         fi
     done <"$root/names"
 
-    jq -n --slurpfile repo "$root/base" --slurpfile live "$root/live" '
+    read_applied_skill_lock >"$root/applied" 2>/dev/null ||
+        printf '{"skills":{}}\n' >"$root/applied"
+    jq -n --slurpfile repo "$root/base" --slurpfile live "$root/live" \
+        --slurpfile applied "$root/applied" '
         def origin: {source, sourceType, sourceUrl};
+        def applied_origin: if . == null then null
+            else {source, sourceType, sourceUrl, skillPath, ref} end;
         $repo[0].skills as $old | $live[0].skills as $new |
         [($old + $new | keys[]) as $name | $old[$name] as $before |
             $new[$name] as $after |
-            if $before == null then {action: "ADD"}
+            if $before == null then
+                if ($applied[0].skills[$name] | applied_origin) ==
+                   ($after | applied_origin)
+                then empty
+                else {action: "ADD"}
+                end
             elif $after == null then {action: "REMOVE"}
             elif ($before | origin) != ($after | origin) then {action: "CHANGE SOURCE"}
             else empty end |

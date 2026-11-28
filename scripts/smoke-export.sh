@@ -47,7 +47,6 @@ claude_live="${home_dir}/.claude/settings.json"
 claude_user="${home_dir}/.claude.json"
 pi_live="${home_dir}/.pi/agent/settings.json"
 pi_mcp="${home_dir}/.agents/mcp.json"
-codex_mcp="${tmp_dir}/codex-mcp.json"
 skill_lock_repo="${checkout}/.agents/skill-lock.json"
 skill_lock_live="${home_dir}/.agents/.skill-lock.json"
 plugin_manifest="${checkout}/.agents/plugin-manifest.json"
@@ -214,6 +213,14 @@ oauth_token = "must-not-enter-repo"
 status_line = ["git-branch", "model"]
 [projects."/Users/local/project"]
 trust_level = "trusted"
+[mcp_servers.codex-only]
+command = "/Users/local/bin/codex-server"
+args = []
+[mcp_servers.codex-portable]
+command = "codex-server"
+args = ["--stdio"]
+[mcp_servers.shared]
+url = "https://shared.test/mcp"
 TOML
 cat >"$claude_live" <<'JSON'
 {
@@ -270,39 +277,12 @@ cat >"$pi_mcp" <<'JSON'
   }
 }
 JSON
-cat >"$codex_mcp" <<'JSON'
-[
-  {
-    "enabled": true,
-    "name": "codex-only",
-    "transport": {
-      "args": [],
-      "command": "/Users/local/bin/codex-server",
-      "type": "stdio"
-    }
-  },
-  {
-    "enabled": true,
-    "name": "codex-portable",
-    "transport": {
-      "args": ["--stdio"],
-      "command": "codex-server",
-      "type": "stdio"
-    }
-  },
-  {
-    "enabled": true,
-    "name": "shared",
-    "transport": {"type": "http", "url": "https://shared.test/mcp"}
-  }
-]
-JSON
 
 cat >"${stub_dir}/codex" <<'STUB'
 #!/bin/bash
 set -eu
-[ "$*" = "mcp list --json" ]
-cat "$CODEX_MCP_LIST"
+echo "export should read Codex state locally without invoking codex CLI: $*" >&2
+exit 1
 STUB
 cat >"${stub_dir}/cp" <<'STUB'
 #!/bin/bash
@@ -378,7 +358,6 @@ export EXPORT_GIT_DIR="$checkout"
 export CODEX_HOME="${home_dir}/.codex"
 export CODEX_CONFIG="$codex_live"
 export CODEX_SETTINGS_TEMPLATE="$codex_template"
-export CODEX_MCP_LIST="$codex_mcp"
 export CLAUDE_SETTINGS_FILE="$claude_live"
 export CLAUDE_USER_CONFIG="$claude_user"
 export CLAUDE_TEMPLATE_FILE="$claude_template"
@@ -424,6 +403,14 @@ oauth_token = "must-not-enter-repo"
 status_line = ["git-branch", "model"]
 [projects."/Users/local/project"]
 trust_level = "trusted"
+[mcp_servers.codex-only]
+command = "/Users/local/bin/codex-server"
+args = []
+[mcp_servers.codex-portable]
+command = "codex-server"
+args = ["--stdio"]
+[mcp_servers.shared]
+url = "https://shared.test/mcp"
 TOML
 
 # One refusal changes neither the checkout nor live state.
@@ -548,6 +535,107 @@ mv "${tmp_dir}/claude-plugins.saved" "$claude_plugins"
 [ -z "$(git -C "$checkout" status --porcelain --untracked-files=all)" ] ||
     fail "plugin provider check changed checkout"
 
+# A retired managed skill still present locally is skipped rather than re-exported.
+cat >"${home_dir}/.agents/.dotfiles-applied-skill-lock.json" <<'JSON'
+{
+  "dismissed": {},
+  "skills": {
+    "managed-skill": {
+      "skillPath": "package/skills/managed-skill/SKILL.md",
+      "source": "example/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/example/skills.git"
+    },
+    "retired-skill": {
+      "skillPath": "package/skills/retired-skill/SKILL.md",
+      "source": "example/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/example/skills.git"
+    }
+  }
+}
+JSON
+jq '.skills["retired-skill"] = {
+      installedAt: "local",
+      skillFolderHash: "local",
+      skillPath: "package/skills/retired-skill/SKILL.md",
+      source: "example/skills",
+      sourceType: "github",
+      sourceUrl: "https://github.com/example/skills.git"
+    }' "$skill_lock_live" >"${tmp_dir}/live-with-retired.json"
+mv "${tmp_dir}/live-with-retired.json" "$skill_lock_live"
+mkdir -p "${home_dir}/.agents/skills/retired-skill"
+printf '%s\n' '---' 'name: retired-skill' '---' \
+    >"${home_dir}/.agents/skills/retired-skill/SKILL.md"
+
+# Non-portable local-source skills fail before the plan prompt.
+cp "$skill_lock_live" "${tmp_dir}/live-before-local-source.json"
+jq '.skills["local-source"] = {
+      source: "/Users/local/skills",
+      sourceType: "local",
+      sourceUrl: "/Users/local/skills"
+    }' "$skill_lock_live" >"${tmp_dir}/live-local-source.json"
+mv "${tmp_dir}/live-local-source.json" "$skill_lock_live"
+mkdir -p "${home_dir}/.agents/skills/local-source"
+printf '%s\n' '---' 'name: local-source' '---' \
+    >"${home_dir}/.agents/skills/local-source/SKILL.md"
+if run_export y "${tmp_dir}/local-source.log"; then
+    fail "export accepted a skill with a local source"
+fi
+grep -F 'Live skills with non-portable sources cannot be exported' \
+    "${tmp_dir}/local-source.log" >/dev/null ||
+    fail "non-portable local skill error missing"
+grep -F 'local-source (local: /Users/local/skills)' \
+    "${tmp_dir}/local-source.log" >/dev/null ||
+    fail "non-portable local skill was not named"
+if grep -F 'Apply this export plan?' "${tmp_dir}/local-source.log" >/dev/null; then
+    fail "non-portable local skill reached the export confirmation prompt"
+fi
+rm -rf "${home_dir}/.agents/skills/local-source"
+mv "${tmp_dir}/live-before-local-source.json" "$skill_lock_live"
+[ -z "$(git -C "$checkout" status --porcelain --untracked-files=all)" ] ||
+    fail "non-portable local skill check changed checkout"
+
+# A local replacement sharing a retired skill name from a different source is NOT skipped.
+cp "$skill_lock_live" "${tmp_dir}/live-before-replaced.json"
+jq '.skills["retired-skill"].source = "example/replacement" |
+    .skills["retired-skill"].sourceUrl = "https://github.com/example/replacement.git"' \
+    "$skill_lock_live" >"${tmp_dir}/live-replaced.json"
+mv "${tmp_dir}/live-replaced.json" "$skill_lock_live"
+if run_export n "${tmp_dir}/replaced-retired.log"; then
+    fail "cancelled export with replaced retired skill succeeded"
+fi
+grep -F '"retired-skill"' "${tmp_dir}/replaced-retired.log" >/dev/null ||
+    fail "replaced retired skill was wrongly skipped from export plan"
+mv "${tmp_dir}/live-before-replaced.json" "$skill_lock_live"
+
+# Local Codex marketplace snapshots export without invoking codex CLI.
+cp "$codex_live" "${tmp_dir}/codex-live.saved"
+mkdir -p \
+    "${home_dir}/.codex/.tmp/marketplaces/third/.agents/plugins" \
+    "${home_dir}/.codex/plugins/cache/third/keep-market/v1" \
+    "${home_dir}/.codex/plugins/cache/third/new-market/v1"
+cat >"${home_dir}/.codex/.tmp/marketplaces/third/.agents/plugins/marketplace.json" <<'JSON'
+{"name":"third","plugins":[{"name":"keep-market"},{"name":"new-market"}]}
+JSON
+cat >>"$codex_live" <<'TOML'
+[marketplaces.third]
+source_type = "git"
+source = "https://github.com/example/plugins.git"
+[plugins."keep-market@third"]
+enabled = true
+[plugins."new-market@third"]
+enabled = true
+TOML
+if run_export n "${tmp_dir}/local-codex-plugins.log" \
+    -u CODEX_PLUGIN_LIST_FILE -u CODEX_MARKETPLACE_LIST_FILE; then
+    fail "cancelled export with local Codex marketplace state succeeded"
+fi
+grep -F '"new-market@third"' "${tmp_dir}/local-codex-plugins.log" >/dev/null ||
+    fail "export did not read Codex marketplace plugins locally from codex-toml.py"
+mv "${tmp_dir}/codex-live.saved" "$codex_live"
+rm -rf "${home_dir}/.codex/.tmp" "${home_dir}/.codex/plugins/cache/third"
+
 [ ! -s "$skill_test_log" ] ||
     fail "export staged skills before approval"
 
@@ -556,9 +644,18 @@ if run_export y "${tmp_dir}/failed-preflight.log" SKILL_STAGE_FAIL=true; then
 fi
 [ -z "$(git -C "$checkout" status --porcelain --untracked-files=all)" ] ||
     fail "failed skill preflight changed checkout"
-grep -E -- '--skill managed-skill new-managed --agent codex' \
+grep -E -- '--skill new-managed --agent codex' \
     "$skill_test_log" >/dev/null ||
-    fail "approved export did not preflight every managed skill"
+    fail "approved export did not preflight added skills"
+if grep -F 'managed-skill' "$skill_test_log" >/dev/null; then
+    fail "approved export unnecessarily staged unchanged skills"
+fi
+if grep -F 'retired-skill' "$skill_test_log" >/dev/null; then
+    fail "approved export staged a retired managed skill"
+fi
+grep -F 'Skipping retired managed skills pending sync: retired-skill' \
+    "${tmp_dir}/failed-preflight.log" >/dev/null ||
+    fail "retired managed skill skip was not logged"
 find "$home_dir" -type f -exec cksum {} \; | sort \
     >"${tmp_dir}/live.apply-before"
 
@@ -769,10 +866,20 @@ run_skill_export n "${tmp_dir}/declined.log" SKILL_SELECTION=managed-skill ||
     fail "interactive export failed on refusal"
 assert_clean_skill_export
 if run_skill_export y "${tmp_dir}/stage-failure.log" \
-    SKILL_SELECTION=managed-skill SKILL_STAGE_FAIL=true; then
+    SKILL_SELECTION=added SKILL_STAGE_FAIL=true; then
     fail "interactive export ignored staging failure"
 fi
 grep -F 'Failed to stage current skills' "${tmp_dir}/stage-failure.log" >/dev/null
+assert_clean_skill_export
+: >"$skill_test_log"
+run_skill_export y "${tmp_dir}/remove-only.log" \
+    SKILL_SELECTION=managed-skill SKILL_STAGE_FAIL=true || {
+    cat "${tmp_dir}/remove-only.log" >&2
+    fail "remove-only interactive export unnecessarily staged skills"
+}
+[ ! -s "$skill_test_log" ] ||
+    fail "remove-only interactive export invoked skills CLI"
+git -C "$checkout" checkout -- .agents/skill-lock.json
 assert_clean_skill_export
 
 mv "$skill_lock_live" "${tmp_dir}/saved-live-lock"
@@ -798,6 +905,9 @@ grep -F 'Not exportable: local skills without an upstream source' \
     "${tmp_dir}/interactive.log" >/dev/null
 grep -F 'local-only' "${tmp_dir}/interactive.log" >/dev/null
 grep -Fx $'managed-skill\tREMOVE\thttps://github.com/example/skills.git' "$SKILL_MENU_LOG"
+if grep -F 'retired-skill' "$SKILL_MENU_LOG" >/dev/null; then
+    fail "interactive export offered a retired managed skill as an addition"
+fi
 grep -Fx $'added\tADD\thttps://github.com/example/skills.git' "$SKILL_MENU_LOG"
 grep -Fx $'new-managed\tCHANGE SOURCE\thttps://github.com/example/skills.git -> https://github.com/example/replacement.git' "$SKILL_MENU_LOG"
 jq -e --slurpfile before <(git -C "$checkout" show HEAD:.agents/skill-lock.json) '
