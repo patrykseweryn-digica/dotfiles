@@ -66,7 +66,7 @@ check_node() {
     printf 'Node: policy=lts active=%s selected=%s\n' "$current" "$expected"
     if [ "$current" != "$expected" ]; then
         echo "[ERROR] Active Node $current differs from policy Node $expected" >&2
-        echo "Run: eval \"\$(mise activate bash --shims)\"" >&2
+        echo "Run: eval \"\$(mise env -s bash)\"" >&2
         return 2
     fi
 }
@@ -95,6 +95,20 @@ record_global_node_policy() {
         "$binary" config set --global tools.node "$policy" >/dev/null
 }
 
+strip_mise_shims_from_path() {
+    local shims_dir="${HOME}/.local/share/mise/shims"
+    local entry new_path="" old_ifs="$IFS"
+    IFS=':'
+    for entry in $PATH; do
+        [ -n "$entry" ] || continue
+        [ "$entry" != "$shims_dir" ] || continue
+        new_path="${new_path:+${new_path}:}${entry}"
+    done
+    IFS="$old_ifs"
+    PATH="$new_path"
+    export PATH
+}
+
 activate_node() {
     local activation binary
     required_node_policy >/dev/null || return 1
@@ -104,9 +118,10 @@ activate_node() {
 ${MISE_TRUSTED_CONFIG_PATHS:+:${MISE_TRUSTED_CONFIG_PATHS}}"
     unset MISE_GLOBAL_CONFIG_FILE
     unset MISE_NODE_VERSION
-    activation=$("$binary" activate bash --shims) || return 1
+    activation=$("$binary" env -s bash) || return 1
     eval "$activation" || return 1
-    check_node
+    strip_mise_shims_from_path
+    check_node >/dev/null
 }
 
 install_mise() {

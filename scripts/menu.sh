@@ -22,7 +22,7 @@ else
     printf '%sdotfiles%s\n' "$GROUPS_BOLD" "$GROUPS_RESET"
 fi
 printf '\nNew machine: run `%s`, then `%s`.\n\n' \
-    "$(dotfiles_command install)" "$(dotfiles_command machine)"
+    "$(dotfiles_command install)" "$(dotfiles_command status)"
 printf '%sCommands%s\n' "$GROUPS_BOLD" "$GROUPS_RESET"
 
 # Just has no syntax for an optional argument, so its recipes declare an

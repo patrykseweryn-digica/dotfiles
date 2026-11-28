@@ -7,25 +7,27 @@ Use `just` or GNU Make as the public interface. Both run the same scripts.
 ## Daily commands
 
 ```bash
-just sync     # daily pull, local convergence, and managed updates
-just install  # prepare or repair a machine
-just export         # review and save portable local additions
+just status         # inspect local state offline and without writes
+just sync           # daily pull and fast local convergence (repo -> machine)
+just upgrade        # pull and upgrade upstream tools, skills, and plugins
+just install        # prepare or repair a machine
+just export         # review and save portable local additions (machine -> repo)
 just export skills  # choose global skill changes to save in the repository
-just machine   # inspect local state offline and without writes
 ```
 
 On a machine without `just`, use GNU Make from the checkout:
 
 ```bash
 make install
+make status
 make sync
-make machine
+make upgrade
 make export
 make export-skills
 ```
 
 Run `just` or `make` to see the menu. It shows the top-level install groups
-of this machine with "n of m" selected elements, the first step on a new machine (`install`, then `machine`), and the
+of this machine with "n of m" selected elements, the first step on a new machine (`install`, then `status`), and the
 commands in groups. The Make commands do not install or require `just`. They
 work with the same no-sudo setup as `./install.sh`. `scripts/menu.sh` prints
 the status for both runners. `scripts/smoke-menu.sh` fails when the
@@ -54,10 +56,14 @@ Unmarked skills keep their repository entries. The command checks the resulting
 inventory against current upstream before it writes only the repository lock.
 
 `just sync` requires a clean checkout. It fetches upstream, fast-forwards,
-applies repository settings and membership, then refreshes managed tools,
-remote skills, and plugins. A local addition (`EXPORT`) stops sync before any
-environment change and points to `just export`. The final result is `PASS`,
-`EXPORT`, or `FAIL`. Sync never exports, commits, or pushes.
+applies repository settings, managed links, MCP, and installs any missing
+declared tools, skills, or plugins without upgrading already-installed
+versions. `just upgrade` runs the same pull and local convergence, then
+refreshes managed tools, remote skills, and plugins from upstream. Pass
+`--verbose` to `status`, `sync`, or `upgrade` to include unchanged `PASS` rows.
+A local addition (`EXPORT`) stops both commands before any environment change
+and points to `just export`. The final result is `PASS`, `EXPORT`, or `FAIL`.
+Sync and upgrade never export, commit, or push.
 `SKIP` rows keep the final result at `PASS` and state why no action applies.
 Remote skills remain unpinned and follow current upstream. Sync checks the
 upstream revisions in parallel. If the revisions and local skills have not
@@ -129,10 +135,11 @@ Carapace completes every command with a carapace completer, for example
 without zsh completion. Other commands keep their zsh completion. fzf-tab
 shows completion groups under headers; `<` and `>` switch the group.
 Interactive zsh activates mise in `.zshrc`. Login shells that skip `.zshrc`,
-such as `zsh -lc` from agents, find mise tools through mise shims: install and
-sync keep a marked block at the end of `~/.zprofile`, after Homebrew, and
-leave other lines unchanged. Doctor reports `UPDATE shell` when the block is
-missing or a later line follows it.
+such as `zsh -lc` from agents, put real mise tool directories on `PATH` through
+`mise env` (no shims): install and sync keep a marked block at the end of
+`~/.zprofile`, after Homebrew, and leave other lines unchanged. Status reports
+`UPDATE shell` when the block is missing, uses legacy shims, or a later line
+follows it.
 Developer entries use `channel: "latest"` or an explicitly reviewed release
 number in `channel`. Update preserves declared pins without rewriting the
 inventory. npm CLI entries become independent mise tools, so Node upgrades do
@@ -143,7 +150,7 @@ installed availability, not whether a newer release exists.
 Herdr refuses to update from inside its own panes. In a Herdr pane, sync
 reports `[SKIP] Herdr` and continues; run `herdr update` after detaching.
 
-`just sync` resolves known online versions and performs managed updates.
+`just upgrade` resolves known online versions and performs managed updates.
 Native latest installers do not expose one common version source.
 
 Each npm CLI uses the mise npm backend. Claude Code uses
@@ -502,8 +509,9 @@ files. `just test` and CI reject stale output.
 
 - New machine: `just install`.
 - Daily synchronization: `just sync`.
+- Upstream upgrades: `just upgrade`.
 - `EXPORT` result: `just export`.
-- Diagnostics: `just machine`.
+- Diagnostics: `just status`.
 
 Repository development and CI use the `dev` group: `just test` and
 `just architecture`. `make test` runs the same prek hooks without `just`.

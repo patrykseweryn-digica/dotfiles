@@ -20,18 +20,26 @@ install:
 # Check this machine against the repo; read-only.
 [group('start')]
 [positional-arguments]
-machine *args:
+status *args:
     ./scripts/doctor.sh "$@"
 
-# Pull repository changes, then update this machine.
+# Pull repo changes and align this machine.
 [group('daily')]
-sync:
-    ./scripts/sync-local.sh
+[positional-arguments]
+sync *args:
+    ./scripts/sync-local.sh "$@"
+
+# Pull repo and upgrade tools, skills, and plugins.
+[group('daily')]
+[positional-arguments]
+upgrade *args:
+    ./scripts/sync-local.sh --upgrade "$@"
 
 # Apply repository local state while preserving additions that need export.
 [private]
-update:
-    ./scripts/update-local.sh
+[positional-arguments]
+update *args:
+    ./scripts/update-local.sh "$@"
 
 # Show the install tree status of this machine.
 [group('install groups')]

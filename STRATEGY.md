@@ -11,8 +11,8 @@ An agent harness connects a model to tools and manages an agent session.
 
 ### The repository is the source of truth
 
-`sync` applies the repository's declared state. Only `export` brings portable changes back.
-If `sync` detects a portable local addition, it stops before making changes and names the next step.
+`sync` applies the repository's declared state without upgrading already-installed upstream versions. `upgrade` also refreshes tools, skills, and plugins from upstream. Only `export` brings portable changes back.
+If `sync` or `upgrade` detects a portable local addition, it stops before making changes and names the next step.
 `export` writes only reviewed changes from an allowlist. It never stages, commits, or pushes.
 Each managed area has one authoritative declaration. Tests and scripts do not duplicate its membership.
 The installation mechanism can change if it preserves these rules and the release policy below.
@@ -21,27 +21,27 @@ The installation mechanism can change if it preserves these rules and the releas
 
 Tools, agent harnesses, skills, and plugins follow current upstream releases.
 `mise` installs Node LTS only when a selected tool requires it.
-`sync` makes agent CLI releases available on release day. An installer that delays them does not qualify.
+`upgrade` makes agent CLI releases available on release day. An installer that delays them does not qualify.
 A version pin is a reviewed exception recorded in the inventory, not a way to hide a failure.
 Skills install from their declared upstream, including personal skills from `p-severin/skills`.
-A fetch failure fails the phase. `sync` does not install a stale copy instead.
-The repository reconciles upstream removals and renames before `sync` changes harness configuration.
-`sync` removes retired tools installed by a previous managed configuration.
+A fetch failure fails the phase. `sync` and `upgrade` do not install a stale copy instead.
+The repository reconciles upstream removals and renames before `sync` or `upgrade` changes harness configuration.
+`upgrade` removes retired tools installed by a previous managed configuration.
 
 ### Report the actual state
 
-`machine`, `sync`, and `export` use one plan with five statuses: PASS, UPDATE, EXPORT, FAIL, and SKIP.
-`machine` runs offline and does not write, including through tools it calls.
+`status`, `sync`, `upgrade`, and `export` use one plan with five statuses: PASS, UPDATE, EXPORT, FAIL, and SKIP.
+`status` runs offline and does not write, including through tools it calls.
 A machine is fully aligned only when all rows are PASS or SKIP.
 Errors name the item, operation, cause, and next step. A failed optional step is still a failure.
 Unreadable input stops the run instead of widening its scope.
-`sync` does not kill existing processes or restart services, even through installers it calls.
-If a service needs a restart, `sync` reports it and the owner restarts it manually.
+`sync` and `upgrade` do not kill existing processes or restart services, even through installers they call.
+If a service needs a restart, `sync` or `upgrade` reports it and the owner restarts it manually.
 
 ### Keep secrets local
 
 The repository contains no secrets, even encrypted ones. It declares only the names needed in the local environment.
-`machine` can show those names but never their values.
+`status` can show those names but never their values.
 OAuth state, environment values, HTTP headers, machine-specific paths, and session history stay local.
 `export` takes a portable setting from the machine only if its key is declared in the template.
 Diagnostics do not print raw configuration that might contain secrets.
@@ -56,7 +56,7 @@ Shared skills and global agent instructions have one source and link into each h
 
 ### Verify changes at a reasonable cost
 
-Tests exercise public commands in an isolated home directory. Live checks compare `just machine` before and after a change.
+Tests exercise public commands in an isolated home directory. Live checks compare `just status` before and after a change.
 CI checks Linux, including clean installations without `sudo` on amd64 and arm64.
 CI runs on macOS only when a change affects macOS, including changes to shared code.
 The macOS job checks only the affected scenarios. Pull requests name any checks that did not run.
@@ -82,8 +82,8 @@ The `desktop` group configures the graphical environment on Linux and macOS with
 Installing graphical applications on macOS requires a separate choice.
 That choice installs the full declared VS Code extension list and leaves Rectangle shortcuts to the user.
 Homelab provisioning stays out unless the owner can identify a concrete benefit.
-The owner runs `sync` on each machine. Machines do not synchronize automatically.
-The main commands are `just install`, `just sync`, `just export`, and `just machine`.
+The owner runs `sync` or `upgrade` on each machine. Machines do not synchronize automatically.
+The main commands are `just install`, `just status`, `just sync`, `just upgrade`, and `just export`.
 The group commands `just groups`, `just enable`, and `just disable` are also public.
 Internal scripts are not a public interface.
 

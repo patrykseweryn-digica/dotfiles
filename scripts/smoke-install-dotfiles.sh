@@ -37,8 +37,8 @@ smoke_public_menu() {
     # The Make menu needs no just; check the just menu where just exists.
     make --no-print-directory -C "$DOTFILES_DIR" help |
         sed -nE 's/^    ([a-z-]+).*/\1/p' | sort >"$actual"
-    printf '%s\n' architecture disable enable export groups install machine \
-        sync test >"$expected"
+    printf '%s\n' architecture disable enable export groups install status \
+        sync test upgrade >"$expected"
     cmp "$expected" "$actual" ||
         fail "Make menu is not the start, daily, group, export and dev commands"
     if [ "$SMOKE_RUNNER" = just ]; then

@@ -77,7 +77,7 @@ check_menu() {
     [ "$(printf '%s\n' "$head" | grep -cE '^    (✓|○|~|!) ')" -eq 9 ] ||
         fail "$runner menu does not show exactly the nine top-level groups"
     printf '%s\n' "$head" |
-        grep -Fx "New machine: run \`${runner} install\`, then \`${runner} machine\`." \
+        grep -Fx "New machine: run \`${runner} install\`, then \`${runner} status\`." \
             >/dev/null || fail "$runner menu does not name the first step"
     # Count each mark as one column; awk may count bytes.
     [ "$(printf '%s\n' "$head" | sed -e 's/✓/x/g' -e 's/○/x/g' |

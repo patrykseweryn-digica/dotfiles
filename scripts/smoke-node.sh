@@ -51,14 +51,14 @@ config)
     printf '[tools]\nnode = "%s"\n' "$5" \
         >"$HOME/.config/mise/config.toml"
     ;;
-activate)
+env)
     [ -z "${MISE_GLOBAL_CONFIG_FILE+x}" ] || exit 92
     case ":${MISE_TRUSTED_CONFIG_PATHS:-}:" in
     *":$HOME/.config/mise/conf.d:"*) ;;
     *) exit 93 ;;
     esac
-    [ "$2" = bash ]
-    [ "$3" = --shims ]
+    [ "$2" = -s ]
+    [ "$3" = bash ]
     version=$(cat "$current")
     printf 'export PATH="%s/installs/node/%s/bin:$PATH"\n' \
         "$root" "$version"
@@ -117,7 +117,11 @@ install_fixture_node() {
     before_path="$PATH"
     (install_node)
     [ "$PATH" = "$before_path" ]
+    PATH="$HOME/.local/share/mise/shims:$PATH"
     activate_node
+    case ":$PATH:" in
+    *":$HOME/.local/share/mise/shims:"*) fail "activate_node kept mise shims on PATH" ;;
+    esac
     [ "$(node --version)" = v26.13.0 ]
     grep -Fx 'node = "lts"' "$HOME/.config/mise/config.toml" >/dev/null
     NODE_TEST_DOWNLOAD_FAIL=true check_node >/dev/null

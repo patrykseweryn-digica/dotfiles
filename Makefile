@@ -4,8 +4,8 @@
 # when the list drifts from `just --list --unsorted`.
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help install machine sync groups enable disable export export-skills \
-	test architecture
+.PHONY: help install status sync upgrade groups enable disable export \
+	export-skills test architecture
 
 export DOTFILES_RUNNER := make
 export path
@@ -15,10 +15,11 @@ help:
 	@printf '%s\n' \
 		'    [start]' \
 		'    install              # Install tools, links, agent config, SSH and hooks.' \
-		'    machine              # Check this machine against the repo; read-only.' \
+		'    status               # Check this machine against the repo; read-only.' \
 		'' \
 		'    [daily]' \
-		'    sync                 # Pull repository changes, then update this machine.' \
+		'    sync                 # Pull repo changes and align this machine.' \
+		'    upgrade              # Pull repo and upgrade tools, skills, and plugins.' \
 		'' \
 		'    [install groups]' \
 		'    groups               # Show the install tree status of this machine.' \
@@ -36,11 +37,14 @@ help:
 install:
 	@./install.sh
 
-machine:
+status:
 	@./scripts/doctor.sh $(ARGS)
 
 sync:
 	@./scripts/sync-local.sh
+
+upgrade:
+	@./scripts/sync-local.sh --upgrade
 
 groups:
 	@bash scripts/groups.sh show

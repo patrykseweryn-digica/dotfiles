@@ -12,11 +12,14 @@
     "install": [
       "install.sh"
     ],
+    "status": [
+      "scripts/doctor.sh"
+    ],
     "sync": [
       "scripts/sync-local.sh"
     ],
-    "machine": [
-      "scripts/doctor.sh"
+    "upgrade": [
+      "scripts/sync-local.sh"
     ],
     "export": [
       "sync-agents.sh"

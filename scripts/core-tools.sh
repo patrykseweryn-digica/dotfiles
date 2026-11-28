@@ -200,12 +200,20 @@ run_mise_tools() {
         ;;
     esac
     env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
-        exec -- git lfs install --skip-repo
-    # The tldr page cache is optional; a failed refresh keeps the old pages.
-    operation_run "tldr pages" "update cache" fetch --optional -- \
-        env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
-        exec -- tldr --update ||
-        echo "[WARN] Could not update tldr pages; see $(operation_log_path)" >&2
+        exec -- git lfs install --skip-repo >/dev/null
+    # Refresh tldr pages at most once every 24 hours; a failed refresh keeps old pages.
+    local tldr_stamp="${XDG_STATE_HOME:-${HOME}/.local/state}/dotfiles/tldr-updated"
+    if [ ! -f "$tldr_stamp" ] ||
+        [ -z "$(find "$tldr_stamp" -mmin -1440 2>/dev/null)" ]; then
+        if operation_run "tldr pages" "update cache" fetch --optional -- \
+            env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
+            exec -- tldr --update; then
+            mkdir -p "$(dirname "$tldr_stamp")" 2>/dev/null || true
+            touch "$tldr_stamp" 2>/dev/null || true
+        else
+            echo "[WARN] Could not update tldr pages; see $(operation_log_path)" >&2
+        fi
+    fi
 }
 
 MISE_PLAN_CACHED=false
@@ -443,7 +451,8 @@ run_system_tools() {
     while IFS=$'\t' read -r name commands apt dnf pacman brew requires; do
         [ -n "$name" ] || continue
         if tool_available "$commands"; then
-            echo "[INFO] $name is already installed"
+            [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
+                echo "[INFO] $name is already installed"
             continue
         fi
         if ! requirement_met "$requires"; then

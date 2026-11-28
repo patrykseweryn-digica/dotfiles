@@ -74,18 +74,26 @@ install | upgrade)
         exit 0
     fi
     [ "${REGISTRY_FAIL:-false}" = false ] || exit 22
-    spec="${!#}"
-    package="${spec#npm:}"
-    command_name=$(
-        "$REAL_JQ" -r --arg package "$package" \
-            '.tools[] | select(.package == $package) | .command' \
-            "$AGENT_TOOL_VERSIONS"
-    )
-    [ -n "$command_name" ] && [ "$command_name" != null ]
     mkdir -p "$root/npm-tools/bin"
-    printf '#!/bin/sh\necho %s\n' "${LATEST_VERSION:-1.2.3}" \
-        >"$root/npm-tools/bin/$command_name"
-    chmod +x "$root/npm-tools/bin/$command_name"
+    matched=false
+    for spec in "$@"; do
+        case "$spec" in
+        npm:*)
+            matched=true
+            package="${spec#npm:}"
+            command_name=$(
+                "$REAL_JQ" -r --arg package "$package" \
+                    '.tools[] | select(.package == $package) | .command' \
+                    "$AGENT_TOOL_VERSIONS"
+            )
+            [ -n "$command_name" ] && [ "$command_name" != null ]
+            printf '#!/bin/sh\necho %s\n' "${LATEST_VERSION:-1.2.3}" \
+                >"$root/npm-tools/bin/$command_name"
+            chmod +x "$root/npm-tools/bin/$command_name"
+            ;;
+        esac
+    done
+    [ "$matched" = true ]
     printf '%s\n' "$*" >>"$MISE_LOG"
     ;;
 config)
@@ -96,7 +104,8 @@ config)
     printf '[tools]\nnode = "%s"\n' "$5" \
         >"$HOME/.config/mise/config.toml"
     ;;
-activate)
+env)
+    [ "$2" = -s ] && [ "$3" = bash ]
     printf 'export PATH="%s/npm-tools/bin:%s/installs/node/%s/bin:$PATH"\n' \
         "$root" "$root" "$version"
     ;;
@@ -293,10 +302,14 @@ cp "$manifest" "$manifest.before"
 : >"$mise_log"
 LATEST_VERSION=2.0.0 "$AGENT_TOOLS" update
 cmp "$manifest" "$manifest.before" || fail "update changed the tool inventory"
+[ "$(wc -l < "$mise_log" | tr -d ' ')" -eq 1 ] ||
+  fail "update did not batch npm upgrades into one mise call"
 for package in @example/pi @example/codex example-builder skills; do
-  grep -Fx "upgrade --global --no-prune npm:${package}" "$mise_log" \
+  grep -F "npm:${package}" "$mise_log" \
     >/dev/null || fail "latest npm tool was not upgraded: $package"
 done
+grep -F "upgrade --global --no-prune " "$mise_log" >/dev/null ||
+  fail "batched mise upgrade omitted --global --no-prune"
 grep -Fx 'claude install latest' "$native_log" >/dev/null ||
   fail "Claude native updater was not used"
 
@@ -312,8 +325,8 @@ LATEST_VERSION=2.0.0 "$AGENT_TOOLS" install
 LATEST_VERSION=3.0.0 "$AGENT_TOOLS" install
 [ ! -s "$npm_log" ] || fail "install checked upstream for available tools"
 LATEST_VERSION=3.0.0 "$AGENT_TOOLS" update
-[ "$(wc -l < "$mise_log" | tr -d ' ')" -eq 4 ] ||
-  fail "explicit update did not update every npm tool"
+[ "$(wc -l < "$mise_log" | tr -d ' ')" -eq 1 ] ||
+  fail "explicit update did not batch npm upgrades into one mise call"
 for action in report update; do
   if REGISTRY_FAIL=true "$AGENT_TOOLS" "$action" >/dev/null 2>&1; then
     fail "$action hid registry failure"

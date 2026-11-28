@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORMS = {"Darwin": "macOS", "Linux": "Linux"}
-COMMANDS = ("install", "sync", "machine", "export", "groups", "enable", "disable")
+COMMANDS = ("install", "status", "sync", "upgrade", "export", "groups", "enable", "disable")
 
 
 def read(path):

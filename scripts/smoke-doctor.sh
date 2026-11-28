@@ -73,7 +73,7 @@ repair_managed_links() {
         # shellcheck source=/dev/null
         source "${DOTFILES_DIR}/install.sh"
         update_managed_links >/dev/null
-        configure_mise_shims_profile >/dev/null
+        configure_mise_env_profile >/dev/null
     )
 }
 
@@ -179,7 +179,7 @@ run_doctor() {
         NODE_TEST_VERSION="${NODE_TEST_VERSION:-}" \
         TOOL_DRIFT="${TOOL_DRIFT:-false}" \
         env -u CODEX_HOME DOTFILES_DIR="$DOTFILES_DIR" \
-        "${PUBLIC_RECIPE[@]}" machine \
+        "${PUBLIC_RECIPE[@]}" status \
         >"${tmp_dir}/doctor.log" 2>&1
 }
 
@@ -235,17 +235,17 @@ grep -F '[FAIL] links:' "${tmp_dir}/doctor.log" >/dev/null ||
 grep -F -- '~'"/.zshrc" "${tmp_dir}/doctor.log" >/dev/null ||
     fail "doctor did not name the missing managed link"
 repair_managed_links
-run_doctor || fail "doctor rejected a repaired managed link"
+DOTFILES_VERBOSE=1 run_doctor || fail "doctor rejected a repaired managed link"
 [ -L "${home_dir}/.zshrc" ] || fail "sync adapter did not restore .zshrc"
 
 grep -Fx '[PASS] shell: Login shells find mise tools' \
     "${tmp_dir}/doctor.log" >/dev/null ||
-    fail "doctor did not pass the mise shims profile"
+    fail "verbose status did not pass the mise env profile"
 printf 'export LOCAL=1\n' >"${home_dir}/.zprofile"
-run_doctor || fail "doctor failed for a profile without mise shims"
+run_doctor || fail "doctor failed for a profile without mise env"
 grep -Fx '[UPDATE] shell: Login shells do not find mise tools; ~/.zprofile needs the dotfiles block' \
     "${tmp_dir}/doctor.log" >/dev/null ||
-    fail "doctor omitted the missing mise shims block"
+    fail "doctor omitted the missing mise env block"
 repair_managed_links
 [ "$(head -n 1 "${home_dir}/.zprofile")" = 'export LOCAL=1' ] ||
     fail "repair dropped a local profile line"
@@ -299,7 +299,6 @@ if run_doctor; then fail "doctor passed with a broken skill link"; fi
 grep -F -- '~'"/.agents/skills/broken-link" "${tmp_dir}/doctor.log" >/dev/null ||
     fail "doctor did not name the broken skill link"
 rm "${home_dir}/.agents/skills/broken-link"
-
 TOOL_DRIFT=true
 if run_doctor; then fail "doctor passed with a missing tool"; fi
 unset TOOL_DRIFT
@@ -372,7 +371,7 @@ done
 snapshot_state "${tmp_dir}/real-before"
 read_log="${tmp_dir}/provider-reads"
 : >"$read_log"
-DOCTOR_READ_LOG="$read_log" machine_offline || {
+DOCTOR_READ_LOG="$read_log" DOTFILES_VERBOSE=1 machine_offline || {
     cat "${tmp_dir}/doctor.log"
     fail "offline machine check failed"
 }

@@ -2258,10 +2258,45 @@ ensure_github_token() {
     [ -z "$token" ] || export GITHUB_TOKEN="$token"
 }
 
+# Build a PATH without mise shims and with the real Node bin dir first, so
+# child processes running under a disposable HOME never trigger mise shims.
+stage_skill_path() {
+    local shims_dir="${HOME}/.local/share/mise/shims"
+    local node_bin="" node_dir="" entry clean_path="" old_ifs="$IFS"
+
+    node_bin="$(command -v node 2>/dev/null || true)"
+    case "$node_bin" in
+    "" | "${shims_dir}/"*)
+        if command -v mise >/dev/null 2>&1; then
+            node_bin="$(mise which node 2>/dev/null || true)"
+        elif [ -x "${HOME}/.local/bin/mise" ]; then
+            node_bin="$("${HOME}/.local/bin/mise" which node 2>/dev/null || true)"
+        fi
+        ;;
+    esac
+    if [ -n "$node_bin" ] && [ -x "$node_bin" ]; then
+        node_dir="$(dirname "$node_bin")"
+    fi
+
+    IFS=':'
+    for entry in $PATH; do
+        [ -n "$entry" ] || continue
+        [ "$entry" != "$shims_dir" ] || continue
+        clean_path="${clean_path:+${clean_path}:}${entry}"
+    done
+    IFS="$old_ifs"
+
+    if [ -n "$node_dir" ]; then
+        printf '%s:%s\n' "$node_dir" "$clean_path"
+    else
+        printf '%s\n' "$clean_path"
+    fi
+}
+
 # Install one source group into its own HOME and skills CLI lock, so groups
 # can run in parallel without sharing state.
 stage_skill_group() {
-    local group_dir="$1" skills_cli="$2"
+    local group_dir="$1" skills_cli="$2" stage_path="$3"
     local group source install_source names install_name
     local group_skills missing unreadable="" name runtime_name skill_file
     local problems
@@ -2270,7 +2305,8 @@ stage_skill_group() {
     source="$(jq -r '.[0].source' <<<"$group")"
     install_source="$(jq -r '.[0].installSource' <<<"$group")"
     names="$(jq -r 'map(.name) | join(", ")' <<<"$group")"
-    log_info "Staging current skills: $names (from $install_source)"
+    [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
+        log_info "Staging current skills: $names (from $install_source)"
     local -a command_args=(add -g "$install_source" --skill)
     while IFS= read -r install_name; do
         command_args+=("$install_name")
@@ -2280,6 +2316,7 @@ stage_skill_group() {
     # The CLI moves its lock to XDG_STATE_HOME when set; keep it in HOME.
     operation_run "skills from $source" "stage $names" fetch -- \
         env -u XDG_STATE_HOME HOME="${group_dir}/home" \
+        PATH="$stage_path" \
         SKILL_LOCK_LIVE="${group_dir}/home/.agents/.skill-lock.json" \
         "$skills_cli" "${command_args[@]}" || {
         echo "[ERROR] Failed to stage current skills: $names (from $source)" >&2
@@ -2351,7 +2388,7 @@ stage_locked_skills() {
     }
 
     local groups group name
-    local skills_cli resolved_skills_cli
+    local skills_cli resolved_skills_cli stage_path
     local groups_root="${STAGED_SKILLS_ROOT}/groups" group_count=0
     local group_dir group_skills lane pid lane_pids="" lane_status index claim
     local duplicates
@@ -2407,6 +2444,7 @@ stage_locked_skills() {
             skills_cli="$resolved_skills_cli"
             ;;
         esac
+        stage_path="$(stage_skill_path)"
     fi
 
     while IFS= read -r group; do
@@ -2433,7 +2471,8 @@ stage_locked_skills() {
                 [ ! -e "${groups_root}/failed" ] || exit 1
                 claim="${groups_root}/${index}/claimed"
                 if (set -C && : >"$claim") 2>/dev/null; then
-                    stage_skill_group "${groups_root}/${index}" "$skills_cli" || {
+                    stage_skill_group "${groups_root}/${index}" "$skills_cli" \
+                        "$stage_path" || {
                         : >"${groups_root}/failed"
                         exit 1
                     }
@@ -2450,10 +2489,24 @@ stage_locked_skills() {
             failed=true
         fi
     done
+    local seen_errors="${groups_root}/seen-errors" error_lines error_sig skipped_dups=0
+    : >"$seen_errors"
     for lane in 1 2 3 4; do
         [ -f "${groups_root}/lane.${lane}.out" ] || continue
+        [ -s "${groups_root}/lane.${lane}.out" ] || continue
+        error_lines="$(grep -E '^    \| ' "${groups_root}/lane.${lane}.out" || true)"
+        error_sig=""
+        [ -z "$error_lines" ] || error_sig="$(printf '%s\n' "$error_lines" | cksum)"
+        if [ -n "$error_sig" ] && grep -Fqx -- "$error_sig" "$seen_errors"; then
+            skipped_dups=$((skipped_dups + 1))
+            continue
+        fi
+        [ -z "$error_sig" ] || printf '%s\n' "$error_sig" >>"$seen_errors"
         cat "${groups_root}/lane.${lane}.out" >&2
     done
+    if [ "$skipped_dups" -gt 0 ]; then
+        echo "[INFO] Suppressed ${skipped_dups} duplicate skill staging failure(s) with identical tool output" >&2
+    fi
     if [ "$failed" = true ] && [ ! -e "${groups_root}/failed" ]; then
         echo "[ERROR] Skill staging lane exited unexpectedly" >&2
     fi
@@ -4099,7 +4152,8 @@ restore_pi_packages() {
     while IFS= read -r package; do
         [ -n "$package" ] || continue
         if pi_package_installed "$package"; then
-            log_info "Pi package already installed: $package"
+            [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
+                log_info "Pi package already installed: $package"
         else
             log_info "Installing Pi package: $package"
             operation_run "Pi package $package" install install -- \

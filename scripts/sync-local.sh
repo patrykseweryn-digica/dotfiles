@@ -5,6 +5,22 @@ default_dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 UPDATE_SCRIPT="${UPDATE_SCRIPT:-${DOTFILES_DIR}/scripts/update-local.sh}"
 
+mode=sync
+verbose=false
+[ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --upgrade) mode=upgrade ;;
+    -v | --verbose) verbose=true ;;
+    *)
+        echo "Usage: $0 [--upgrade] [--verbose]" >&2
+        exit 1
+        ;;
+    esac
+    shift
+done
+
 # shellcheck source=scripts/operation.sh
 source "${default_dotfiles_dir}/scripts/operation.sh"
 # Each run starts a fresh operation log for all its phases.
@@ -50,4 +66,6 @@ if ! git -C "$DOTFILES_DIR" merge --ff-only '@{upstream}'; then
     exit 1
 fi
 
-exec "$UPDATE_SCRIPT"
+args=(--mode "$mode")
+[ "$verbose" != true ] || args+=(--verbose)
+exec "$UPDATE_SCRIPT" "${args[@]}"

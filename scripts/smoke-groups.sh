@@ -282,10 +282,11 @@ run_doctor() {
         PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
         CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
         DOTFILES_ENV_FILE="${tmp_dir}/${case_name}.env" \
+        DOTFILES_VERBOSE=1 \
         CORE_TOOLS="${stub_dir}/core-tools" \
         SYNC_AGENTS="${stub_dir}/sync-agents" \
         AGENT_TOOLS="${stub_dir}/agent-tools" \
-        "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" machine \
+        "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" status \
         >"${tmp_dir}/doctor.log" 2>&1
 }
 
@@ -375,7 +376,7 @@ git -C "$publisher" commit --quiet -m "test: add upstream change"
 git -C "$publisher" push --quiet
 
 run_sync() {
-    local case_name="$1" repo_dir="$DOTFILES_DIR"
+    local case_name="$1" recipe="${2:-upgrade}" repo_dir="$DOTFILES_DIR"
     HOME="${tmp_dir}/${case_name}-home" \
         PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
         CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
@@ -387,7 +388,7 @@ run_sync() {
         CORE_TOOLS="${stub_dir}/core-tools" \
         SYNC_AGENTS="${stub_dir}/sync-agents" \
         AGENT_TOOLS="${stub_dir}/agent-tools" \
-        "$MAKE_BIN" --no-print-directory -C "$repo_dir" sync \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
         >"${tmp_dir}/sync.log" 2>&1
 }
 

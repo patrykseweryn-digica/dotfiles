@@ -75,44 +75,52 @@ EOF
     done
 }
 
-MISE_SHIMS_BEGIN='# >>> dotfiles: mise shims for login shells >>>'
-MISE_SHIMS_END='# <<< dotfiles: mise shims for login shells <<<'
+MISE_SHIMS_LEGACY_BEGIN='# >>> dotfiles: mise shims for login shells >>>'
+MISE_SHIMS_LEGACY_END='# <<< dotfiles: mise shims for login shells <<<'
+MISE_ENV_BEGIN='# >>> dotfiles: mise env for login shells >>>'
+MISE_ENV_END='# <<< dotfiles: mise env for login shells <<<'
 
 # Print the managed ~/.zprofile block. Login shells that skip .zshrc, such
-# as `zsh -lc` from agents, find mise tools through its shims.
-mise_shims_block() {
-    printf '%s\n' "$MISE_SHIMS_BEGIN" \
+# as `zsh -lc` from agents, put real mise tool directories on PATH via mise env.
+mise_env_block() {
+    printf '%s\n' "$MISE_ENV_BEGIN" \
         '# Keep this block after Homebrew so mise tools come first.' \
         'if [ -x "$HOME/.local/bin/mise" ]; then' \
-        '  eval "$("$HOME/.local/bin/mise" activate zsh --shims)"' \
+        '  case ":${MISE_TRUSTED_CONFIG_PATHS:-}:" in' \
+        '    *":$HOME/.config/mise/conf.d:"*) ;;' \
+        '    *) export MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise/conf.d${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_CONFIG_PATHS}" ;;' \
+        '  esac' \
+        '  eval "$("$HOME/.local/bin/mise" env -s zsh)"' \
         'fi' \
-        "$MISE_SHIMS_END"
+        "$MISE_ENV_END"
 }
 
-# Print ~/.zprofile without the managed block.
-zprofile_without_mise_shims() {
+# Print ~/.zprofile without the current or legacy managed mise block.
+zprofile_without_mise_env() {
     local profile="$HOME/.zprofile"
     [ -f "$profile" ] || return 0
-    awk -v begin="$MISE_SHIMS_BEGIN" -v end="$MISE_SHIMS_END" '
-        $0 == begin { skip = 1; next }
-        $0 == end { skip = 0; next }
+    awk -v begin="$MISE_ENV_BEGIN" -v end="$MISE_ENV_END" \
+        -v legacy_begin="$MISE_SHIMS_LEGACY_BEGIN" \
+        -v legacy_end="$MISE_SHIMS_LEGACY_END" '
+        $0 == begin || $0 == legacy_begin { skip = 1; next }
+        $0 == end || $0 == legacy_end { skip = 0; next }
         !skip { print }
     ' "$profile"
 }
 
 # Succeed when ~/.zprofile ends with the current managed block.
-mise_shims_profile_current() {
+mise_env_profile_current() {
     local profile="$HOME/.zprofile" expected
     [ -f "$profile" ] || return 1
-    expected="$(zprofile_without_mise_shims; mise_shims_block)" || return 1
+    expected="$(zprofile_without_mise_env; mise_env_block)" || return 1
     [ "$(cat "$profile")" = "$expected" ]
 }
 
 # Move or add the managed block to the end of ~/.zprofile; other lines stay.
-configure_mise_shims_profile() {
+configure_mise_env_profile() {
     local profile="$HOME/.zprofile" content
-    mise_shims_profile_current && return 0
-    content="$(zprofile_without_mise_shims; mise_shims_block)" || return 1
+    mise_env_profile_current && return 0
+    content="$(zprofile_without_mise_env; mise_env_block)" || return 1
     # Write into the file so its mode and any symlink stay unchanged.
     printf '%s\n' "$content" >"$profile" || return 1
     echo "[INFO] Login shells find mise tools: updated $profile"

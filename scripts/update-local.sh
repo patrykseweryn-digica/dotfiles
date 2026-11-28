@@ -9,6 +9,41 @@ INSTALL_SCRIPT="${INSTALL_SCRIPT:-${DOTFILES_DIR}/install.sh}"
 AGENT_TOOLS="${AGENT_TOOLS:-${DOTFILES_DIR}/scripts/agent-tools.sh}"
 CORE_TOOLS="${CORE_TOOLS:-${DOTFILES_DIR}/scripts/core-tools.sh}"
 
+mode=sync
+verbose=false
+[ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --mode)
+        [ "$#" -ge 2 ] || {
+            echo "Usage: $0 [--mode sync|upgrade] [--verbose]" >&2
+            exit 1
+        }
+        mode="$2"
+        shift
+        ;;
+    --upgrade) mode=upgrade ;;
+    -v | --verbose) verbose=true ;;
+    *)
+        echo "Usage: $0 [--mode sync|upgrade] [--verbose]" >&2
+        exit 1
+        ;;
+    esac
+    shift
+done
+
+case "$mode" in
+sync | upgrade) ;;
+*)
+    echo "[ERROR] Unknown update mode: $mode" >&2
+    exit 1
+    ;;
+esac
+
+export DOTFILES_VERBOSE
+[ "$verbose" = true ] && DOTFILES_VERBOSE=1 || DOTFILES_VERBOSE=0
+
 # shellcheck source=/dev/null
 source "$INSTALL_SCRIPT"
 # shellcheck source=scripts/operation.sh
@@ -31,12 +66,15 @@ export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_LOG
 trap 'rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES"' EXIT
 
 show_plan() {
-    local label="$1" file="$2"
+    local label="$1" file="$2" show_all="${3:-false}"
     local status category action message
 
     while IFS=$'\t' read -r status category action message; do
-        printf '[%s] [%s] %s: %s\n' \
-            "$label" "$status" "$category" "$message"
+        if [ "$show_all" = true ] ||
+            { [ "$status" != PASS ] && [ "$status" != SKIP ]; }; then
+            printf '[%s] [%s] %s: %s\n' \
+                "$label" "$status" "$category" "$message"
+        fi
     done <"$file"
 }
 
@@ -54,7 +92,7 @@ apply_category() {
         update_managed_links
         ;;
     shell)
-        configure_mise_shims_profile
+        configure_mise_env_profile
         ;;
     hooks)
         configure_herdr_hook
@@ -68,6 +106,12 @@ apply_category() {
 plan_status() {
     awk -F '\t' -v category="$1" '$2 == category { print $1; exit }' \
         "$plan_file"
+}
+
+plan_needs_update() {
+    awk -F '\t' -v category="$1" \
+        '$2 == category && ($1 == "UPDATE" || $1 == "FAIL") && $3 == "update" { found = 1; exit }
+         END { exit(found ? 0 : 1) }' "$plan_file"
 }
 
 failure_count() {
@@ -124,6 +168,18 @@ not_run_phase() {
     not_run=$((not_run + 1))
 }
 
+ensure_node_active() {
+    if activate_node >/dev/null; then
+        return 0
+    fi
+    echo "[ERROR] Could not activate the installed Node LTS" >&2
+    failed=$((failed + 1))
+    failed_phases+=("Node activation")
+    operation_record_failure Node activate "Node could not be activated" 1 \
+        "Run: ${DOTFILES_RUNNER:-just} install"
+    return 1
+}
+
 # Reject an invalid group setting before any machine change.
 if ! groups_load; then
     echo "[RESULT] FAIL"
@@ -132,13 +188,17 @@ fi
 
 if ! "$STATE_PLAN" all >"$plan_file"; then
     echo "[ERROR] Could not build local update plan" >&2
-    echo "Run: ${DOTFILES_RUNNER:-just} machine to see which check failed" >&2
+    echo "Run: ${DOTFILES_RUNNER:-just} status to see which check failed" >&2
     echo "[RESULT] FAIL"
     exit 1
 fi
 
-echo "[INFO] Local update plan"
-show_plan PLAN "$plan_file"
+if [ "$verbose" = true ]; then
+    echo "[INFO] Local update plan"
+    show_plan PLAN "$plan_file" true
+else
+    show_plan PLAN "$plan_file" false
+fi
 
 # Stop before changes if the plan cannot authorize them.
 blocked_export=false
@@ -152,7 +212,7 @@ while IFS=$'\t' read -r status category action message; do
     echo "[BLOCKED] ${category}: ${message}"
 done <"$plan_file"
 if [ "$blocked_fail" = true ]; then
-    echo "Fix the reported local state, then run: ${DOTFILES_RUNNER:-just} machine"
+    echo "Fix the reported local state, then run: ${DOTFILES_RUNNER:-just} status"
     echo "[RESULT] FAIL"
     exit 1
 fi
@@ -175,26 +235,29 @@ while IFS=$'\t' read -r status category action message; do
         unchanged=$((unchanged + 1))
         ;;
     SKIP:none)
-        echo "[SKIP] ${category}: ${message}"
         skipped=$((skipped + 1))
+        if [ "$verbose" = true ]; then
+            echo "[SKIP] ${category}: ${message}"
+        fi
         ;;
     UPDATE:update | FAIL:update)
+        case "$category" in
+        tools | node | skills | plugins)
+            # Handled in the dedicated phases below.
+            continue
+            ;;
+        esac
         echo "[APPLY] ${category}"
         before="$(failure_count)"
         result=0
         apply_category "$category" || result=$?
-        case "$result" in
-        0) applied=$((applied + 1)) ;;
-        2)
-            echo "[DEFER] ${category}: handled by upstream refresh"
-            skipped=$((skipped + 1))
-            ;;
-        *)
+        if [ "$result" -eq 0 ]; then
+            applied=$((applied + 1))
+        else
             echo "[ERROR] Failed to update ${category}" >&2
             failed=$((failed + 1))
             record_unexplained_failure "$category" apply "$result" "$before"
-            ;;
-        esac
+        fi
         ;;
     *)
         echo "[ERROR] Invalid plan action for ${category}" >&2
@@ -205,56 +268,104 @@ while IFS=$'\t' read -r status category action message; do
     esac
 done <"$plan_file"
 
-# Core tools detect sudo themselves, as in the machine check: sudo -n never
-# prompts, and a forced "no sudo" would skip system tools on every sync.
-group_phase core "core tools" "$CORE_TOOLS" update
-if group_selected agents; then
-    refresh_phase "Node and agent tools" "$AGENT_TOOLS" update
-    # The refresh activates Node only in its own process. Later phases and
-    # the final check must use the same runtime and its global CLIs.
-    node_ready=true
-    if ! activate_node >/dev/null; then
-        echo "[ERROR] Could not activate the installed Node LTS" >&2
-        node_ready=false
-        failed=$((failed + 1))
-        failed_phases+=("Node activation")
-        operation_record_failure Node activate "Node could not be activated" 1 \
-            "Run: ${DOTFILES_RUNNER:-just} install"
-    fi
+if [ "$mode" = upgrade ]; then
+    # Core tools detect sudo themselves, as in the status check: sudo -n never
+    # prompts, and a forced "no sudo" would skip system tools on every run.
+    group_phase core "core tools" "$CORE_TOOLS" update
+    if group_selected agents; then
+        refresh_phase "Node and agent tools" \
+            env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" update
+        # The refresh activates Node only in its own process. Later phases and
+        # the final check must use the same runtime and its global CLIs.
+        node_ready=true
+        ensure_node_active || node_ready=false
 
-    if [ "$node_ready" = true ]; then
-        refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update
-        refresh_phase "skills" "$SYNC_AGENTS" skills-update
-    else
-        not_run_phase "Pi packages" "requires Node, which could not be activated"
-        not_run_phase "skills" "requires Node, which could not be activated"
-    fi
+        if [ "$node_ready" = true ]; then
+            refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update
+            refresh_phase "skills" "$SYNC_AGENTS" skills-update
+        else
+            not_run_phase "Pi packages" "requires Node, which could not be activated"
+            not_run_phase "skills" "requires Node, which could not be activated"
+        fi
 
-    membership_ok=true
-    plugins_status="$(plan_status plugins)"
-    if [ "$plugins_status" = UPDATE ] || [ "$plugins_status" = FAIL ]; then
-        refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins ||
-            membership_ok=false
-    fi
-    if [ "$membership_ok" = true ]; then
-        refresh_phase "plugin versions" "$SYNC_AGENTS" plugins-update
+        membership_ok=true
+        plugins_status="$(plan_status plugins)"
+        if [ "$plugins_status" = UPDATE ] || [ "$plugins_status" = FAIL ]; then
+            refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins ||
+                membership_ok=false
+        fi
+        if [ "$membership_ok" = true ]; then
+            refresh_phase "plugin versions" "$SYNC_AGENTS" plugins-update
+        else
+            not_run_phase "plugin versions" "requires plugin membership, which failed"
+        fi
     else
-        not_run_phase "plugin versions" "requires plugin membership, which failed"
+        for phase in "Node and agent tools" "Pi packages" skills \
+            "plugin membership" "plugin versions"; do
+            skip_phase agents "$phase"
+        done
     fi
 else
-    for phase in "Node and agent tools" "Pi packages" skills \
-        "plugin membership" "plugin versions"; do
-        skip_phase agents "$phase"
-    done
+    # Fast sync mode: converge only missing or drifted repository items.
+    need_tools=false
+    node_status="$(plan_status node)"
+    need_skills=false
+    need_plugins=false
+    node_activated=false
+    ! plan_needs_update tools || need_tools=true
+    ! plan_needs_update skills || need_skills=true
+    ! plan_needs_update plugins || need_plugins=true
+
+    if [ "$need_tools" = true ]; then
+        group_phase core "core tools" "$CORE_TOOLS" install
+    fi
+    if group_selected agents; then
+        node_ready=true
+        if [ "$node_status" = FAIL ]; then
+            refresh_phase "Node LTS" install_node false || node_ready=false
+            node_activated=true
+        fi
+        if [ "$need_tools" = true ]; then
+            refresh_phase "agent tools" \
+                env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" install
+            ensure_node_active || node_ready=false
+            node_activated=true
+        elif [ "$node_status" = UPDATE ] || [ "$need_skills" = true ]; then
+            ensure_node_active || node_ready=false
+            node_activated=true
+        fi
+
+        if [ "$need_skills" = true ]; then
+            if [ "$node_ready" = true ]; then
+                refresh_phase "skills" "$SYNC_AGENTS" push-skills
+            else
+                not_run_phase "skills" "requires Node, which could not be activated"
+            fi
+        fi
+        if [ "$need_plugins" = true ]; then
+            refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins
+        fi
+    fi
 fi
 
 remaining=0
-before="$(failure_count)"
-final_status=0
-"$STATE_PLAN" all >"$final_file" || final_status=$?
+if [ "$applied" -eq 0 ] && [ "$refreshed" -eq 0 ] && [ "$failed" -eq 0 ] &&
+    [ "${node_activated:-false}" = false ]; then
+    cp "$plan_file" "$final_file"
+    final_status=0
+else
+    before="$(failure_count)"
+    final_status=0
+    "$STATE_PLAN" all >"$final_file" || final_status=$?
+fi
+
 if [ "$final_status" -eq 0 ]; then
-    echo "[INFO] Final local state"
-    show_plan FINAL "$final_file"
+    if [ "$verbose" = true ]; then
+        echo "[INFO] Final local state"
+        show_plan FINAL "$final_file" true
+    else
+        show_plan FINAL "$final_file" false
+    fi
     while IFS=$'\t' read -r status category action message; do
         case "$status" in
         PASS | SKIP) ;;

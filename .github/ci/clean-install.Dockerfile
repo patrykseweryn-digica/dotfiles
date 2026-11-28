@@ -21,7 +21,7 @@ ENV DOTFILES_SKIP_CODEX_REMOTE_PLUGINS=true
 ENV DOTFILES_SKIP_SSH=true
 ENV DOTFILES_SKIP_SSH_AGENT=true
 ENV MISE_TRUSTED_CONFIG_PATHS=/home/ubuntu/.config/mise/conf.d
-ENV PATH=/home/ubuntu/.local/bin:/home/ubuntu/.local/share/mise/shims:/home/ubuntu/.cargo/bin:/home/ubuntu/.grok/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV PATH=/home/ubuntu/.local/bin:/home/ubuntu/.cargo/bin:/home/ubuntu/.grok/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /home/ubuntu/repo
 
 COPY --chown=ubuntu:ubuntu . .
@@ -47,25 +47,23 @@ RUN set -eux; \
 RUN --mount=type=secret,id=github_token,uid=1000,gid=1000,required=true \
     set -eu; \
     make install; \
+    eval "$("$HOME/.local/bin/mise" env -s bash)"; \
     test -s /run/secrets/github_token; \
     GITHUB_TOKEN="$(cat /run/secrets/github_token)"; \
     export GITHUB_TOKEN; \
     if ! make sync >"$HOME/first-sync.log" 2>&1; then \
-        grep -E '^\[(INFO|ERROR|FAILED|RESULT)\]' \
-            "$HOME/first-sync.log" || true; \
-        awk '/^\[REFRESH\] Node and agent tools$/ { show = 1 } \
-            show { print } \
-            /^\[REFRESH\] Pi packages$/ { exit }' \
-            "$HOME/first-sync.log"; \
         tail -n 200 "$HOME/first-sync.log"; \
         exit 1; \
     fi; \
-    if ! make sync >"$HOME/second-sync.log" 2>&1; then \
-        tail -n 200 "$HOME/second-sync.log"; \
+    grep -Fx '[RESULT] PASS' "$HOME/first-sync.log"; \
+    if ! make upgrade >"$HOME/upgrade.log" 2>&1; then \
+        grep -E '^\[(INFO|ERROR|FAILED|RESULT)\]' \
+            "$HOME/upgrade.log" || true; \
+        tail -n 200 "$HOME/upgrade.log"; \
         exit 1; \
     fi; \
-    grep -Fx '[RESULT] PASS' "$HOME/second-sync.log"; \
-    make machine; \
+    grep -Fx '[RESULT] PASS' "$HOME/upgrade.log"; \
+    make status; \
     test -z "$(command -v just || true)"; \
     test ! -e "$HOME/.ssh"
 

@@ -193,7 +193,7 @@ plan_groups() {
 
 # Login shells that skip .zshrc find mise tools through ~/.zprofile.
 plan_shell() {
-    if mise_shims_profile_current; then
+    if mise_env_profile_current; then
         printf 'PASS\tshell\tnone\tLogin shells find mise tools\n'
     else
         printf 'UPDATE\tshell\tupdate\t%s\n' \

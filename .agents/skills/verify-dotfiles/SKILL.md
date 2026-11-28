@@ -36,7 +36,7 @@ Never run full setup against the user's HOME just to test it.
 Before changes or machine setup, run the read-only live check:
 
 ```bash
-just machine >"$proof/machine-before.log" 2>&1
+just status >"$proof/machine-before.log" 2>&1
 ```
 
 Record its exit code even when nonzero. Existing drift is a baseline to
@@ -50,7 +50,7 @@ For every change, run relevant feature recipes, then before a commit:
 
 ```bash
 just test 2>&1 | tee "$proof/test.log"
-just machine >"$proof/machine-after.log" 2>&1
+just status >"$proof/machine-after.log" 2>&1
 ```
 
 Record both exit codes.

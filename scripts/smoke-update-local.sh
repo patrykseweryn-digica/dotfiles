@@ -114,7 +114,8 @@ root="$HOME/.local/share/mise"
 version=$(cat "$root/current-node")
 case "$1" in
 which) printf '%s/installs/node/%s/bin/node\n' "$root" "$version" ;;
-activate)
+env)
+    [ "$2" = -s ] && [ "$3" = bash ]
     printf 'export PATH="%s/installs/node/%s/bin:$PATH"\n' "$root" "$version"
     ;;
 *) exit 90 ;;
@@ -136,7 +137,7 @@ push-mcp)
     touch "$HOME/.state/mcp"
     echo mcp >>"$MUTATION_LOG"
     ;;
-skills-update)
+skills-update | push-skills)
     if [ ! -f "$HOME/.state/skills" ]; then
         touch "$HOME/.state/skills"
         echo skills >>"$MUTATION_LOG"
@@ -180,7 +181,7 @@ configure_herdr_hook() {
     touch "$HOME/.state/hooks"
     echo hooks >>"$MUTATION_LOG"
 }
-configure_mise_shims_profile() {
+configure_mise_env_profile() {
     printf '%s\n' shell >>"$ACTION_LOG"
     touch "$HOME/.state/shell"
     echo shell >>"$MUTATION_LOG"
@@ -194,7 +195,7 @@ set -eu
 printf 'core-tools %s\n' "$*" >>"$ACTION_LOG"
 # Record whether sync decides sudo or leaves the detection to core tools.
 printf 'core-tools sudo=%s\n' "${CORE_TOOLS_HAS_SUDO-detect}" >>"$ACTION_LOG"
-[ "$1" = update ]
+case "$1" in install | update) ;; *) exit 1 ;; esac
 if [ ! -f "$HOME/.state/core-tools" ]; then
     touch "$HOME/.state/core-tools"
     echo core-tools >>"$MUTATION_LOG"
@@ -205,7 +206,7 @@ cat >"${tmp_dir}/agent-tools.sh" <<'STUB'
 #!/bin/bash
 set -eu
 printf 'agent-tools %s\n' "$*" >>"$ACTION_LOG"
-[ "$1" = update ]
+case "$1" in install | update) ;; *) exit 1 ;; esac
 [ "${FAIL_AGENT_UPDATE:-false}" = false ] || exit 1
 if [ ! -f "$HOME/.state/agent-tools" ]; then
     node_bin="$HOME/.local/share/mise/installs/node/26.0.0/bin"
@@ -244,19 +245,28 @@ expect_log() {
     grep -F -- "$1" "${tmp_dir}/update.log" >/dev/null || fail "$2"
 }
 
-run_sync() {
+run_recipe() {
+    local recipe="$1" fail_agent="${2:-false}" node_path="${3:-$old_node_bin}"
     HOME="$home_dir" ACTION_LOG="$action_log" MUTATION_LOG="$mutation_log" \
-        PATH="${old_node_bin}:$PATH" \
+        PATH="${node_path}:$PATH" \
         DOTFILES_DIR="$sync_repo" \
         UPDATE_SCRIPT="$UPDATE_SCRIPT" \
-        FAIL_AGENT_UPDATE="${1:-false}" \
+        FAIL_AGENT_UPDATE="$fail_agent" \
         STATE_PLAN="${tmp_dir}/state-plan.sh" \
         SYNC_AGENTS="${tmp_dir}/sync-agents.sh" \
         AGENT_TOOLS="${tmp_dir}/agent-tools.sh" \
         CORE_TOOLS="${tmp_dir}/core-tools.sh" \
         INSTALL_SCRIPT="${tmp_dir}/install.sh" \
-        "${PUBLIC_RECIPE[@]}" sync \
+        "${PUBLIC_RECIPE[@]}" "$recipe" \
         >"${tmp_dir}/update.log" 2>&1
+}
+
+run_sync() {
+    run_recipe sync false "${1:-$old_node_bin}"
+}
+
+run_upgrade() {
+    run_recipe upgrade "${1:-false}" "$old_node_bin"
 }
 
 touch "${sync_repo}/dirty"
@@ -314,11 +324,11 @@ expect_log '[BLOCKED] plugins: Unreadable or invalid Codex marketplace snapshot:
 expect_log '[RESULT] FAIL' "sync omitted its failure result"
 rm "${state_dir}/unreadable-plugins"
 
-# A stalled operation and a failed phase do not stop independent phases.
+# A stalled operation and a failed phase do not stop independent phases in upgrade.
 : >"$action_log"
 : >"$mutation_log"
-if HANG_PLUGIN_MEMBERSHIP=true DOTFILES_OPERATION_TIMEOUT=1 run_sync true; then
-    fail "sync accepted failed upstream updates"
+if HANG_PLUGIN_MEMBERSHIP=true DOTFILES_OPERATION_TIMEOUT=1 run_upgrade true; then
+    fail "upgrade accepted failed upstream updates"
 fi
 assert_stopped "${tmp_dir}/plugin.pid"
 assert_stopped "${tmp_dir}/plugin-child.pid"
@@ -331,9 +341,9 @@ for action in 'core-tools update' 'agent-tools update' pi-packages-update \
     grep -Fx "$action" "$action_log" >/dev/null ||
         fail "independent phase was not attempted: $action"
 done
-# Machine check detects sudo in core tools; sync must not force "no sudo".
+# Status check detects sudo in core tools; upgrade must not force "no sudo".
 grep -Fx 'core-tools sudo=detect' "$action_log" >/dev/null ||
-    fail "sync decided sudo instead of core tools: $(grep -F 'core-tools sudo=' "$action_log")"
+    fail "upgrade decided sudo instead of core tools: $(grep -F 'core-tools sudo=' "$action_log")"
 if grep -Fx plugins-update "$action_log" >/dev/null; then
     fail "dependent plugin versions ran after failed membership"
 fi
@@ -349,58 +359,84 @@ expect_log '[PROBLEM] Node and agent tools: refresh - unknown cause (exit 1)' \
 expect_log "[LOG] ${operation_log}" "summary omitted the log"
 grep -Fx '[FAILED] phases: Node and agent tools; plugin membership;' \
     "${tmp_dir}/update.log" >/dev/null ||
-    fail "sync summary omitted the failed phases"
+    fail "upgrade summary omitted the failed phases"
 grep -Fx '[RESULT] FAIL' "${tmp_dir}/update.log" >/dev/null ||
-    fail "failed sync omitted its result"
+    fail "failed upgrade omitted its result"
 grep -F 'Cloning marketplace' "$operation_log" >/dev/null ||
     fail "operation log omitted tool output"
 
 : >"$action_log"
 : >"$mutation_log"
-run_sync || fail "compatible sync failed"
+DOTFILES_VERBOSE=1 run_upgrade || fail "compatible upgrade failed"
 [ -f "${state_dir}/mcp" ] || fail "MCP adapter was not applied"
 if grep -Fx 'push-mcp' "$action_log" >/dev/null; then
-    fail "compatible sync repeated the MCP apply"
+    fail "compatible upgrade repeated the MCP apply"
 fi
 grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
-    fail "compatible sync omitted its result"
+    fail "compatible upgrade omitted its result"
 for phase in PLAN FINAL; do
     grep -Fx "[${phase}] [SKIP] system-tools: xclip requires sudo on linux-arm64" \
         "${tmp_dir}/update.log" >/dev/null ||
-        fail "sync omitted SKIP reason from $phase"
+        fail "verbose upgrade omitted SKIP reason from $phase"
 done
 for category in node tools; do
     grep -F "[FINAL] [PASS] ${category}:" "${tmp_dir}/update.log" >/dev/null ||
-        fail "final check missed the refreshed Node: $category"
+        fail "verbose final check missed the refreshed Node: $category"
 done
 
+# Fast sync on an already-converged machine does zero upstream refreshes and stays quiet.
+current_node_bin="${mise_root}/installs/node/26.0.0/bin"
 find "$home_dir" -path "${home_dir}/.local/state" -prune -o \
     -type f -exec cksum {} \; | sort \
     >"${tmp_dir}/home.before"
 git -C "$sync_repo" diff --no-ext-diff HEAD >"${tmp_dir}/repo.before"
 : >"$action_log"
 : >"$mutation_log"
-run_sync || fail "idempotent sync failed"
-[ ! -s "$mutation_log" ] || fail "second sync repeated mutations"
+run_sync "$current_node_bin" || fail "converged fast sync failed"
+[ ! -s "$mutation_log" ] || fail "converged fast sync repeated mutations"
+[ ! -s "$action_log" ] || fail "converged fast sync ran unexpected adapters: $(cat "$action_log")"
+if grep -Fq '[PLAN] [PASS]' "${tmp_dir}/update.log" ||
+    grep -Fq '[FINAL] [PASS]' "${tmp_dir}/update.log"; then
+    fail "default sync printed verbose PASS rows"
+fi
+grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
+    fail "converged fast sync omitted its result"
+
+# Fast sync with drifted settings applies only settings and skips upstream refresh.
+rm "${state_dir}/settings"
+: >"$action_log"
+: >"$mutation_log"
+run_sync "$current_node_bin" || fail "partial fast sync failed"
+grep -Fx 'settings-install codex' "$action_log" >/dev/null ||
+    fail "partial fast sync did not apply drifted settings"
+if grep -E '^(core-tools|agent-tools|pi-packages-update|skills-update|plugins-update)' "$action_log" >/dev/null; then
+    fail "partial fast sync ran unexpected upstream refresh: $(cat "$action_log")"
+fi
+grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
+    fail "partial fast sync omitted its result"
+
+# Idempotent upgrade still queries upstream without changing converged files.
+: >"$action_log"
+: >"$mutation_log"
+run_upgrade || fail "idempotent upgrade failed"
+[ ! -s "$mutation_log" ] || fail "second upgrade repeated mutations"
 for action in 'core-tools update' 'agent-tools update' pi-packages-update skills-update \
     plugins-update; do
     grep -Fx "$action" "$action_log" >/dev/null ||
-        fail "second sync omitted upstream query: $action"
+        fail "second upgrade omitted upstream query: $action"
 done
 if grep -Fx push-plugins "$action_log" >/dev/null; then
-    fail "second sync repeated plugin membership install"
+    fail "second upgrade repeated plugin membership install"
 fi
 find "$home_dir" -path "${home_dir}/.local/state" -prune -o \
     -type f -exec cksum {} \; | sort \
     >"${tmp_dir}/home.after"
 git -C "$sync_repo" diff --no-ext-diff HEAD >"${tmp_dir}/repo.after"
 cmp "${tmp_dir}/home.before" "${tmp_dir}/home.after" ||
-    fail "second sync changed HOME"
+    fail "second upgrade changed HOME"
 cmp "${tmp_dir}/repo.before" "${tmp_dir}/repo.after" ||
-    fail "second sync changed checkout"
-grep -F '[FINAL] [PASS] mcp:' "${tmp_dir}/update.log" >/dev/null ||
-    fail "sync omitted its final check"
+    fail "second upgrade changed checkout"
 grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
-    fail "idempotent sync omitted its result"
+    fail "idempotent upgrade omitted its result"
 
 echo "[INFO] local sync smoke test passed"
