@@ -107,6 +107,10 @@ refreshes only the LTS line. New Zsh sessions activate the configured runtime.
 Doctor compares the active runtime with mise's installed policy selection
 without using the network.
 
+`config/mise/conf.d/00-settings.toml` sets `minimum_release_age = "0s"`.
+The setting turns off mise's built-in 24-hour release cooldown.
+`mise upgrade` then installs new releases on the day they are published.
+
 `.agents/tool-versions.json` is the single inventory for core, system, and
 developer CLIs. Existing entries follow stable releases; explicitly reviewed
 pins use `versionPolicy: "pinned"` with `version` for core mise tools.

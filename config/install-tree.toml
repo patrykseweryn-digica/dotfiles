@@ -240,6 +240,10 @@ label = "Development tools"
 label = "Language runtimes"
 required = true
 
+["dev/runtimes/mise-settings"]
+label = "mise settings"
+links = ["config/mise/conf.d/00-settings.toml"]
+
 ["dev/runtimes/node"]
 label = "Node LTS with mise"
 files = ["bootstrap.d/07-node.sh", "config/mise/config.toml"]

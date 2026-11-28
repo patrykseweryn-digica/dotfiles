@@ -29,7 +29,7 @@ repos:
           (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           Brewfile|\.agents/tool-versions\.json|
-          bootstrap\.d/[^/]*\.sh|config/mise/config\.toml|
+          bootstrap\.d/[^/]*\.sh|config/mise/.+|
           scripts/(?:core-tools\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
           operation\.sh|
           smoke-tool-plan\.sh))$
@@ -98,6 +98,7 @@ repos:
           config/claude/agents/.+|config/claude/output-styles/.+|
           config/codex/(?:AGENTS\.md|settings\.toml)|
           config/firstmate/crew-dispatch\.json|config/gh/config\.yml|
+          config/mise/conf\.d/.+|
           config/ghostty/config\.ghostty|config/git/.+|
           config/herdr/config\.toml|config/nvim/.+|
           config/pi/(?:AGENTS\.md|
@@ -148,7 +149,7 @@ repos:
         priority: 0
       - id: node-smoke
         files: >-
-          (?x)^(?:bootstrap\.d/07-node\.sh|config/mise/config\.toml|
+          (?x)^(?:bootstrap\.d/07-node\.sh|config/mise/.+|
           scripts/(?:host-tools\.sh|operation\.sh|smoke-node\.sh))$
         name: Node LTS bootstrap smoke test
         entry: bash scripts/smoke-node.sh
@@ -348,7 +349,7 @@ repos:
           statusline-command\.sh)|config/claude/agents/.+|
           config/claude/output-styles/.+|config/codex/(?:AGENTS\.md|
           settings\.toml)|config/gh/config\.yml|config/ghostty/config\.ghostty|
-          config/git/.+|config/mise/config\.toml|config/nvim/.+|
+          config/git/.+|config/mise/.+|config/nvim/.+|
           config/pi/(?:[^/]*\.json|AGENTS\.md)|config/pi/extensions/[^/]*|
           config/pi/themes/[^/]*|config/ruff/.+|
           config/summarize/config\.json|scripts/(?:agent-tools\.sh|
@@ -379,7 +380,7 @@ repos:
         files: >-
           (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
-          justfile|bootstrap\.d/07-node\.sh|config/mise/config\.toml|
+          justfile|bootstrap\.d/07-node\.sh|config/mise/.+|
           scripts/(?:groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
           smoke-update-local\.sh|
           sync-local\.sh|update-local\.sh))$
@@ -403,7 +404,7 @@ repos:
           statusline-command\.sh)|config/claude/agents/.+|
           config/claude/output-styles/.+|config/codex/AGENTS\.md|
           config/gh/config\.yml|config/ghostty/config\.ghostty|config/git/.+|
-          config/mise/config\.toml|config/nvim/.+|
+          config/mise/.+|config/nvim/.+|
           config/pi/AGENTS\.md|config/ruff/.+|config/summarize/config\.json|
           scripts/(?:agent-tools\.sh|doctor\.sh|groups\.sh|install-tree\.py|
           host-tools\.sh|
@@ -483,7 +484,7 @@ repos:
           (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           sync-agents\.sh|\.agents/tool-versions\.json|
-          bootstrap\.d/(?:05-tools\.sh|07-node\.sh)|config/mise/config\.toml|
+          bootstrap\.d/(?:05-tools\.sh|07-node\.sh)|config/mise/.+|
           scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|groups\.sh|
           install-tree\.py|
           host-tools\.sh|operation\.sh|smoke-agent-tools\.sh))$

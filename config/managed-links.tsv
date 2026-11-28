@@ -15,6 +15,7 @@ desktop|linux|config/ghostty/config.ghostty|.config/ghostty/config
 core|all|config/nvim|.config/nvim
 core|all|config/ruff|.config/ruff
 core|all|config/gh/config.yml|.config/gh/config.yml
+core|all|config/mise/conf.d/00-settings.toml|.config/mise/conf.d/00-settings.toml
 agents|all|config/summarize/config.json|.summarize/config.json
 agents|all|config/codex/AGENTS.md|.codex/AGENTS.md
 agents|all|config/claude/CLAUDE.md|.claude/CLAUDE.md

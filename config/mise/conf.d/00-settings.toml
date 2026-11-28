@@ -1,0 +1,3 @@
+[settings]
+# Disable mise's built-in 24h release cooldown so upgrades get new releases.
+minimum_release_age = "0s"
