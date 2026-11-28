@@ -1,0 +1,25 @@
+repo = "p-severin/dotfiles"
+base_branch = "master"
+workers = 2
+max_fix_attempts = 2
+merge_mode = "auto"
+ready_label = "ready-for-agent"
+human_label = "ready-for-human"
+local_check_cmd = ["just", "test"]
+human_verify_patterns = ["manual live verification required"]
+
+[roles.implement]
+harness = "codex"
+timeout_seconds = 1800
+
+[roles.review_standards]
+harness = "claude"
+timeout_seconds = 600
+
+[roles.review_spec]
+harness = "claude"
+timeout_seconds = 600
+
+[roles.fix]
+harness = "codex"
+timeout_seconds = 1800
