@@ -3,14 +3,24 @@
 # Enable shell script strictness
 set -eu
 
-# Detect if sudo is available
-HAS_SUDO=false
-if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    HAS_SUDO=true
-fi
+# Detect if sudo is available (preserve an explicit HAS_SUDO=true|false)
+case "${HAS_SUDO:-}" in
+true | false) ;;
+*)
+    HAS_SUDO=false
+    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        HAS_SUDO=true
+    fi
+    ;;
+esac
+export HAS_SUDO
 
 # Detect OS and architecture
-OS="$(uname -s)"   # "Linux" or "Darwin"
+OS="${OS:-$(uname -s)}" # "Linux" or "Darwin"
+case "${DOTFILES_PLATFORM:-}" in
+darwin) OS="Darwin" ;;
+linux) OS="Linux" ;;
+esac
 ARCH="$(uname -m)" # "x86_64" or "arm64"
 export ARCH
 export IS_MACOS=false
@@ -101,6 +111,7 @@ parse_args() {
         case "$1" in
         -s | --sudo)
             HAS_SUDO=true
+            export HAS_SUDO
             ;;
         --debug)
             DEBUG=true
@@ -281,13 +292,19 @@ install_git_hooks() {
 }
 
 update_managed_links() {
-    local rows source_path target_path
+    local rows retired source_path target_path
 
     ensure_install_dirs
     rows="$(managed_link_rows)" || return 1
     while IFS='|' read -r source_path target_path; do
         deploy_symlink_target "$source_path" "$target_path"
     done <<<"$rows"
+    retired="$(retired_link_targets)" || return 1
+    while IFS= read -r target_path; do
+        [ -n "$target_path" ] || continue
+        rm "$target_path" || return 1
+        echo "[INFO] Removed retired link: $target_path"
+    done <<<"$retired"
 }
 
 install_developer_tools() {

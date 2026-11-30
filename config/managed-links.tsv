@@ -5,7 +5,6 @@ shell/zsh/zshrc|all|.zshrc|.zshrc
 shell/zsh/aliases|all|.aliases|.aliases
 shell/tmux/tmux|all|.tmux.conf|.tmux.conf
 shell/terminal/ghostty|darwin|config/ghostty/config.ghostty|Library/Application Support/com.mitchellh.ghostty/config.ghostty
-shell/terminal/ghostty|linux|config/ghostty/config.ghostty|.config/ghostty/config
 git/config|all|config/git|.config/git
 git/gh-config|all|config/gh/config.yml|.config/gh/config.yml
 editors/nvim/config|all|config/nvim|.config/nvim

@@ -129,13 +129,8 @@ for target in Darwin:arm64 Linux:x86_64 Linux:arm64; do
     os="${target%%:*}"
     arch="${target#*:}"
     config="$tmp_dir/core-${os}-${arch}.toml"
-    system_count=$(jq --arg platform "${os/Darwin/darwin}" \
-        --arg arch "${arch/x86_64/x86_64}" '
-        (($platform | ascii_downcase) + "-" + $arch) as $target |
-        [.tools[] | select(.scope == "system") |
-            select((.platforms // ["darwin-arm64", "darwin-x86_64",
-                "linux-arm64", "linux-x86_64"]) | index($target))] | length
-    ' "$INVENTORY")
+    system_count=$(jq '[.tools[] | select(.scope == "system")] | length' \
+        "$INVENTORY")
     : >"$mise_log"
 
     CORE_TOOLS_OS="$os" CORE_TOOLS_ARCH="$arch" \
@@ -146,6 +141,11 @@ for target in Darwin:arm64 Linux:x86_64 Linux:arm64; do
     [ "$(wc -l <"$tmp_dir/plan" | tr -d ' ')" \
         -eq "$((tool_count + system_count + 1))" ] ||
         fail "public plan omitted tools for $target"
+    if [ "$os" = Darwin ]; then
+        grep -Fx $'SKIP\ttools\tnone\txclip (cli/utils/xclip): Linux only' \
+            "$tmp_dir/plan" >/dev/null ||
+            fail "Darwin plan did not skip Linux-only xclip with platform reason"
+    fi
     [ "$(grep -c 'is available through mise$' "$tmp_dir/plan")" \
         -eq "$tool_count" ] || fail "public plan omitted mise tools for $target"
     awk -F '\t' 'NF != 4 || $2 != "tools" ||
@@ -270,14 +270,14 @@ assert_xclip_plan() {
     TOOL_INVENTORY="$xclip_fixture" CORE_TOOLS_OS="$os" \
         CORE_TOOLS_ARCH="$arch" CORE_TOOLS_HAS_SUDO="$has_sudo" \
         "$CORE_TOOLS" plan |
-        grep -Fx "$expected" >/dev/null ||
+        grep -Ex "$expected" >/dev/null ||
         fail "unexpected xclip plan for $os/$arch sudo=$has_sudo"
 }
 
 assert_xclip_plan Linux arm64 false \
-    $'SKIP\ttools\tnone\txclip requires sudo on linux-arm64'
+    $'SKIP\ttools\tnone\txclip \\(cli/utils/xclip\\): needs sudo \\(run: sudo .+ xclip\\)'
 assert_xclip_plan Linux x86_64 false \
-    $'SKIP\ttools\tnone\txclip requires sudo on linux-x86_64'
+    $'SKIP\ttools\tnone\txclip \\(cli/utils/xclip\\): needs sudo \\(run: sudo .+ xclip\\)'
 assert_xclip_plan Linux arm64 true \
     $'FAIL\ttools\tupdate\txclip is missing'
 assert_xclip_plan Linux x86_64 true \
@@ -355,9 +355,8 @@ gnupg_plan() {
     awk -F '\t' '$4 ~ /^gnupg / { print $1 "\t" $4 }')" = \
     "$(printf 'SKIP\tgnupg requires brew on darwin-arm64')" ] ||
     fail "macOS plan without Homebrew did not skip gnupg"
-[ "$(gnupg_plan Linux)" = \
-    "$(printf 'SKIP\tgnupg requires sudo on linux-arm64')" ] ||
-    fail "Linux plan did not require sudo for gnupg"
+gnupg_plan Linux | grep -Ex $'SKIP\tgnupg \\(cli/utils/gnupg\\): needs sudo \\(run: sudo .+ gnupg2?\\)' >/dev/null ||
+    fail "Linux plan did not require sudo with admin command for gnupg"
 : >"$system_log"
 TOOL_INVENTORY="$brew_fixture" PATH="$system_bin:$PATH" \
     SYSTEM_BIN="$system_bin" SYSTEM_LOG="$system_log" \

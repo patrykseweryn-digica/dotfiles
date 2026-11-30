@@ -407,8 +407,8 @@ repos:
           config/mise/.+|config/nvim/.+|
           config/pi/AGENTS\.md|config/ruff/.+|config/summarize/config\.json|
           scripts/install_tree/.+\.py|
-          scripts/(?:agent-tools\.sh|doctor\.sh|groups\.sh|install-tree\.py|
-          host-tools\.sh|
+          scripts/(?:agent-tools\.sh|core-tools\.sh|doctor\.sh|groups\.sh|
+          install-tree\.py|host-tools\.sh|
           managed-links\.sh|operation\.sh|smoke-groups\.sh|state-plan\.sh|
           sync-local\.sh|update-local\.sh))$
         types: [] # Include the tracked symlink inputs.

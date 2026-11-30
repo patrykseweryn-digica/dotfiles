@@ -491,10 +491,13 @@ STUB
         export ARCH="arm64"
         export IS_MACOS=false
         export IS_LINUX=false
+        export DOTFILES_SCREEN=yes
         if [ "$OS" = "Darwin" ]; then
             export IS_MACOS=true
+            export DOTFILES_PLATFORM=darwin
         else
             export IS_LINUX=true
+            export DOTFILES_PLATFORM=linux
         fi
 
         if ! setup_dotfiles >"$sync_log" 2>&1; then
@@ -571,7 +574,13 @@ YAML
     [ "$(cat "$env_file")" = 'DOTFILES_SELECTION=editors,dev,agents,apps,work' ] ||
         fail "$os_name: setup_dotfiles should not change the env file when sourced"
     [ -L "${home_dir}/${expected_code_dir}/settings.json" ] || fail "$os_name: missing VS Code settings symlink"
-    [ -L "${home_dir}/${expected_ghostty_config}" ] || fail "$os_name: missing Ghostty config symlink"
+    if [ -n "$expected_ghostty_config" ]; then
+        [ -L "${home_dir}/${expected_ghostty_config}" ] || fail "$os_name: missing Ghostty config symlink"
+    else
+        [ ! -e "${home_dir}/.config/ghostty/config" ] &&
+            [ ! -L "${home_dir}/.config/ghostty/config" ] ||
+            fail "$os_name: unexpected Linux Ghostty config symlink"
+    fi
     [ -L "${home_dir}/.claude/CLAUDE.md" ] || fail "$os_name: missing Claude instructions symlink"
     [ -L "${home_dir}/.claude/settings.local.json" ] || fail "$os_name: missing Claude local settings symlink"
     [ -L "${home_dir}/.summarize/config.json" ] || fail "$os_name: missing summarize config symlink"
@@ -760,7 +769,7 @@ smoke_run_steps_preserve_errexit
 smoke_tmux_plugins_install_after_setup_dotfiles
 smoke_pi_drift_check
 smoke_pi_package_update
-run_case "Linux" ".config/Code/User" ".config/ghostty/config"
+run_case "Linux" ".config/Code/User" ""
 run_case "Darwin" "Library/Application Support/Code/User" "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 
 echo "[INFO] install dotfiles smoke test passed"

@@ -13,6 +13,8 @@
   install-tree.py show     Print the tree status (tree) or the top-level
                            groups (menu).
   install-tree.py choices  Print the groups that enable or disable offers.
+  install-tree.py agents   Write the agent inventories with only the
+                           selected skills, plugins and MCP servers.
 
 Skill, plugin and MCP elements come from their inventories; see the header
 of config/install-tree.toml. --root selects another checkout (tests).
@@ -268,9 +270,12 @@ def describe_state(state):
     if isinstance(state, NotSelected):
         return "not_selected", "not selected"
     if isinstance(state, ConditionUnmet):
-        return "condition_unmet", ", ".join(
+        reason = ", ".join(
             CONDITION_TEXT[condition] for condition in state.conditions
         )
+        if state.admin_command:
+            reason = f"{reason} (run: {state.admin_command})"
+        return "condition_unmet", reason
     if isinstance(state, DependencyUnmet):
         return "dependency_unmet", f"requires {state.dependency}"
     raise TypeError(f"Unknown resolution state: {state!r}")
@@ -283,11 +288,14 @@ def resolved_payload(resolved):
         name, reason = describe_state(resolution.state)
         entry = {
             "path": resolution.node.path,
+            "label": resolution.node.label,
             "state": name,
             "reason": reason,
             "chosen_elements": resolution.chosen_elements,
             "total_elements": resolution.total_elements,
         }
+        if isinstance(resolution.state, ConditionUnmet) and resolution.state.admin_command:
+            entry["admin_command"] = resolution.state.admin_command
         if resolution.node.tools:
             entry["tools"] = list(resolution.node.tools)
         if resolution.node.links:
@@ -356,6 +364,176 @@ def run_generate(root, kind_name, check):
     )
 
 
+SKIPPED_STATES = frozenset({"not_selected", "condition_unmet"})
+
+
+class AgentElements:
+    """Find the tree node of each agent inventory element.
+
+    Skill, plugin and MCP nodes carry the element name. An element without
+    its own node, which only a fixture inventory has, follows the branch
+    that holds the elements of its kind.
+    """
+
+    def __init__(self, tree, states):
+        self.states = states
+        self.skills = {}
+        self.mcp = {}
+        self.plugins = {}
+        self.branches = {}
+        for node in tree.nodes:
+            if node.skill is not None:
+                self.skills[node.skill] = node.path
+                self.branches["skills"] = node.path.rsplit("/", 2)[0]
+            if node.mcp is not None:
+                self.mcp[node.mcp] = node.path
+                self.branches["mcp"] = node.path.rsplit("/", 1)[0]
+            if node.plugin is not None:
+                market = node.path.rsplit("/", 2)[1]
+                self.plugins[(market, node.plugin)] = node.path
+                self.branches["plugins"] = node.path.rsplit("/", 2)[0]
+
+    def kept_path(self, path, kind):
+        path = path or self.branches.get(kind)
+        return path is None or self.states.get(path) not in SKIPPED_STATES
+
+    def plugin_path(self, name, market):
+        if market is not None:
+            return self.plugins.get((market, name))
+        paths = [path for (_, other), path in self.plugins.items() if other == name]
+        return paths[0] if len(paths) == 1 else None
+
+    def market_kept(self, market):
+        branch = self.branches.get("plugins")
+        path = f"{branch}/{market}" if branch else None
+        return path not in self.states or self.kept_path(path, "plugins")
+
+
+def filter_skill_lock(lock, elements, excluded):
+    kept = {}
+    for name, entry in lock["skills"].items():
+        if elements.kept_path(elements.skills.get(name), "skills"):
+            kept[name] = entry
+        else:
+            excluded["skills"].append(name)
+    return {**lock, "skills": kept}
+
+
+def filter_mcp_servers(servers, elements, excluded):
+    kept = {}
+    for name, server in servers.items():
+        if elements.kept_path(elements.mcp.get(name), "mcp"):
+            kept[name] = server
+        else:
+            excluded["mcp"].append(name)
+    return kept
+
+
+def filter_plugin_manifest(manifest, elements, excluded):
+    result = dict(manifest)
+    used = set()
+    result["plugins"] = {}
+    for name, entry in manifest["plugins"].items():
+        spec = entry.get("claude")
+        market = spec.rpartition("@")[2] if spec else None
+        path = elements.plugin_path(name, market)
+        if market is None and path is not None:
+            market = path.rsplit("/", 2)[1]
+        if elements.kept_path(path, "plugins"):
+            result["plugins"][name] = entry
+            used.add(market)
+        else:
+            if spec:
+                excluded["claudePlugins"].append(spec)
+            if entry.get("codex"):
+                excluded["codexRemotePlugins"].append(entry["codex"])
+    if "codexPlugins" in manifest:
+        result["codexPlugins"] = []
+        for spec in manifest["codexPlugins"]:
+            name, _, market = spec.rpartition("@")
+            if elements.kept_path(elements.plugin_path(name, market), "plugins"):
+                result["codexPlugins"].append(spec)
+                used.add(market)
+            else:
+                excluded["codexPlugins"].append(spec)
+    for key in ("marketplaces", "codexMarketplaces"):
+        if isinstance(manifest.get(key), dict):
+            result[key] = {}
+            for market, value in manifest[key].items():
+                if market in used or elements.market_kept(market):
+                    result[key][market] = value
+                else:
+                    excluded[key].append(market)
+    sparse = manifest.get("codexMarketplaceSparsePaths")
+    if isinstance(sparse, dict):
+        markets = result.get("codexMarketplaces", {})
+        result["codexMarketplaceSparsePaths"] = {
+            market: paths for market, paths in sparse.items() if market in markets
+        }
+    return result
+
+
+AGENT_FILTERS = {
+    "skills": (filter_skill_lock, "skills"),
+    "plugins": (filter_plugin_manifest, "plugins"),
+    "mcp": (filter_mcp_servers, None),
+}
+EXCLUDED_KINDS = (
+    "skills",
+    "mcp",
+    "claudePlugins",
+    "codexPlugins",
+    "codexRemotePlugins",
+    "marketplaces",
+    "codexMarketplaces",
+)
+
+
+def read_inventory(path, member):
+    """Return a JSON object inventory, or None when it is missing or invalid."""
+    try:
+        value = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    if member is not None and not isinstance(value.get(member), dict):
+        return None
+    return value
+
+
+def run_agents(root, resolved_file, pairs, excluded_file):
+    """Write each selected inventory; leave an invalid one for its own check.
+
+    The excluded file lists the repository elements this machine must not
+    have, so that apply removes them and status reports them.
+    """
+    resolved = json.loads(Path(resolved_file).read_text())
+    elements = AgentElements(
+        load_tree(root),
+        {node["path"]: node["state"] for node in resolved["nodes"]},
+    )
+    excluded = {kind: [] for kind in EXCLUDED_KINDS}
+    for kind, source, target in pairs:
+        function, member = AGENT_FILTERS[kind]
+        inventory = read_inventory(source, member)
+        if inventory is None:
+            continue
+        # An unselected category stays as it is: sync and status skip it,
+        # so apply must not remove its elements either.
+        if not elements.kept_path(None, kind):
+            Path(target).write_text(json.dumps(inventory, indent=2) + "\n")
+            continue
+        try:
+            kept = function(inventory, elements, excluded)
+        except (AttributeError, KeyError, TypeError):
+            continue
+        # Keep the inventory order: skills install in lock order.
+        Path(target).write_text(json.dumps(kept, indent=2) + "\n")
+    payload = {kind: sorted(set(names)) for kind, names in excluded.items()}
+    Path(excluded_file).write_text(json.dumps(payload, indent=2) + "\n")
+
+
 def normalize_selection_args(argv):
     """Keep a leading exclusion from being parsed as an option."""
     result = list(argv)
@@ -378,6 +556,17 @@ def main():
     resolve_parser = commands.add_parser("resolve", parents=[root])
     resolve_parser.add_argument("--selection", required=True)
     resolve_parser.add_argument("--env-file", default="the env file", help="for errors")
+    agents_parser = commands.add_parser("agents", parents=[root])
+    agents_parser.add_argument("--resolved", required=True, help="resolve output")
+    agents_parser.add_argument("--excluded", required=True, help="output file")
+    for kind in AGENT_FILTERS:
+        agents_parser.add_argument(
+            f"--{kind}",
+            nargs=2,
+            action="append",
+            default=[],
+            metavar=("SOURCE", "TARGET"),
+        )
     generate_parser = commands.add_parser("generate", parents=[root])
     generate_parser.add_argument("kind", choices=("links", "brewfile"))
     generate_parser.add_argument("--check", action="store_true")
@@ -408,6 +597,20 @@ def main():
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
         except InvalidSelection as error:
             sys.exit(f"[ERROR] {error}")
+        return
+
+    if args.command == "agents":
+        pairs = [
+            (kind, source, target)
+            for kind in AGENT_FILTERS
+            for source, target in getattr(args, kind)
+        ]
+        try:
+            run_agents(args.root, args.resolved, pairs, args.excluded)
+        except InvalidTree as error:
+            sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
+        except (OSError, ValueError, KeyError) as error:
+            sys.exit(f"[ERROR] Could not filter agent inventories: {error}")
         return
 
     if args.command == "generate":

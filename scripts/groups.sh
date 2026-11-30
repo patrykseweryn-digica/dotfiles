@@ -74,11 +74,17 @@ GROUP_VALID_JQ='(.group as $group |
 # shellcheck disable=SC2034
 TOOL_TREE_JQ='
     ($resolved.nodes | map(select(.tools) | . as $n | .tools[] |
-        {key: ., value: {path: $n.path, state: $n.state, reason: $n.reason}})
+        {key: ., value: {
+            path: $n.path,
+            state: $n.state,
+            reason: $n.reason,
+            admin_command: ($n.admin_command // null)
+        }})
         | from_entries) as $tool_map |
     def tool_node: ($tool_map[.name] // null);
     def tool_selected:
-        if tool_node != null then tool_node.state != "not_selected"
+        if tool_node != null then
+            (tool_node.state != "not_selected" and tool_node.state != "condition_unmet")
         else (.group as $group | $groups | split(" ") | index($group) != null)
         end;
 '
@@ -193,6 +199,12 @@ paths_extract_states() {
     '
 }
 
+# Build a cache key combining env file, selection, and machine fact overrides.
+paths_cache_key() {
+    printf '%s|%s|%s|%s|%s\n' \
+        "$1" "$2" "${DOTFILES_PLATFORM:-}" "${DOTFILES_SCREEN:-}" "${HAS_SUDO:-}"
+}
+
 # Succeed when an exported resolved JSON cache already matches this env file.
 paths_cache_valid() {
     local env_file
@@ -201,7 +213,7 @@ paths_cache_valid() {
         [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
         [ "${DOTFILES_GROUPS_CACHE_ENV:-}" = "$env_file" ] &&
         [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ] &&
-        [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "${env_file}|${DOTFILES_GROUPS_CACHE_VALUE:-}" ]
+        [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$(paths_cache_key "$env_file" "${DOTFILES_GROUPS_CACHE_VALUE:-}")" ]
 }
 
 # Resolve every install tree node once and cache the JSON and state table.
@@ -209,7 +221,7 @@ paths_load() {
     local env_file cache_key
     groups_load || return 1
     env_file="$(groups_env_file)"
-    cache_key="${env_file}|${DOTFILES_SELECTION_VALUE}"
+    cache_key="$(paths_cache_key "$env_file" "$DOTFILES_SELECTION_VALUE")"
     if [ "$DOTFILES_RESOLVED_CACHE_KEY" = "$cache_key" ] &&
         [ -n "$DOTFILES_RESOLVED_STATES" ] &&
         [ -n "$DOTFILES_RESOLVED_JSON" ]; then
@@ -248,15 +260,15 @@ path_reason() {
         <<<"$DOTFILES_RESOLVED_STATES"
 }
 
-# Succeed when the install tree path is chosen by selection or required.
-# Condition and dependency enforcement belong to #109 and #111.
+# Succeed when the install tree path is selected and its machine conditions
+# are met. Dependency enforcement belongs to #111.
 path_selected() {
     local state
     state="$(path_state "$1")" || {
         echo "[ERROR] Unknown install tree path: $1" >&2
         exit 1
     }
-    [ "$state" != not_selected ]
+    [ "$state" != not_selected ] && [ "$state" != condition_unmet ]
 }
 
 # Print a skip message naming the install tree path and reason.

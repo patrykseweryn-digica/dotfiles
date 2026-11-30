@@ -36,6 +36,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 source "${repo}/scripts/host-tools.sh"
 task_dir="$(mktemp -d)"
 trap 'rm -rf "$task_dir"' EXIT
+use_full_selection "${task_dir}"
 mkdir -p "$task_dir/bin"
 real_git="$(command -v git)"
 # Keep simulated upstream skills independent of the installed inventory.

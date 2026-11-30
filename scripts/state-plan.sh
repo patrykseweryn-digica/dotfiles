@@ -117,8 +117,9 @@ plan_tools() {
 }
 
 plan_links() {
-    local rows skipped source target path root link
+    local rows skipped source target path root link retired
     local broken_managed="" broken_skills="" managed_list="" skills_list=""
+    local retired_list=""
 
     rows="$(managed_link_rows selected)" || return 1
     skipped="$(managed_link_rows skipped)" || return 1
@@ -160,6 +161,16 @@ plan_links() {
 
     managed_list="$(format_plan_list "$broken_managed")"
     skills_list="$(format_plan_list "$broken_skills")"
+    retired="$(retired_link_targets)" || return 1
+    while IFS= read -r link; do
+        [ -n "$link" ] || continue
+        retired_list="${retired_list:+${retired_list}$'\n'}$(short_home_path "$link")"
+    done <<<"$retired"
+    retired_list="$(format_plan_list "$retired_list")"
+    if [ -n "$retired_list" ] && [ -z "$managed_list" ] && [ -z "$skills_list" ]; then
+        printf 'UPDATE\tlinks\tupdate\tRetired links to remove: %s\n' "$retired_list"
+        return 0
+    fi
     if [ -n "$managed_list" ] && [ -n "$skills_list" ]; then
         printf 'FAIL\tlinks\tupdate\tManaged links missing or broken (%s); stale skill links: %s\n' \
             "$managed_list" "$skills_list"
@@ -215,6 +226,22 @@ plan_node() {
     esac
 }
 
+# Report selected element nodes skipped by an unmet machine condition when no
+# tool or current-platform link row already reported them.
+plan_conditions() {
+    local skipped_links_json
+    skipped_links_json="$(
+        managed_link_rows skipped | awk -F '|' '$1 != "" { print $1 }' |
+            jq -R -s 'split("\n") | map(select(length > 0)) | unique'
+    )" || return 1
+    jq -r --argjson link_paths "$skipped_links_json" '
+        .nodes[] |
+        select(.total_elements == 0 and .state == "condition_unmet") |
+        select((has("tools") | not) and ((.path as $p | $link_paths | index($p)) == null)) |
+        "SKIP\tconditions\tnone\t" + .label + " (" + .path + "): " + .reason
+    ' <<<"$DOTFILES_RESOLVED_JSON"
+}
+
 plan_platform() {
     local os arch
     os="$(uname -s)"
@@ -268,6 +295,7 @@ plan_all() {
     fi
 
     plan_links || return
+    plan_conditions || return
     plan_groups || return
     plan_shell || return
     plan_node || return

@@ -25,7 +25,7 @@ jq_run() {
 }
 
 tool_platform() {
-    local os="${CORE_TOOLS_OS:-$(uname -s)}"
+    local os="${CORE_TOOLS_OS:-${DOTFILES_PLATFORM:-$(uname -s)}}"
     local arch="${CORE_TOOLS_ARCH:-$(uname -m)}"
 
     case "$os" in
@@ -119,13 +119,17 @@ system_tool_rows() {
         .tools[] | select(.scope == "system") |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select(tool_selected) |
+        select(tool_selected or
+            (tool_node != null and tool_node.state == "condition_unmet" and
+             tool_node.admin_command != null)) |
         [.name, (.commands | join(" ")), (.packages.apt // "-"),
          (.packages.dnf // "-"), (.packages.pacman // "-"),
          (.packages.brew // "-"),
          # macOS needs Homebrew, not sudo; Linux package managers need sudo.
          (if ($platform | startswith("darwin-")) then "brew"
-          else (.requires // "-") end)] | @tsv
+          else (.requires // "-") end),
+         (tool_node.path // "-"),
+         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end)] | @tsv
     ' "$TOOL_INVENTORY"
 }
 
@@ -412,8 +416,12 @@ write_completions() {
     [ "$failed" = false ]
 }
 
+# HAS_SUDO wins over the CORE_TOOLS_HAS_SUDO test seam, as in the install
+# tree resolver, so a node it skips for sudo never installs.
 sudo_available() {
-    if [ -n "${CORE_TOOLS_HAS_SUDO:-}" ]; then
+    if [ -n "${HAS_SUDO:-}" ]; then
+        [ "$HAS_SUDO" = true ]
+    elif [ -n "${CORE_TOOLS_HAS_SUDO:-}" ]; then
         [ "$CORE_TOOLS_HAS_SUDO" = true ]
     else
         command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null
@@ -454,9 +462,9 @@ system_package_manager() {
 
 run_system_tools() {
     local platform="$1" failed=false manager package
-    local name commands apt dnf pacman brew requires
+    local name commands apt dnf pacman brew requires node_path reason
 
-    while IFS=$'\t' read -r name commands apt dnf pacman brew requires; do
+    while IFS=$'\t' read -r name commands apt dnf pacman brew requires node_path reason; do
         [ -n "$name" ] || continue
         if tool_available "$commands"; then
             [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
@@ -464,7 +472,11 @@ run_system_tools() {
             continue
         fi
         if ! requirement_met "$requires"; then
-            echo "[SKIP] $name: requires $requires on $platform"
+            if [ "$node_path" != - ] && [ "$reason" != - ]; then
+                echo "[SKIP] $name ($node_path): $reason"
+            else
+                echo "[SKIP] $name: requires $requires on $platform"
+            fi
             continue
         fi
         manager="$(system_package_manager "$platform")" || {
@@ -499,7 +511,7 @@ run_system_tools() {
     [ "$failed" = false ]
 }
 
-# Print name, install tree path, reason, and legacy group for unselected tools.
+# Print name, install tree path, reason, and legacy group for skipped tools.
 skipped_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
@@ -507,12 +519,21 @@ skipped_tool_rows() {
         --argjson resolved "$DOTFILES_RESOLVED_JSON" '
         '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core" or .scope == "system") |
-        select(((.platforms // ["darwin-arm64", "darwin-x86_64",
-            "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select(tool_selected | not) |
-        [.name, (tool_node.path // "-"),
-         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
-         .group] | @tsv
+        if .scope == "system" and tool_node != null and
+            tool_node.state == "condition_unmet" and
+            tool_node.admin_command == null then
+            [.name, tool_node.path, tool_node.reason, .group] | @tsv
+        else
+            select(((.platforms // ["darwin-arm64", "darwin-x86_64",
+                "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
+            select((tool_selected | not) and
+                ((.scope == "system" and tool_node != null and
+                  tool_node.state == "condition_unmet" and
+                  tool_node.admin_command != null) | not)) |
+            [.name, (tool_node.path // "-"),
+             (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
+             .group] | @tsv
+        end
     ' "$TOOL_INVENTORY"
 }
 
@@ -565,13 +586,18 @@ show_plan() {
     else
         printf 'PASS\ttools\tnone\tZsh completions match installed tools\n'
     fi
-    while IFS=$'\t' read -r name commands apt dnf pacman brew requires; do
+    while IFS=$'\t' read -r name commands apt dnf pacman brew requires node_path reason; do
         [ -n "$name" ] || continue
         if tool_available "$commands"; then
             printf 'PASS\ttools\tnone\t%s is available\n' "$name"
         elif ! requirement_met "$requires"; then
-            printf 'SKIP\ttools\tnone\t%s requires %s on %s\n' \
-                "$name" "$requires" "$platform"
+            if [ "$node_path" != - ] && [ "$reason" != - ]; then
+                printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
+                    "$name" "$node_path" "$reason"
+            else
+                printf 'SKIP\ttools\tnone\t%s requires %s on %s\n' \
+                    "$name" "$requires" "$platform"
+            fi
         else
             printf 'FAIL\ttools\tupdate\t%s is missing\n' "$name"
         fi
@@ -580,7 +606,7 @@ show_plan() {
 
 check_tools() {
     local platform="$1" failed=false name source command_name
-    local commands apt dnf pacman brew requires
+    local commands apt dnf pacman brew requires node_path reason
     while IFS=$'\t' read -r name source command_name; do
         if ! env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
             which "$command_name" >/dev/null 2>&1; then
@@ -588,13 +614,17 @@ check_tools() {
             failed=true
         fi
     done < <(mise_tool_rows "$platform")
-    while IFS=$'\t' read -r name commands apt dnf pacman brew requires; do
+    while IFS=$'\t' read -r name commands apt dnf pacman brew requires node_path reason; do
         [ -n "$name" ] || continue
         if tool_available "$commands"; then
             continue
         fi
         if ! requirement_met "$requires"; then
-            echo "[SKIP] $name: requires $requires on $platform"
+            if [ "$node_path" != - ] && [ "$reason" != - ]; then
+                echo "[SKIP] $name ($node_path): $reason"
+            else
+                echo "[SKIP] $name: requires $requires on $platform"
+            fi
         else
             echo "[ERROR] $name is unavailable" >&2
             failed=true
@@ -613,6 +643,15 @@ main() {
         return 1
         ;;
     esac
+    if [ -n "${CORE_TOOLS_OS:-}" ] && [ -z "${DOTFILES_PLATFORM:-}" ]; then
+        case "$CORE_TOOLS_OS" in
+        Darwin | darwin) export DOTFILES_PLATFORM=darwin ;;
+        Linux | linux) export DOTFILES_PLATFORM=linux ;;
+        esac
+    fi
+    if [ -n "${CORE_TOOLS_HAS_SUDO:-}" ] && [ -z "${HAS_SUDO:-}" ]; then
+        export HAS_SUDO="$CORE_TOOLS_HAS_SUDO"
+    fi
     # Reject an invalid selection before installing mise.
     paths_load || return 1
     if [ ! -x "$MISE_BIN" ]; then

@@ -69,7 +69,7 @@ Darwin)
     vscode_settings_target='Library/Application Support/Code/User/settings.json'
     ;;
 *)
-    ghostty_target='.config/ghostty/config'
+    ghostty_target=''
     vscode_settings_target='.config/Code/User/settings.json'
     ;;
 esac
@@ -107,6 +107,7 @@ run_install() {
         CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
         GROUPS_TEST_REPO="$DOTFILES_DIR" \
         DOTFILES_ENV_FILE="${tmp_dir}/${case_name}.env" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
         DOTFILES_SKIP_SSH=true \
         "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" install \
         >"${tmp_dir}/install.log" 2>&1
@@ -123,10 +124,17 @@ reject_log() {
     fi
 }
 
-all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+if [ "$(uname -s)" = Darwin ]; then
+    all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+macos-apps tmux-plugins firstmate agent-apps agent-config'
+    core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+tmux-plugins'
+else
+    all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
 terminal-colors macos-apps tmux-plugins firstmate agent-apps agent-config'
-core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+    core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
 terminal-colors tmux-plugins'
+fi
 
 for case_name in none core all unknown required old-unknown old-no-core; do
     mkdir -p "${tmp_dir}/${case_name}-home"
@@ -141,10 +149,18 @@ for name in $all_steps; do
     grep -Fx "step $name" "$calls" >/dev/null ||
         fail "install with all groups skipped step: $name"
 done
-for target in .zshrc .claude/CLAUDE.md "$ghostty_target" "$vscode_settings_target"; do
+for target in .zshrc .claude/CLAUDE.md "$vscode_settings_target"; do
     [ -L "${tmp_dir}/all-home/${target}" ] ||
         fail "install with all groups omitted link: $target"
 done
+if [ -n "$ghostty_target" ]; then
+    [ -L "${tmp_dir}/all-home/${ghostty_target}" ] ||
+        fail "install with all groups omitted link: $ghostty_target"
+else
+    [ ! -e "${tmp_dir}/all-home/.config/ghostty/config" ] &&
+        [ ! -L "${tmp_dir}/all-home/.config/ghostty/config" ] ||
+        fail "Linux install unexpectedly created .config/ghostty/config"
+fi
 reject_log install 'not selected' "install with all groups skipped a path"
 echo "[INFO] install: all groups install every element"
 
@@ -169,9 +185,14 @@ for case_name in core none; do
         fi
     done
     home="${tmp_dir}/${case_name}-home"
-    for target in .zshrc "$ghostty_target"; do
-        [ -L "${home}/${target}" ] || fail "$case_name install omitted ${target}"
-    done
+    [ -L "${home}/.zshrc" ] || fail "$case_name install omitted .zshrc"
+    if [ -n "$ghostty_target" ]; then
+        [ -L "${home}/${ghostty_target}" ] || fail "$case_name install omitted ${ghostty_target}"
+    else
+        [ ! -e "${home}/.config/ghostty/config" ] &&
+            [ ! -L "${home}/.config/ghostty/config" ] ||
+            fail "$case_name Linux install created .config/ghostty/config"
+    fi
     for target in .claude/CLAUDE.md .codex/AGENTS.md "$vscode_settings_target"; do
         [ ! -e "${home}/${target}" ] && [ ! -L "${home}/${target}" ] ||
             fail "$case_name install created unselected link: $target"
@@ -956,6 +977,7 @@ run_group_command() {
         CALLS_LOG="$calls" GROUPS_CASE=command \
         GROUPS_TEST_REPO="$DOTFILES_DIR" \
         DOTFILES_ENV_FILE="$group_env" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
         DOTFILES_SKIP_SSH=true \
         "${group_launcher[@]}" \
         "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" "$@" \
@@ -1187,5 +1209,758 @@ fi
 expect_log group 'Run: make install' \
     "make enable without an env file did not name the next step"
 echo "[INFO] group commands: invalid commands change nothing"
+
+# Condition enforcement (#109): screen, sudo, and platform conditions.
+# test_headless_linux_skips_screen_nodes_and_ssh_with_screen_updates_terminal
+cond_env="${tmp_dir}/conditions.env"
+write_env "$cond_env" 'DOTFILES_SELECTION=editors/vscode'
+cond_home="${tmp_dir}/cond-home"
+mkdir -p "${cond_home}/.local/bin"
+ln -sf "${single_stubs}/mise" "${cond_home}/.local/bin/mise"
+printf '#!/bin/sh\necho "v24.0.0"\n' >"${cond_home}/.local/bin/node"
+chmod +x "${cond_home}/.local/bin/node"
+(
+    export HOME="$cond_home" DOTFILES_ENV_FILE="$cond_env"
+    export DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=true
+    export PATH="${single_stubs}:${SMOKE_BASE_PATH}"
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    update_managed_links >/dev/null
+    configure_mise_env_profile >/dev/null
+)
+[ ! -e "${cond_home}/.config/Code/User/settings.json" ] &&
+    [ ! -L "${cond_home}/.config/Code/User/settings.json" ] ||
+    fail "headless Linux linked screen-only editors/vscode/settings"
+HOME="$cond_home" \
+    PATH="${cond_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=true \
+    DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$cond_env" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" status \
+    >"${tmp_dir}/headless-status.log" 2>&1 || {
+    cat "${tmp_dir}/headless-status.log" >&2
+    fail "headless Linux status failed"
+}
+expect_log headless-status \
+    '[SKIP] conditions: JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts (shell/terminal/fonts): needs a screen' \
+    "headless status did not skip shell/terminal/fonts with needs a screen"
+expect_log headless-status \
+    '[SKIP] links: .config/Code/User/settings.json (editors/vscode/settings): needs a screen' \
+    "headless status did not skip editors/vscode/settings with needs a screen"
+expect_log headless-status \
+    '[SKIP] links: .claude/CLAUDE.md (agents/config/claude): not selected' \
+    "headless status did not distinguish not selected from condition_unmet"
+HOME="$cond_home" \
+    PATH="${cond_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=true \
+    DOTFILES_DIR="$checkout" DOTFILES_ENV_FILE="$cond_env" \
+    UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+    INSTALL_SCRIPT="${repo_dir}/install.sh" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" sync \
+    >"${tmp_dir}/headless-sync.log" 2>&1 || {
+    cat "${tmp_dir}/headless-sync.log" >&2
+    fail "headless Linux sync failed"
+}
+expect_log headless-sync \
+    '[SKIP] conditions: JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts (shell/terminal/fonts): needs a screen' \
+    "headless sync did not skip shell/terminal/fonts with needs a screen"
+expect_log headless-sync '[RESULT] PASS' "headless sync did not pass"
+
+# With DOTFILES_SCREEN=yes over SSH (empty DISPLAY), shell/terminal updates normally.
+: >"$calls"
+mkdir -p "${tmp_dir}/ssh-screen-home"
+SSH_CONNECTION="10.0.0.1 12345 10.0.0.2 22" SSH_TTY="/dev/pts/0" DISPLAY="" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes \
+    HOME="${tmp_dir}/ssh-screen-home" \
+    PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" GROUPS_CASE=ssh-screen \
+    GROUPS_TEST_REPO="$DOTFILES_DIR" \
+    DOTFILES_ENV_FILE="$cond_env" \
+    DOTFILES_SKIP_SSH=true \
+    "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" install \
+    >"${tmp_dir}/ssh-screen-install.log" 2>&1 || {
+    cat "${tmp_dir}/ssh-screen-install.log" >&2
+    fail "screened SSH install failed"
+}
+grep -Fx 'step fonts' "$calls" >/dev/null ||
+    fail "screened SSH install skipped shell/terminal/fonts"
+grep -Fx 'step terminal-colors' "$calls" >/dev/null ||
+    fail "screened SSH install skipped shell/terminal/gnome-terminal"
+[ -L "${tmp_dir}/ssh-screen-home/.config/Code/User/settings.json" ] ||
+    fail "screened SSH install did not link editors/vscode/settings"
+echo "[INFO] conditions: headless Linux skips screen nodes; screened SSH updates terminal"
+
+# test_no_sudo_skips_sudo_nodes_with_admin_command
+nosudo_env="${tmp_dir}/nosudo.env"
+write_env "$nosudo_env" 'DOTFILES_SELECTION='
+nosudo_home="${tmp_dir}/nosudo-home"
+nosudo_inv="${tmp_dir}/nosudo-tools.json"
+jq '(.tools[] | select(.name == "gnupg")).commands = ["gpg-missing-fixture"]
+    | (.tools[] | select(.name == "xclip")).commands = ["xclip-missing-fixture"]' \
+    "${DOTFILES_DIR}/.agents/tool-versions.json" >"$nosudo_inv"
+nosudo_mise="${tmp_dir}/nosudo-mise"
+nosudo_mise_log="${tmp_dir}/nosudo-mise.log"
+: >"$nosudo_mise_log"
+cat >"$nosudo_mise" <<'STUB'
+#!/bin/bash
+printf 'mise %s\n' "$*" >>"$NOSUDO_MISE_LOG"
+while [ "${1:-}" = "--cd" ]; do shift 2; done
+case "${1:-}" in
+which)
+    if [ "${2:-}" = node ]; then
+        printf '%s\n' "$HOME/.local/bin/node"
+    fi
+    exit 0
+    ;;
+env)
+    if [ "${2:-}" = "--json" ]; then
+        exit 1
+    fi
+    printf 'export PATH="%s:$PATH"\n' "$HOME/.local/bin"
+    ;;
+ls) exit 1 ;;
+where) echo "$NOSUDO_MISE_ROOT" ;;
+exec)
+    shift
+    [ "${1:-}" != "--" ] || shift
+    case "${1:-}" in
+    git) exit 0 ;;
+    tldr) exit 0 ;;
+    *) printf '#compdef %s v1\n' "$1" ;;
+    esac
+    ;;
+*) exit 0 ;;
+esac
+STUB
+chmod +x "$nosudo_mise"
+mkdir -p "${nosudo_home}/.local/bin" "${tmp_dir}/nosudo-mise-root/completions"
+printf '#compdef zoxide v1\n' >"${tmp_dir}/nosudo-mise-root/completions/_zoxide"
+ln -sf "$nosudo_mise" "${nosudo_home}/.local/bin/mise"
+printf '#!/bin/sh\necho "v24.0.0"\n' >"${nosudo_home}/.local/bin/node"
+chmod +x "${nosudo_home}/.local/bin/node"
+(
+    export HOME="$nosudo_home" DOTFILES_ENV_FILE="$nosudo_env"
+    export DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false
+    export PATH="${single_stubs}:${SMOKE_BASE_PATH}"
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    update_managed_links >/dev/null
+    configure_mise_env_profile >/dev/null
+)
+for action in install update; do
+    : >"$nosudo_mise_log"
+    HOME="$nosudo_home" \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        TOOL_INVENTORY="$nosudo_inv" \
+        MISE_BIN="$nosudo_mise" \
+        NOSUDO_MISE_LOG="$nosudo_mise_log" \
+        NOSUDO_MISE_ROOT="${tmp_dir}/nosudo-mise-root" \
+        DOTFILES_ENV_FILE="$nosudo_env" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+        DOTFILES_RUNNER=make \
+        "${DOTFILES_DIR}/scripts/core-tools.sh" "$action" \
+        >"${tmp_dir}/nosudo-${action}.log" 2>&1 || {
+        cat "${tmp_dir}/nosudo-${action}.log" >&2
+        fail "no-sudo core-tools ${action} failed"
+    }
+    grep -Eq '^\[SKIP\] gnupg \(cli/utils/gnupg\): needs sudo \(run: sudo .+ gnupg2?\)$' \
+        "${tmp_dir}/nosudo-${action}.log" ||
+        fail "no-sudo ${action} did not print admin command for gnupg"
+    grep -Eq '^\[SKIP\] xclip \(cli/utils/xclip\): needs sudo \(run: sudo .+ xclip\)$' \
+        "${tmp_dir}/nosudo-${action}.log" ||
+        fail "no-sudo ${action} did not print admin command for xclip"
+    grep -Fq 'fzf' "$nosudo_mise_log" ||
+        fail "no-sudo ${action} did not still process non-sudo tools"
+done
+# HAS_SUDO=false wins over the CORE_TOOLS_HAS_SUDO test seam, as in resolve.
+nosudo_sudo_dir="${tmp_dir}/nosudo-sudo"
+mkdir -p "$nosudo_sudo_dir"
+printf '#!/bin/sh\necho "sudo $*" >>"%s/calls"\nexit 1\n' "$nosudo_sudo_dir" \
+    >"${nosudo_sudo_dir}/sudo"
+chmod +x "${nosudo_sudo_dir}/sudo"
+HOME="$nosudo_home" \
+    PATH="${nosudo_sudo_dir}:${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    TOOL_INVENTORY="$nosudo_inv" \
+    MISE_BIN="$nosudo_mise" \
+    NOSUDO_MISE_LOG="$nosudo_mise_log" \
+    NOSUDO_MISE_ROOT="${tmp_dir}/nosudo-mise-root" \
+    DOTFILES_ENV_FILE="$nosudo_env" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+    CORE_TOOLS_HAS_SUDO=true DOTFILES_RUNNER=make \
+    "${DOTFILES_DIR}/scripts/core-tools.sh" install \
+    >"${tmp_dir}/nosudo-seam.log" 2>&1 || {
+    cat "${tmp_dir}/nosudo-seam.log" >&2
+    fail "core-tools install failed with conflicting sudo settings"
+}
+[ ! -e "${nosudo_sudo_dir}/calls" ] ||
+    fail "core-tools ran sudo although HAS_SUDO=false: $(cat "${nosudo_sudo_dir}/calls")"
+expect_log nosudo-seam '[SKIP] gnupg (cli/utils/gnupg): needs sudo' \
+    "core-tools did not skip gnupg with conflicting sudo settings"
+for recipe in sync upgrade; do
+    HOME="$nosudo_home" \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+        TOOL_INVENTORY="$nosudo_inv" \
+        MISE_BIN="$nosudo_mise" \
+        NOSUDO_MISE_LOG="$nosudo_mise_log" \
+        NOSUDO_MISE_ROOT="${tmp_dir}/nosudo-mise-root" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+        DOTFILES_DIR="$checkout" DOTFILES_ENV_FILE="$nosudo_env" \
+        UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${repo_dir}/install.sh" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        CORE_TOOLS="${repo_dir}/scripts/core-tools.sh" \
+        SYNC_AGENTS="${single_stubs}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
+        >"${tmp_dir}/nosudo-${recipe}.log" 2>&1 || {
+        cat "${tmp_dir}/nosudo-${recipe}.log" >&2
+        fail "no-sudo ${recipe} failed"
+    }
+    grep -Eq 'gnupg \(cli/utils/gnupg\): needs sudo \(run: sudo .+ gnupg2?\)' \
+        "${tmp_dir}/nosudo-${recipe}.log" ||
+        fail "no-sudo ${recipe} did not print admin command for gnupg"
+    grep -Eq 'xclip \(cli/utils/xclip\): needs sudo \(run: sudo .+ xclip\)' \
+        "${tmp_dir}/nosudo-${recipe}.log" ||
+        fail "no-sudo ${recipe} did not print admin command for xclip"
+    expect_log "nosudo-${recipe}" '[RESULT] PASS' "no-sudo ${recipe} did not pass"
+done
+echo "[INFO] conditions: HAS_SUDO=false skips sudo nodes with admin command and continues"
+
+# test_platform_nodes_skip_on_other_platform
+platform_env="${tmp_dir}/platform.env"
+write_env "$platform_env" 'DOTFILES_SELECTION=apps'
+HOME="$nosudo_home" \
+    PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+    DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$platform_env" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" status \
+    >"${tmp_dir}/platform-status.log" 2>&1 || {
+    cat "${tmp_dir}/platform-status.log" >&2
+    fail "Linux platform status failed"
+}
+expect_log platform-status \
+    '[SKIP] conditions: Ghostty config (shell/terminal/ghostty): macOS only' \
+    "Linux status did not skip darwin-only Ghostty config with macOS only"
+expect_log platform-status \
+    '[SKIP] conditions: Ghostty (apps/dev/ghostty): macOS only' \
+    "Linux status did not skip darwin-only apps/dev/ghostty with macOS only"
+reject_log platform-status '.config/ghostty/config' \
+    "Linux status planned a Linux Ghostty link"
+echo "[INFO] conditions: platform-only nodes skip with platform reason and no Linux Ghostty link"
+
+# test_linux_ghostty_link_from_an_earlier_setup_is_reported_and_removed
+retired_link="${nosudo_home}/.config/ghostty/config"
+mkdir -p "${retired_link%/*}"
+ln -s "${repo_dir}/config/ghostty/config.ghostty" "$retired_link"
+platform_status() {
+    HOME="$nosudo_home" \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+        DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$platform_env" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${single_stubs}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" status \
+        >"${tmp_dir}/$1.log" 2>&1
+}
+platform_status retired-status || true # Drift makes status exit nonzero.
+expect_log retired-status \
+    '[UPDATE] links: Retired links to remove: ~/.config/ghostty/config' \
+    "Linux status did not report the Ghostty link of an earlier setup"
+platform_apply_links() {
+    HOME="$nosudo_home" DOTFILES_ENV_FILE="$platform_env" \
+        DOTFILES_DIR="$repo_dir" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        bash -c 'source "$1/install.sh" && update_managed_links' _ "$repo_dir" \
+        >"${tmp_dir}/$1.log" 2>&1
+}
+platform_apply_links retired-apply || {
+    cat "${tmp_dir}/retired-apply.log" >&2
+    fail "applying managed links failed"
+}
+[ ! -e "$retired_link" ] && [ ! -L "$retired_link" ] ||
+    fail "applying managed links kept the Ghostty link of an earlier setup"
+expect_log retired-apply "[INFO] Removed retired link: ${retired_link}" \
+    "applying managed links did not name the removed Ghostty link"
+platform_status retired-status-after || {
+    cat "${tmp_dir}/retired-status-after.log" >&2
+    fail "Linux status failed after the retired link was removed"
+}
+reject_log retired-status-after 'Retired links' \
+    "Linux status still reported a removed retired link"
+# A link that the user points elsewhere is not the checkout's to remove.
+ln -s "${tmp_dir}/my-ghostty-config" "$retired_link"
+platform_apply_links retired-apply-user || {
+    cat "${tmp_dir}/retired-apply-user.log" >&2
+    fail "applying managed links failed with a user Ghostty link"
+}
+[ -L "$retired_link" ] ||
+    fail "applying managed links removed a Ghostty link that the user owns"
+rm -f "$retired_link"
+echo "[INFO] links: a Linux Ghostty link from an earlier setup is reported, then removed"
+
+# Element-level agent selection (#110): individual skills, plugins, and MCP
+# servers. The tree and the inventories choose the test elements, so the
+# lock stays the only authority for names and paths.
+elem_tree="${tmp_dir}/elem-tree.json"
+"$REAL_UV_BIN" run --quiet --no-project --script \
+    "${DOTFILES_DIR}/scripts/install-tree.py" json >"$elem_tree"
+elem_manifest="${DOTFILES_DIR}/.agents/plugin-manifest.json"
+# The author branch with the most skills, and one other author branch.
+skill_author_branch="$(jq -r '
+    [.nodes[] | select(.skill != null) | .path | split("/")[:-1] | join("/")] |
+    group_by(.) | max_by(length) | .[0]
+' "$elem_tree")"
+excl_skill_path="$(jq -r --arg branch "$skill_author_branch" '
+    [.nodes[] | select(.skill != null and .parent == $branch)] | .[0].path
+' "$elem_tree")"
+kept_skill_path="$(jq -r --arg branch "$skill_author_branch" '
+    [.nodes[] | select(.skill != null and .parent == $branch)] | .[1].path
+' "$elem_tree")"
+excl_skill_name="${excl_skill_path##*/}"
+kept_skill_name="${kept_skill_path##*/}"
+excl_author_skill="$(jq -r --arg branch "$skill_author_branch" '
+    [.nodes[] | select(.skill != null and .parent != $branch)] | .[0].skill
+' "$elem_tree")"
+# A plugin that both Claude and Codex install, and a Claude-only plugin from
+# another marketplace that has no Codex remote plugin.
+excl_plugin_spec="$(jq -r '
+    (.codexPlugins // []) as $codex |
+    [.plugins | to_entries[] | .value.claude // empty |
+        select(. as $spec | $codex | index($spec))] | .[0] // empty
+' "$elem_manifest")"
+[ -n "$excl_plugin_spec" ] ||
+    fail "plugin manifest has no plugin for both Claude and Codex"
+excl_plugin_name="${excl_plugin_spec%@*}"
+excl_plugin_market="${excl_plugin_spec##*@}"
+kept_plugin_spec="$(jq -r --arg market "$excl_plugin_market" '
+    [.plugins[] | select(.codex == null) | .claude // empty |
+        select(endswith("@" + $market) | not)] | .[0] // empty
+' "$elem_manifest")"
+[ -n "$kept_plugin_spec" ] ||
+    fail "plugin manifest has no Claude-only plugin in another marketplace"
+kept_plugin_name="${kept_plugin_spec%@*}"
+plugins_branch="$(jq -r '
+    [.nodes[] | select(.plugin != null) | .path | split("/")[:-2] | join("/")] |
+    .[0]
+' "$elem_tree")"
+excl_plugin_branch="${plugins_branch}/${excl_plugin_market}"
+excl_plugin_path="${excl_plugin_branch}/${excl_plugin_name}"
+kept_plugin_path="${plugins_branch}/${kept_plugin_spec##*@}/${kept_plugin_name}"
+excl_mcp_path="$(jq -r '[.nodes[] | select(.mcp != null)] | .[0].path' "$elem_tree")"
+kept_mcp_path="$(jq -r '[.nodes[] | select(.mcp != null)] | .[1].path' "$elem_tree")"
+excl_mcp_name="${excl_mcp_path##*/}"
+kept_mcp_name="${kept_mcp_path##*/}"
+mcp_branch="${excl_mcp_path%/*}"
+for elem_path in "$excl_skill_path" "$kept_skill_path" "$excl_plugin_path" \
+    "$kept_plugin_path" "$excl_mcp_path" "$kept_mcp_path"; do
+    jq -e --arg path "$elem_path" 'any(.nodes[]; .path == $path)' \
+        "$elem_tree" >/dev/null || fail "test element ${elem_path} is not a tree node"
+done
+# Selects the agent config, the test author, both test plugins, and MCP.
+elem_selection="agents/config,-agents/config/pi-packages,${skill_author_branch}"
+elem_selection="${elem_selection},${excl_plugin_branch},${kept_plugin_path}"
+elem_selection="${elem_selection},${mcp_branch}"
+elem_exclusions="-${excl_skill_path},-${excl_plugin_path},-${excl_mcp_path}"
+
+elem_stubs="${tmp_dir}/elem-stubs"
+mkdir -p "$elem_stubs"
+cat >"${elem_stubs}/skills" <<'STUB'
+#!/bin/bash
+set -eu
+collect=false
+names=()
+for arg in "$@"; do
+    case "$arg" in
+    --skill) collect=true; continue ;;
+    --*) collect=false ;;
+    esac
+    [ "$collect" = true ] && names+=("$arg")
+done
+mkdir -p "$HOME/.agents/skills"
+lock="$HOME/.agents/.skill-lock.json"
+[ -f "$lock" ] || printf '{"version":3,"skills":{},"dismissed":{}}\n' >"$lock"
+for name in "${names[@]}"; do
+    mkdir -p "$HOME/.agents/skills/$name"
+    printf -- '---\nname: %s\n---\n' "$name" >"$HOME/.agents/skills/$name/SKILL.md"
+    entry="$(jq -c --arg n "$name" '.skills[$n] // {source:"fixture/skills",sourceType:"github",sourceUrl:"https://github.com/fixture/skills.git",skillPath:("skills/"+$n+"/SKILL.md")}' "$ELEM_SKILL_LOCK")"
+    jq --arg n "$name" --argjson e "$entry" '.skills[$n] = $e' "$lock" >"${lock}.tmp"
+    mv "${lock}.tmp" "$lock"
+done
+STUB
+cat >"${elem_stubs}/claude" <<'STUB'
+#!/bin/bash
+set -eu
+printf 'claude %s\n' "$*" >>"$ELEM_CLAUDE_LOG"
+mkdir -p "$HOME/.claude/plugins"
+mp_file="$HOME/.claude/plugins/known_marketplaces.json"
+pl_file="$HOME/.claude/plugins/installed_plugins.json"
+[ -f "$mp_file" ] || printf '{}\n' >"$mp_file"
+[ -f "$pl_file" ] || printf '{"plugins":{}}\n' >"$pl_file"
+case "${1:-} ${2:-} ${3:-}" in
+'plugin marketplace add')
+    repo="$4"
+    name="$(jq -r --arg r "$repo" '.marketplaces | to_entries[] | select((.value.repo // .value.url) == $r) | .key' "$ELEM_PLUGIN_MANIFEST" | head -n 1)"
+    [ -n "$name" ] || name="${repo##*/}"
+    jq --arg n "$name" --arg r "$repo" '.[$n] = {source: {source: "github", repo: $r}}' "$mp_file" >"${mp_file}.tmp"
+    mv "${mp_file}.tmp" "$mp_file"
+    ;;
+'plugin install '*)
+    jq --arg s "$3" '.plugins[$s] = [{version: "1.0.0"}]' "$pl_file" >"${pl_file}.tmp"
+    mv "${pl_file}.tmp" "$pl_file"
+    ;;
+'plugin uninstall '*)
+    jq --arg s "$3" 'del(.plugins[$s])' "$pl_file" >"${pl_file}.tmp"
+    mv "${pl_file}.tmp" "$pl_file"
+    ;;
+'plugin marketplace remove')
+    jq --arg n "$4" 'del(.[$n])' "$mp_file" >"${mp_file}.tmp"
+    mv "${mp_file}.tmp" "$mp_file"
+    ;;
+esac
+STUB
+cat >"${elem_stubs}/codex" <<'STUB'
+#!/bin/bash
+set -eu
+printf 'codex %s\n' "$*" >>"$ELEM_CODEX_LOG"
+case "${1:-} ${2:-} ${3:-}" in
+'plugin list --json') cat "$ELEM_CODEX_PLUGINS" ;;
+'plugin marketplace list') cat "$ELEM_CODEX_MARKETS" ;;
+'plugin marketplace add')
+    src="$4"
+    name="$(jq -r --arg s "$src" '.codexMarketplaces | to_entries[] | select(.value == $s) | .key' "$ELEM_PLUGIN_MANIFEST" | head -n 1)"
+    [ -n "$name" ] || name="${src##*/}"
+    jq --arg n "$name" --arg s "$src" \
+        '.marketplaces += [{name: $n, marketplaceSource: {sourceType: "git", source: $s}}]' \
+        "$ELEM_CODEX_MARKETS" >"${ELEM_CODEX_MARKETS}.tmp"
+    mv "${ELEM_CODEX_MARKETS}.tmp" "$ELEM_CODEX_MARKETS"
+    ;;
+'plugin marketplace remove')
+    jq --arg n "$4" '.marketplaces |= map(select(.name != $n))' \
+        "$ELEM_CODEX_MARKETS" >"${ELEM_CODEX_MARKETS}.tmp"
+    mv "${ELEM_CODEX_MARKETS}.tmp" "$ELEM_CODEX_MARKETS"
+    ;;
+'plugin add '*)
+    spec="$3"
+    mkt="${spec##*@}"
+    src="$(jq -r --arg m "$mkt" '.codexMarketplaces[$m] // ""' "$ELEM_PLUGIN_MANIFEST")"
+    jq --arg s "$spec" --arg m "$mkt" --arg u "$src" \
+        '.installed += [{pluginId: $s, installed: true, enabled: true, marketplaceName: $m, marketplaceSource: {sourceType: "git", source: $u}}]' \
+        "$ELEM_CODEX_PLUGINS" >"${ELEM_CODEX_PLUGINS}.tmp"
+    mv "${ELEM_CODEX_PLUGINS}.tmp" "$ELEM_CODEX_PLUGINS"
+    ;;
+'plugin remove '*)
+    jq --arg s "$3" '.installed |= map(select(.pluginId != $s))' \
+        "$ELEM_CODEX_PLUGINS" >"${ELEM_CODEX_PLUGINS}.tmp"
+    mv "${ELEM_CODEX_PLUGINS}.tmp" "$ELEM_CODEX_PLUGINS"
+    ;;
+esac
+STUB
+cat >"${elem_stubs}/pi" <<'STUB'
+#!/bin/bash
+case "${1:-}" in
+list | install) exit 0 ;;
+*) echo "pi 1.0.0" ;;
+esac
+STUB
+printf '#!/bin/bash\nexit 1\n' >"${elem_stubs}/curl"
+ln -sf "$REAL_UV_BIN" "${elem_stubs}/uv"
+chmod +x "${elem_stubs}/skills" "${elem_stubs}/claude" "${elem_stubs}/codex" \
+    "${elem_stubs}/pi" "${elem_stubs}/curl"
+elem_uv_cache="${UV_CACHE_DIR:-$("$REAL_UV_BIN" cache dir)}"
+elem_uv_python="${UV_PYTHON_INSTALL_DIR:-$("$REAL_UV_BIN" python dir)}"
+
+# Create an empty machine HOME with agent runtimes, then apply the managed
+# links of the checkout REPO for ENV_FILE.
+elem_prepare_home() {
+    local home="$1" env_file="$2" repo="$3"
+    mkdir -p "${home}/.local/bin" "${home}/.claude/plugins" "${home}/.codex" \
+        "${home}/.pi/agent" "${home}/.agents/skills"
+    ln -sf "${single_stubs}/mise" "${home}/.local/bin/mise"
+    printf '#!/bin/sh\necho "v24.0.0"\n' >"${home}/.local/bin/node"
+    chmod +x "${home}/.local/bin/node"
+    ln -s "${home}/.agents/skills" "${home}/.pi/agent/skills"
+    printf '{"plugins":{}}\n' >"${home}/.claude/plugins/installed_plugins.json"
+    printf '{}\n' >"${home}/.claude/plugins/known_marketplaces.json"
+    printf '{"installed":[]}\n' >"${home}.codex-plugins.json"
+    printf '{"marketplaces":[]}\n' >"${home}.codex-markets.json"
+    : >"${home}.claude.log"
+    : >"${home}.codex.log"
+    env HOME="$home" DOTFILES_ENV_FILE="$env_file" DOTFILES_DIR="$repo" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+        PATH="${home}/.local/bin:${elem_stubs}:${single_stubs}:${SMOKE_BASE_PATH}" \
+        bash -c '
+            source "$1/install.sh" &&
+                update_managed_links >/dev/null &&
+                configure_mise_env_profile >/dev/null
+        ' _ "$repo"
+}
+
+# Run a public make RECIPE of the checkout REPO for one machine HOME.
+# GIT_DIR is the checkout that sync fast-forwards. Output goes to LOG.log.
+elem_make() {
+    local recipe="$1" home="$2" env_file="$3" log="$4" repo="$5" git_dir="$6"
+    env HOME="$home" \
+        PATH="${home}/.local/bin:${elem_stubs}:${single_stubs}:${SMOKE_BASE_PATH}" \
+        REAL_UV_BIN="$REAL_UV_BIN" \
+        UV_CACHE_DIR="$elem_uv_cache" \
+        UV_PYTHON_INSTALL_DIR="$elem_uv_python" \
+        ELEM_SKILL_LOCK="${repo}/.agents/skill-lock.json" \
+        ELEM_PLUGIN_MANIFEST="${repo}/.agents/plugin-manifest.json" \
+        ELEM_CLAUDE_LOG="${home}.claude.log" \
+        ELEM_CODEX_LOG="${home}.codex.log" \
+        ELEM_CODEX_PLUGINS="${home}.codex-plugins.json" \
+        ELEM_CODEX_MARKETS="${home}.codex-markets.json" \
+        CODEX_PLUGIN_LIST_FILE="${home}.codex-plugins.json" \
+        CODEX_MARKETPLACE_LIST_FILE="${home}.codex-markets.json" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+        DOTFILES_DIR="$git_dir" DOTFILES_ENV_FILE="$env_file" \
+        UPDATE_SCRIPT="${repo}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${repo}/install.sh" \
+        STATE_PLAN="${repo}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${repo}/sync-agents.sh" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$repo" "$recipe" \
+        >"${tmp_dir}/${log}.log" 2>&1
+}
+
+# Succeed when HOME has the skill, plugin and MCP server in every harness
+# (want=present) or in none (want=absent).
+elem_expect_harnesses() {
+    local home="$1" want="$2" skill="$3" plugin_spec="$4" mcp="$5"
+    local -a found=()
+    local root
+    for root in "${home}/.agents/skills" "${home}/.claude/skills" \
+        "${home}/.pi/agent/skills"; do
+        [ ! -e "${root}/${skill}" ] || found+=("skill ${skill} in ${root}")
+    done
+    jq -e --arg spec "$plugin_spec" '.plugins | has($spec)' \
+        "${home}/.claude/plugins/installed_plugins.json" >/dev/null &&
+        found+=("Claude plugin ${plugin_spec}")
+    jq -e --arg spec "$plugin_spec" '.enabledPlugins // {} | has($spec)' \
+        "${home}/.claude/settings.json" >/dev/null 2>&1 &&
+        found+=("Claude enabled plugin ${plugin_spec}")
+    jq -e --arg spec "$plugin_spec" 'any(.installed[]; .pluginId == $spec)' \
+        "${home}.codex-plugins.json" >/dev/null &&
+        found+=("Codex plugin ${plugin_spec}")
+    grep -F "[mcp_servers.${mcp}]" "${home}/.codex/config.toml" >/dev/null &&
+        found+=("Codex MCP server ${mcp}")
+    jq -e --arg mcp "$mcp" '.mcpServers | has($mcp)' "${home}/.claude.json" \
+        >/dev/null 2>&1 && found+=("Claude MCP server ${mcp}")
+    jq -e --arg mcp "$mcp" '.mcpServers | has($mcp)' "${home}/.agents/mcp.json" \
+        >/dev/null 2>&1 && found+=("Pi MCP server ${mcp}")
+    if [ "$want" = absent ] && [ "${#found[@]}" -gt 0 ]; then
+        printf '  found: %s\n' "${found[@]}" >&2
+        return 1
+    fi
+    if [ "$want" = present ] && [ "${#found[@]}" -ne 9 ]; then
+        printf '  found only: %s\n' "${found[@]}" >&2
+        return 1
+    fi
+}
+
+# test_excluded_skill_plugin_and_mcp_are_omitted_across_harnesses
+elem_home="${tmp_dir}/elem-home"
+elem_env="${tmp_dir}/elem.env"
+write_env "$elem_env" "DOTFILES_SELECTION=${elem_selection},${elem_exclusions}"
+elem_prepare_home "$elem_home" "$elem_env" "$DOTFILES_DIR"
+# An installed Codex remote plugin outside the selection belongs to the
+# account; sync and status must neither export nor remove it.
+remote_plugin_id="$(jq -r '
+    [.plugins[] | select(.codex != null and .claude != null) | .codex] | .[0]
+' "$elem_manifest")"
+remote_cache="${elem_home}/.codex/plugins/cache/openai-curated-remote/remote-fixture"
+mkdir -p "$remote_cache"
+jq -n --arg id "$remote_plugin_id" '{remote_plugin_id: $id}' \
+    >"${remote_cache}/.codex-remote-plugin-install.json"
+elem_make sync "$elem_home" "$elem_env" elem-sync "$DOTFILES_DIR" "$checkout" || {
+    cat "${tmp_dir}/elem-sync.log" >&2
+    fail "element-level agent sync failed"
+}
+expect_log elem-sync "[SKIP] skills: ${excl_skill_name} (${excl_skill_path}): not selected" \
+    "element sync did not print excluded skill path and not selected"
+expect_log elem-sync "[SKIP] plugins: ${excl_plugin_name} (${excl_plugin_path}): not selected" \
+    "element sync did not print excluded plugin path and not selected"
+expect_log elem-sync "[SKIP] mcp: ${excl_mcp_name} (${excl_mcp_path}): not selected" \
+    "element sync did not print excluded MCP path and not selected"
+expect_log elem-sync '[RESULT] PASS' "element sync did not pass"
+elem_expect_harnesses "$elem_home" absent "$excl_skill_name" \
+    "$excl_plugin_spec" "$excl_mcp_name" ||
+    fail "element sync installed an excluded element"
+for skill_root in "${elem_home}/.agents/skills" "${elem_home}/.claude/skills" \
+    "${elem_home}/.pi/agent/skills"; do
+    [ ! -e "${skill_root}/${excl_author_skill}" ] ||
+        fail "excluded author skill ${excl_author_skill} present in ${skill_root}"
+    [ -e "${skill_root}/${kept_skill_name}/SKILL.md" ] ||
+        fail "selected skill ${kept_skill_name} missing from ${skill_root}"
+done
+jq -e --arg spec "$kept_plugin_spec" '.enabledPlugins | has($spec)' \
+    "${elem_home}/.claude/settings.json" >/dev/null ||
+    fail "selected plugin ${kept_plugin_spec} missing from Claude settings.json"
+grep -F "[mcp_servers.${kept_mcp_name}]" "${elem_home}/.codex/config.toml" >/dev/null ||
+    fail "selected MCP server ${kept_mcp_name} missing from Codex config.toml"
+for mcp_config in "${elem_home}/.claude.json" "${elem_home}/.agents/mcp.json"; do
+    jq -e --arg m "$kept_mcp_name" '.mcpServers | has($m)' "$mcp_config" >/dev/null ||
+        fail "selected MCP server ${kept_mcp_name} missing from ${mcp_config}"
+done
+if grep -F "$excl_plugin_name" "${elem_home}.claude.log" "${elem_home}.codex.log" \
+    >/dev/null; then
+    fail "excluded plugin ${excl_plugin_name} was installed in Claude or Codex"
+fi
+
+# Status reports every excluded element with its path and "not selected".
+elem_make status "$elem_home" "$elem_env" elem-status "$DOTFILES_DIR" "$DOTFILES_DIR" || {
+    cat "${tmp_dir}/elem-status.log" >&2
+    fail "element-level status failed"
+}
+expect_log elem-status "[SKIP] skills: ${excl_skill_name} (${excl_skill_path}): not selected" \
+    "element status did not skip excluded skill with path"
+expect_log elem-status "[SKIP] plugins: ${excl_plugin_name} (${excl_plugin_path}): not selected" \
+    "element status did not skip excluded plugin with path"
+expect_log elem-status "[SKIP] mcp: ${excl_mcp_name} (${excl_mcp_path}): not selected" \
+    "element status did not skip excluded MCP with path"
+for category in skills plugins mcp; do
+    reject_log elem-status "[UPDATE] ${category}:" \
+        "status reported ${category} drift right after sync"
+    reject_log elem-status "[EXPORT] ${category}:" \
+        "status reported ${category} local additions right after sync"
+done
+echo "[INFO] elements: excluded skill, author, plugin, and MCP omitted across Claude, Codex, and Pi"
+
+# test_newly_excluded_elements_leave_every_harness_and_status_reports_them
+drop_home="${tmp_dir}/drop-home"
+drop_env="${tmp_dir}/drop.env"
+write_env "$drop_env" "DOTFILES_SELECTION=${elem_selection}"
+elem_prepare_home "$drop_home" "$drop_env" "$DOTFILES_DIR"
+elem_make sync "$drop_home" "$drop_env" drop-sync-1 "$DOTFILES_DIR" "$checkout" || {
+    cat "${tmp_dir}/drop-sync-1.log" >&2
+    fail "sync before the exclusion failed"
+}
+elem_expect_harnesses "$drop_home" present "$excl_skill_name" \
+    "$excl_plugin_spec" "$excl_mcp_name" ||
+    fail "sync before the exclusion did not install the test elements everywhere"
+write_env "$drop_env" "DOTFILES_SELECTION=${elem_selection},${elem_exclusions}"
+elem_make status "$drop_home" "$drop_env" drop-status-1 "$DOTFILES_DIR" "$DOTFILES_DIR" ||
+    true # Drift makes status exit nonzero; the log carries the result.
+expect_log drop-status-1 "[UPDATE] skills:" \
+    "status did not report an installed excluded skill"
+expect_log drop-status-1 "not selected: ${excl_skill_name}" \
+    "status did not name the installed excluded skill"
+expect_log drop-status-1 "[UPDATE] plugins:" \
+    "status did not report an installed excluded plugin"
+expect_log drop-status-1 "not selected: ${excl_plugin_name}" \
+    "status did not name the installed excluded plugin"
+expect_log drop-status-1 "[UPDATE] mcp:" \
+    "status did not report an installed excluded MCP server"
+expect_log drop-status-1 "not selected: ${excl_mcp_name}" \
+    "status did not name the installed excluded MCP server"
+for category in skills plugins mcp; do
+    reject_log drop-status-1 "[EXPORT] ${category}:" \
+        "status offered excluded ${category} for export"
+done
+elem_make sync "$drop_home" "$drop_env" drop-sync-2 "$DOTFILES_DIR" "$checkout" || {
+    cat "${tmp_dir}/drop-sync-2.log" >&2
+    fail "sync after the exclusion failed"
+}
+elem_expect_harnesses "$drop_home" absent "$excl_skill_name" \
+    "$excl_plugin_spec" "$excl_mcp_name" ||
+    fail "sync after the exclusion left an excluded element in a harness"
+elem_make status "$drop_home" "$drop_env" drop-status-2 "$DOTFILES_DIR" "$DOTFILES_DIR" || {
+    cat "${tmp_dir}/drop-status-2.log" >&2
+    fail "status after removing the excluded elements failed"
+}
+for category in skills plugins mcp; do
+    reject_log drop-status-2 "[UPDATE] ${category}:" \
+        "status still reported ${category} drift after sync removed it"
+done
+echo "[INFO] elements: newly excluded skill, plugin, and MCP leave every harness; status reports them first"
+
+# test_new_skill_under_selected_author_installs_on_next_sync_and_upgrade
+# The fixture repository holds only the tracked and new files of this
+# checkout, never ignored build output.
+author_pub="${tmp_dir}/author-pub"
+author_client="${tmp_dir}/author-client"
+author_home="${tmp_dir}/author-home"
+author_env="${tmp_dir}/author.env"
+mkdir -p "$author_pub"
+git -C "$DOTFILES_DIR" ls-files -z --cached --others --exclude-standard |
+    while IFS= read -r -d '' tracked; do
+        [ -e "${DOTFILES_DIR}/${tracked}" ] && printf '%s\0' "$tracked"
+    done |
+    tar -C "$DOTFILES_DIR" --null -T - -cf - | tar -C "$author_pub" -xf -
+git -C "$author_pub" init --quiet -b master
+git -C "$author_pub" config user.name "Test"
+git -C "$author_pub" config user.email "test@example.com"
+git -C "$author_pub" add -A
+git -C "$author_pub" commit --quiet -m "test: initial full dotfiles checkout"
+git clone --quiet "$author_pub" "$author_client"
+write_env "$author_env" "DOTFILES_SELECTION=${skill_author_branch}"
+cp "$author_env" "${tmp_dir}/author-before.env"
+elem_prepare_home "$author_home" "$author_env" "$author_client"
+elem_make sync "$author_home" "$author_env" author-sync-1 \
+    "$author_client" "$author_client" || {
+    cat "${tmp_dir}/author-sync-1.log" >&2
+    fail "initial author sync failed"
+}
+[ -f "${author_home}/.agents/skills/${kept_skill_name}/SKILL.md" ] ||
+    fail "initial author sync did not install ${kept_skill_name}"
+[ ! -e "${author_home}/.agents/skills/${excl_author_skill}" ] ||
+    fail "initial author sync installed other author's skill ${excl_author_skill}"
+
+# Publish a new skill under the selected author; DOTFILES_SELECTION stays.
+author_publish_skill() {
+    local name="$1"
+    jq --arg from "$kept_skill_name" --arg name "$name" '
+        .skills[$name] = (.skills[$from] |
+            .skillPath |= (split("/") | .[:-2] + [$name, "SKILL.md"] | join("/")))
+    ' "${author_pub}/.agents/skill-lock.json" >"${author_pub}/.agents/skill-lock.json.tmp"
+    mv "${author_pub}/.agents/skill-lock.json.tmp" "${author_pub}/.agents/skill-lock.json"
+    git -C "$author_pub" commit --quiet -am "test: add skill ${name}"
+}
+author_expect_skill() {
+    local name="$1" recipe="$2" skill_root
+    for skill_root in "${author_home}/.agents/skills" "${author_home}/.claude/skills" \
+        "${author_home}/.pi/agent/skills"; do
+        [ -f "${skill_root}/${name}/SKILL.md" ] ||
+            fail "${recipe} did not install new author skill ${name} in ${skill_root}"
+    done
+}
+author_publish_skill author-new-sync-fixture
+elem_make sync "$author_home" "$author_env" author-sync-2 \
+    "$author_client" "$author_client" || {
+    cat "${tmp_dir}/author-sync-2.log" >&2
+    fail "follow-up author sync failed"
+}
+expect_log author-sync-2 '[RESULT] PASS' "follow-up author sync did not pass"
+author_expect_skill author-new-sync-fixture sync
+author_publish_skill author-new-upgrade-fixture
+elem_make upgrade "$author_home" "$author_env" author-upgrade \
+    "$author_client" "$author_client" || {
+    cat "${tmp_dir}/author-upgrade.log" >&2
+    fail "author upgrade failed"
+}
+author_expect_skill author-new-upgrade-fixture upgrade
+cmp -s "${tmp_dir}/author-before.env" "$author_env" ||
+    fail "sync or upgrade edited DOTFILES_SELECTION to install a new author skill"
+echo "[INFO] elements: new skill under selected author installs on next sync and upgrade"
 
 echo "[INFO] Install group smoke test passed (external installers simulated)"

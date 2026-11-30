@@ -112,8 +112,13 @@ apply_category() {
 }
 
 plan_status() {
-    awk -F '\t' -v category="$1" '$2 == category { print $1; exit }' \
-        "$plan_file"
+    awk -F '\t' -v category="$1" '
+        $2 == category {
+            if ($1 != "SKIP") { print $1; found = 1; exit }
+            if (!seen_skip) { skip = $1; seen_skip = 1 }
+        }
+        END { if (!found && seen_skip) print skip }
+    ' "$plan_file"
 }
 
 plan_needs_update() {

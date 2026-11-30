@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
@@ -76,6 +76,19 @@ class InstallTree:
 
 
 @dataclass(frozen=True)
+class _LoadedTree(InstallTree):
+    """A tree loaded from a checkout, with the system packages of its tools."""
+
+    system_packages: Mapping[str, Mapping[str, str]] = field(
+        default_factory=dict, compare=False
+    )
+
+
+def _system_packages(tree: InstallTree) -> Mapping[str, Mapping[str, str]]:
+    return tree.system_packages if isinstance(tree, _LoadedTree) else {}
+
+
+@dataclass(frozen=True)
 class Selection:
     entries: Mapping[InstallPath, bool]
 
@@ -131,7 +144,7 @@ class NotSelected:
 @dataclass(frozen=True)
 class ConditionUnmet:
     conditions: tuple[Condition, ...]
-    # Issue #129 supplies this when installers consume path resolutions.
+    # The command that installs the node's system packages with sudo.
     admin_command: str | None = None
 
 
@@ -409,6 +422,29 @@ def _build_tree(root: Path) -> tuple[list[_RawNode], list[str]]:
     return nodes, errors
 
 
+def _read_system_packages(root: Path) -> dict[str, dict[str, str]]:
+    """Map each system tool to its package name per package manager.
+
+    The inventory check reports an invalid inventory; this reader skips it.
+    """
+    try:
+        tools = json.loads((root / _TOOLS).read_text()).get("tools")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    packages: dict[str, dict[str, str]] = {}
+    for value in tools if isinstance(tools, list) else []:
+        if not isinstance(value, dict) or value.get("scope") != "system":
+            continue
+        name, names = value.get("name"), value.get("packages")
+        if isinstance(name, str) and isinstance(names, dict):
+            packages[name] = {
+                manager: package
+                for manager, package in names.items()
+                if isinstance(manager, str) and isinstance(package, str)
+            }
+    return packages
+
+
 def _inventories(root: Path) -> dict[str, tuple[str, list[str]]]:
     tools_json = _json_object(root, _TOOLS)
     tools_value = tools_json.get("tools")
@@ -496,9 +532,10 @@ def load_tree_parts(
     if errors:
         raise InvalidTree(tuple(f"{_TREE}: {error}" for error in errors))
     nodes = tuple(_typed_node(node) for node in raw_nodes)
-    return raw_nodes, InstallTree(
+    return raw_nodes, _LoadedTree(
         nodes=nodes,
         by_path=MappingProxyType({node.path: node for node in nodes}),
+        system_packages=MappingProxyType(_read_system_packages(root)),
     )
 
 
@@ -598,8 +635,9 @@ class TreeResolver:
         for element in elements:
             if not self.chosen(element):
                 continue
+            node = self.tree.by_path[element]
             conditions = self.collect_conditions(element)
-            if any(not _condition_met(condition, facts) for condition in conditions):
+            if _unmet_conditions(self.tree, node, conditions, facts):
                 continue
             requires = self.collect_requires(element)
             if all(self.usable(other, facts, visiting) for other in requires):
@@ -657,6 +695,65 @@ def _condition_met(condition: Condition, facts: MachineFacts) -> bool:
     }[condition]
 
 
+def _darwin_no_sudo_tools(tree: InstallTree, node: InstallNode) -> bool:
+    packages = _system_packages(tree)
+    return bool(node.tools) and all(
+        bool(packages.get(tool, {}).get("brew")) for tool in node.tools
+    )
+
+
+def _unmet_conditions(
+    tree: InstallTree,
+    node: InstallNode,
+    conditions: tuple[Condition, ...],
+    facts: MachineFacts,
+) -> tuple[Condition, ...]:
+    unmet: list[Condition] = []
+    for condition in conditions:
+        if (
+            condition is Condition.SUDO
+            and facts.platform is Platform.DARWIN
+            and Condition.DARWIN not in conditions
+            and _darwin_no_sudo_tools(tree, node)
+        ):
+            continue
+        if not _condition_met(condition, facts):
+            unmet.append(condition)
+    if Condition.DARWIN in unmet or Condition.LINUX in unmet:
+        unmet = [c for c in unmet if c is not Condition.SUDO]
+    return tuple(unmet)
+
+
+def _linux_admin_command(tree: InstallTree, node: InstallNode) -> str | None:
+    if not node.tools:
+        return None
+    manager = "apt-get"
+    for candidate in ("apt-get", "dnf", "pacman"):
+        if shutil.which(candidate):
+            manager = candidate
+            break
+    pkg_key = "apt" if manager == "apt-get" else manager
+    names = _system_packages(tree)
+    packages = [names.get(tool, {}).get(pkg_key, tool) for tool in node.tools]
+    joined = " ".join(packages)
+    if manager == "dnf":
+        return f"sudo dnf install -y {joined}"
+    if manager == "pacman":
+        return f"sudo pacman -S --noconfirm {joined}"
+    return f"sudo apt-get install -y {joined}"
+
+
+def _admin_command(
+    tree: InstallTree,
+    node: InstallNode,
+    unmet: tuple[Condition, ...],
+    facts: MachineFacts,
+) -> str | None:
+    if unmet == (Condition.SUDO,) and facts.platform is Platform.LINUX:
+        return _linux_admin_command(tree, node)
+    return None
+
+
 def resolve_tree(
     tree: InstallTree, selection: Selection, facts: MachineFacts
 ) -> ResolvedTree:
@@ -678,13 +775,13 @@ def resolve_tree_with(
         if not (chosen if total else resolver.chosen(node.path)):
             state: ResolutionState = NotSelected()
         else:
-            conditions = tuple(
-                condition
-                for condition in resolver.collect_conditions(node.path)
-                if not _condition_met(condition, facts)
-            )
+            all_conditions = resolver.collect_conditions(node.path)
+            conditions = _unmet_conditions(tree, node, all_conditions, facts)
             if conditions:
-                state = ConditionUnmet(conditions)
+                state = ConditionUnmet(
+                    conditions,
+                    _admin_command(tree, node, conditions, facts),
+                )
             else:
                 dependency = next(
                     (
@@ -710,7 +807,6 @@ _LINK_TARGETS: Mapping[str, tuple[tuple[str, str], ...]] = MappingProxyType(
                 "darwin",
                 "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
             ),
-            ("linux", ".config/ghostty/config"),
         ),
         "config/git": (("all", ".config/git"),),
         "config/gh/config.yml": (("all", ".config/gh/config.yml"),),

@@ -50,6 +50,10 @@ source "${DOTFILES_DIR}/scripts/operation.sh"
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
 QUIET=false
+# Set by prepare_selected_agent_inventories.
+AGENT_FILTER_TMPDIR=""
+AGENT_EXCLUDED_FILE=""
+trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"}' EXIT
 STAGED_SKILLS_ROOT=""
 STAGED_SKILLS_HOME=""
 STAGED_SKILL_LOCK=""
@@ -90,6 +94,85 @@ fi
 log_info() {
     [ "$QUIET" = true ] && return
     echo "[INFO] $*"
+}
+
+# Point the inventory variables at copies that keep only the selected
+# skills, plugins and MCP servers. Record the excluded ones in
+# AGENT_EXCLUDED_FILE, so apply removes them and status reports them.
+# install-tree.py owns the element rules. An invalid inventory stays as it
+# is, so that its own check reports it.
+prepare_selected_agent_inventories() {
+    [ -z "$AGENT_FILTER_TMPDIR" ] || return 0
+    paths_load || return 1
+    AGENT_FILTER_TMPDIR="$(mktemp -d)" || return 1
+    local dir="$AGENT_FILTER_TMPDIR"
+    local claude_shared=false codex_shared=false
+    [ "$CLAUDE_MANIFEST" != "$PLUGIN_MANIFEST" ] || claude_shared=true
+    [ "$CODEX_PLUGIN_MANIFEST" != "$PLUGIN_MANIFEST" ] || codex_shared=true
+    local -a args=(
+        --resolved "${dir}/resolved.json" --excluded "${dir}/excluded.json"
+        --skills "$SKILL_LOCK_REPO" "${dir}/skill-lock.json"
+        --mcp "$MCP_SERVERS" "${dir}/mcp-servers.json"
+        --plugins "$PLUGIN_MANIFEST" "${dir}/plugin-manifest.json"
+    )
+    [ "$claude_shared" = true ] ||
+        args+=(--plugins "$CLAUDE_MANIFEST" "${dir}/claude-manifest.json")
+    [ "$codex_shared" = true ] ||
+        args+=(--plugins "$CODEX_PLUGIN_MANIFEST" "${dir}/codex-manifest.json")
+    printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"${dir}/resolved.json" &&
+        install_tree agents "${args[@]}" || return 1
+
+    AGENT_EXCLUDED_FILE="${dir}/excluded.json"
+    [ ! -f "${dir}/skill-lock.json" ] || SKILL_LOCK_REPO="${dir}/skill-lock.json"
+    [ ! -f "${dir}/mcp-servers.json" ] || MCP_SERVERS="${dir}/mcp-servers.json"
+    [ ! -f "${dir}/plugin-manifest.json" ] ||
+        PLUGIN_MANIFEST="${dir}/plugin-manifest.json"
+    if [ "$claude_shared" = true ]; then
+        CLAUDE_MANIFEST="$PLUGIN_MANIFEST"
+    elif [ -f "${dir}/claude-manifest.json" ]; then
+        CLAUDE_MANIFEST="${dir}/claude-manifest.json"
+    fi
+    if [ "$codex_shared" = true ]; then
+        CODEX_PLUGIN_MANIFEST="$PLUGIN_MANIFEST"
+    elif [ -f "${dir}/codex-manifest.json" ]; then
+        CODEX_PLUGIN_MANIFEST="${dir}/codex-manifest.json"
+    fi
+}
+
+# Print the excluded repository elements of one kind as a JSON array.
+# Kinds: skills, mcp, claudePlugins, codexPlugins, codexRemotePlugins,
+# marketplaces, codexMarketplaces.
+excluded_agent_json() {
+    if [ -n "$AGENT_EXCLUDED_FILE" ]; then
+        jq -c --arg kind "$1" '.[$kind]' "$AGENT_EXCLUDED_FILE"
+    else
+        echo '[]'
+    fi
+}
+
+# Print the excluded repository elements of one kind, one per line.
+excluded_agent_elements() {
+    excluded_agent_json "$1" | jq -r '.[]'
+}
+
+# Print each skipped element of FIELD (skill, plugin, mcp) with its path and
+# reason: as status TSV rows when CATEGORY is given, else as [SKIP] lines.
+skipped_agent_elements() {
+    local field="$1" category="${2:-}"
+    jq -r --arg field "$field" --arg category "$category" '
+        .nodes[] |
+        select(.[$field] != null and
+            (.state == "not_selected" or .state == "condition_unmet")) |
+        (.[$field] + " (" + .path + "): " +
+            (if (.reason // "") != "" then .reason else "not selected" end)) |
+        if $category == "" then "[SKIP] " + .
+        else "SKIP\t" + $category + "\tnone\t" + . end
+    ' <<<"$DOTFILES_RESOLVED_JSON"
+}
+
+log_skipped_agent_elements() {
+    [ "$QUIET" = false ] || return 0
+    skipped_agent_elements "$1"
 }
 
 # Run a command from another directory inside one bounded operation.
@@ -1445,7 +1528,7 @@ cmd_codex_marketplace_plugins_check() {
     }
 
     local live_plugins live_marketplaces wanted_plugins wanted_marketplaces
-    local failed=false
+    local failed=false unselected
     live_plugins="$(mktemp)"
     live_marketplaces="$(mktemp)"
     wanted_plugins="$(mktemp)"
@@ -1464,6 +1547,16 @@ cmd_codex_marketplace_plugins_check() {
         echo "[ERROR] Codex marketplace plugin drift detected" >&2
         diff -u "$wanted_plugins" "$live_plugins" >&2 || true
         failed=true
+    fi
+    if [ "$failed" = false ]; then
+        unselected="$(jq -r --argjson excluded "$(excluded_agent_json codexPlugins)" '
+            .[] | select(. as $plugin | $excluded | index($plugin))
+        ' "$live_plugins")" || failed=true
+        if [ -n "$unselected" ]; then
+            echo "[ERROR] Codex has plugins that the selection excludes:" >&2
+            printf '%s\n' "$unselected" | awk '{ print "  - " $0 }' >&2
+            failed=true
+        fi
     fi
     if [ "$failed" = false ] &&
         ! jq -e --slurpfile live "$live_marketplaces" \
@@ -1629,6 +1722,31 @@ cmd_codex_marketplace_plugins_push() {
         }
     done <"$wanted_plugins"
 
+    # A repository plugin that the selection excludes leaves this machine.
+    while IFS= read -r plugin; do
+        [ -n "$plugin" ] || continue
+        jq -e --arg plugin "$plugin" 'index($plugin) != null' \
+            "$live_plugins" >/dev/null || continue
+        log_info "Removing Codex plugin not selected: $plugin"
+        operation_run "Codex plugin $plugin" remove install -- \
+            codex plugin remove "$plugin" || {
+            echo "[ERROR] Failed to remove Codex plugin: $plugin" >&2
+            failed=true
+        }
+    done < <(excluded_agent_elements codexPlugins)
+    [ "$failed" = false ] &&
+        while IFS= read -r marketplace; do
+            [ -n "$marketplace" ] || continue
+            jq -e --arg name "$marketplace" 'has($name)' \
+                "$live_marketplaces" >/dev/null || continue
+            log_info "Removing Codex marketplace not selected: $marketplace"
+            operation_run "Codex marketplace $marketplace" remove install -- \
+                codex plugin marketplace remove "$marketplace" || {
+                echo "[ERROR] Failed to remove Codex marketplace: $marketplace" >&2
+                failed=true
+            }
+        done < <(excluded_agent_elements codexMarketplaces)
+
     rm -f "$live_plugins" "$live_marketplaces" \
         "$wanted_plugins" "$wanted_marketplaces"
     [ "$failed" = false ]
@@ -1715,10 +1833,13 @@ render_pi_mcp_config() {
     local source_file="$1"
     local target_file="$2"
 
-    jq -S --slurpfile mcp "$MCP_SERVERS" '
+    local excluded
+    excluded="$(excluded_agent_json mcp)" || return 1
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
-            (.mcpServers // {});
+            ((.mcpServers // {}) | with_entries(
+                select(.key as $name | $excluded | index($name) | not)));
             .[$entry.key] as $live
             | .[$entry.key] = (
                 (($live // {}) | del(.command, .args, .url, .type, .enabled, .disabled))
@@ -1809,10 +1930,16 @@ sync_claude_mcp_config() {
         return 1
     }
 
-    jq -S --slurpfile mcp "$MCP_SERVERS" '
+    local excluded
+    excluded="$(excluded_agent_json mcp)" || {
+        rm -f "$tmp"
+        return 1
+    }
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
-            (.mcpServers // {});
+            ((.mcpServers // {}) | with_entries(
+                select(.key as $name | $excluded | index($name) | not)));
             .[$entry.key] as $live
             | .[$entry.key] = (
                 $entry.value
@@ -1849,6 +1976,7 @@ sync_claude_mcp_config() {
 }
 
 cmd_push_mcp() {
+    log_skipped_agent_elements mcp
     sync_codex_mcp_config
     sync_claude_mcp_config
     sync_claude_mcp_permissions
@@ -3357,6 +3485,8 @@ cmd_skills_update() {
         cmp -s "$current_refs" "$SKILL_SOURCE_REFS" &&
         cmd_skills_check >/dev/null 2>&1; then
         rm -f "$current_refs"
+        # cmd_push_skills logs the skipped skills on the other path.
+        log_skipped_agent_elements skill
         log_info "Global skills already match current upstream"
         return 0
     fi
@@ -3390,6 +3520,7 @@ cmd_plugins_export() {
 }
 
 cmd_plugins_update() {
+    log_skipped_agent_elements plugin
     local failed=false
     cmd_codex_plugins_update || failed=true
     cmd_claude_plugins_update || failed=true
@@ -3896,6 +4027,7 @@ cmd_skills_check() {
 }
 
 cmd_push_skills() {
+    log_skipped_agent_elements skill
     stage_locked_skills || return 1
     if ! apply_staged_skills; then
         cleanup_staged_skills
@@ -4024,6 +4156,7 @@ cmd_claude_plugins_push() {
 }
 
 cmd_push_plugins() {
+    log_skipped_agent_elements plugin
     local failed=false
     cmd_codex_plugins_push || failed=true
     cmd_claude_plugins_push || failed=true
@@ -4542,6 +4675,7 @@ cmd_mcp_plan() {
     local claude_json pi_json
     local rows filtered wanted conflicts actual runtime names
     local missing_configs="" filter_err non_portable mcp_err drifted=""
+    local excluded unselected unselected_runtimes
     local status=PASS
     if ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
         { [ -e "$CLAUDE_USER_CONFIG" ] || [ -L "$CLAUDE_USER_CONFIG" ]; }; then
@@ -4595,6 +4729,29 @@ cmd_mcp_plan() {
     fi
     mv "$filtered" "$rows"
 
+    # An excluded repository server is drift for apply to remove, not a
+    # local addition to export.
+    if ! excluded="$(excluded_agent_json mcp)" ||
+        ! unselected="$(jq -r -s --argjson excluded "$excluded" '
+            map(select(.name as $name | $excluded | index($name)) | .name) |
+            unique | .[]
+        ' "$rows")" ||
+        ! unselected_runtimes="$(jq -r -s --argjson excluded "$excluded" '
+            map(select(.name as $name | $excluded | index($name)) | .runtime) |
+            unique | .[]
+        ' "$rows")"; then
+        rm -f "$rows" "$wanted"
+        return 1
+    fi
+    filtered="$(mktemp)"
+    if ! jq -c --argjson excluded "$excluded" '
+        select(.name as $name | $excluded | index($name) | not)
+    ' "$rows" >"$filtered"; then
+        rm -f "$rows" "$wanted" "$filtered"
+        return 1
+    fi
+    mv "$filtered" "$rows"
+
     conflicts="$(jq -r -s --slurpfile wanted "$wanted" '
         map(.name as $name | select(($wanted[0] | has($name)) | not)) |
         sort_by(.name, .runtime) | group_by(.name) |
@@ -4627,9 +4784,17 @@ cmd_mcp_plan() {
         rm -f "$actual"
     done
     rm -f "$rows" "$wanted"
+    if [ -n "$unselected" ]; then
+        status="$(merge_plan_status "$status" UPDATE)"
+        drifted="$(printf '%s\n' "$drifted" "$unselected_runtimes" |
+            awk 'NF && !seen[$0]++')"
+    fi
     if [ "$status" = UPDATE ] && [ -n "$drifted" ]; then
-        emit_category_plan "$status" mcp MCP "$names" \
-            "drifted: $(format_plan_list "$drifted")"
+        local detail
+        detail="drifted: $(format_plan_list "$drifted")"
+        [ -z "$unselected" ] ||
+            detail="${detail}; not selected: $(format_plan_list "$unselected")"
+        emit_category_plan "$status" mcp MCP "$names" "$detail"
     else
         emit_category_plan "$status" mcp MCP "$names"
     fi
@@ -4665,6 +4830,7 @@ cmd_skills_plan() {
     local tmp_dir live_lock unmanaged repo_lock applied changes expected actual additions
     local runtime root name status=PASS
     local stale_links stale_names="" missing_names="" retired_names=""
+    local excluded unselected_names=""
     local docs_err docs_items missing_dirs=""
     local -a fail_reasons=() update_reasons=()
     local detail="" reason
@@ -4676,6 +4842,7 @@ cmd_skills_plan() {
     changes="${tmp_dir}/changes.tsv"
     expected="${tmp_dir}/expected.txt"
     actual="${tmp_dir}/actual.txt"
+    excluded="${tmp_dir}/excluded.txt"
 
     if ! normalize_skill_lock "$SKILL_LOCK_REPO" >"$repo_lock"; then
         rm -rf "$tmp_dir"
@@ -4692,15 +4859,24 @@ cmd_skills_plan() {
     fi
 
     # An unknown baseline must never authorize removal of a local skill.
+    # A repository skill that the selection excludes is never a local one.
     read_applied_skill_lock >"$applied" 2>/dev/null ||
         printf '{"skills":{}}\n' >"$applied"
-    if ! jq -r --slurpfile repo "$repo_lock" --slurpfile old "$applied" '
+    excluded_agent_elements skills >"$excluded" || {
+        rm -rf "$tmp_dir"
+        return 1
+    }
+    if ! jq -r --slurpfile repo "$repo_lock" --slurpfile old "$applied" \
+        --rawfile excluded "$excluded" '
         def origin: if . == null then null
             else {source, sourceType, sourceUrl, skillPath, ref} end;
+        ($excluded | split("\n")) as $excluded |
         .skills | to_entries[] | .key as $name | (.value | origin) as $live |
         ($repo[0].skills[$name] | origin) as $wanted |
         select($wanted != $live) |
-        if ($old[0].skills[$name] | origin) != $live then ["local", $name]
+        if $wanted == null and ($excluded | index($name)) != null then
+            ["unselected", $name]
+        elif ($old[0].skills[$name] | origin) != $live then ["local", $name]
         elif $wanted == null then ["retired", $name]
         else empty end | @tsv
     ' "$live_lock" >"$changes"; then
@@ -4716,6 +4892,8 @@ cmd_skills_plan() {
     if [ -n "$retired_names" ]; then
         update_reasons+=("retired: $(format_plan_list "$retired_names")")
     fi
+    unselected_names="$(awk -F '\t' '$1 == "unselected" {print $2}' "$changes")"
+    [ -z "$unselected_names" ] || status="$(merge_plan_status "$status" UPDATE)"
     if ! pi_skills_link_current; then
         status="$(merge_plan_status "$status" UPDATE)"
         update_reasons+=("Pi skills directory is not linked")
@@ -4737,6 +4915,11 @@ cmd_skills_plan() {
             missing_names="${missing_names:+${missing_names}$'\n'}${runtime_missing}"
         fi
         while IFS= read -r name; do
+            if grep -Fxq -- "$name" "$excluded"; then
+                status="$(merge_plan_status "$status" UPDATE)"
+                unselected_names="${unselected_names:+${unselected_names}$'\n'}${name}"
+                continue
+            fi
             if ! is_retired_skill_entry "$root" "$name" "$changes" &&
                 ! printf '%s\n' "$name" >>"$additions"; then
                 rm -rf "$tmp_dir"
@@ -4758,6 +4941,8 @@ cmd_skills_plan() {
         fail_reasons+=("stale links: $(format_plan_list "$stale_names")")
     [ -z "$missing_names" ] ||
         update_reasons+=("missing: $(format_plan_list "$missing_names")")
+    [ -z "$unselected_names" ] ||
+        update_reasons+=("not selected: $(format_plan_list "$unselected_names")")
 
     local docs_status=0
     docs_err="$(check_skill_docs 2>&1)" || docs_status=$?
@@ -4816,8 +5001,33 @@ write_plugin_memberships() {
     ' "$1" | sort -u >"$2"
 }
 
+# Keep the plugin membership rows of write_plugin_memberships that belong
+# to an excluded repository plugin or marketplace (hit), or the others (miss).
+unselected_plugin_rows() {
+    jq -R -r --arg mode "$1" \
+        --argjson claude "$(excluded_agent_json claudePlugins)" \
+        --argjson codex "$(excluded_agent_json codexPlugins)" \
+        --argjson codex_remote "$(excluded_agent_json codexRemotePlugins)" \
+        --argjson markets "$(excluded_agent_json marketplaces)" \
+        --argjson codex_markets "$(excluded_agent_json codexMarketplaces)" '
+        split("\t") as $row |
+        ({
+            "plugin claude": $claude,
+            "plugin codex": $codex_remote,
+            "plugin codex-marketplace": $codex,
+            "marketplace claude": $markets,
+            "marketplace codex": $codex_markets
+        }[$row[0] + " " + $row[1]] // []) as $excluded |
+        (if $row[0] == "plugin" and ($row[1] == "claude" or $row[1] == "codex")
+         then $row[3] | fromjson else $row[2] end) as $element |
+        (($excluded | index($element)) != null) as $hit |
+        select(if $mode == "hit" then $hit else ($hit | not) end) |
+        $row | join("\t")
+    '
+}
+
 cmd_plugins_plan() {
-    local candidate wanted actual extra missing requested_quiet
+    local candidate wanted actual extra missing requested_quiet unselected
     local status=PASS claude_plugins plugin_error detail=""
     if plugin_error="$(jq -er '.pluginError' <<<"$codex_plan")"; then
         emit_state_plan FAIL plugins none "$plugin_error"
@@ -4857,11 +5067,23 @@ cmd_plugins_plan() {
 
     write_plugin_memberships "$PLUGIN_MANIFEST" "$wanted"
     write_plugin_memberships "$candidate" "$actual"
-    extra="$(comm -13 "$wanted" "$actual")"
+    # Live excluded repository plugins are drift for apply to remove, not
+    # local additions to export. Codex remote plugins belong to the account:
+    # apply cannot remove them, so status does not report them either.
+    if ! unselected="$(comm -13 "$wanted" "$actual" | unselected_plugin_rows hit |
+        awk -F '\t' '!($1 == "plugin" && $2 == "codex")')" ||
+        ! extra="$(comm -13 "$wanted" "$actual" | unselected_plugin_rows miss)"; then
+        rm -f "$candidate" "$wanted" "$actual"
+        return 1
+    fi
     missing="$(comm -23 "$wanted" "$actual")"
     if [ -n "$missing" ]; then
         status=UPDATE
         detail="missing: $(format_plan_list "$(cut -f3 <<<"$missing")")"
+    fi
+    if [ -n "$unselected" ]; then
+        status=UPDATE
+        detail="${detail:+${detail}; }not selected: $(format_plan_list "$(cut -f3 <<<"$unselected")")"
     fi
     [ -z "$extra" ] || status=EXPORT
     rm -f "$candidate" "$wanted" "$actual"
@@ -4948,18 +5170,21 @@ cmd_state_plan() {
 
     if [ "$want_mcp" = true ]; then
         cmd_mcp_plan || return 1
+        skipped_agent_elements mcp mcp
     else
         path_skip_row mcp "MCP" agents/mcp
     fi
 
     if [ "$want_skills" = true ]; then
         cmd_skills_plan || return 1
+        skipped_agent_elements skill skills
     else
         path_skip_row skills "Skills" agents/skills
     fi
 
     if [ "$want_plugins" = true ]; then
-        cmd_plugins_plan
+        cmd_plugins_plan || return 1
+        skipped_agent_elements plugin plugins
     else
         path_skip_row plugins "Plugins" agents/plugins
     fi
@@ -5035,6 +5260,19 @@ while [[ "${1:-}" == --* ]]; do
         ;;
     esac
 done
+
+# Commands that apply or check this machine see only the selected skills,
+# plugins and MCP servers. Export, pull and preflight commands keep the full
+# repository inventories.
+case "${1:-}" in
+state-plan | settings-install | install | push-mcp | mcp-check | \
+    push-skills | skills-check | skills-update | push-plugins | \
+    plugins-check | plugins-update | codex-install | codex-check | \
+    codex-plugins-check | pi-install | pi-check | claude-install | \
+    claude-prune | claude-settings-check)
+    prepare_selected_agent_inventories || exit 1
+    ;;
+esac
 
 case "${1:-}" in
 state-plan)

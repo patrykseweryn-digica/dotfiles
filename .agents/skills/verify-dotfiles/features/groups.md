@@ -3,11 +3,10 @@
 `config/install-tree.toml` declares the install tree. A machine selects
 paths in it: `DOTFILES_SELECTION` in the local env file. `install`,
 `sync`, `upgrade`, `status`, `core-tools.sh`, `agent-tools.sh`,
-`managed-links.sh`, `state-plan.sh`, and `sync-agents.sh` state plans
-select every step, phase, category, tool, and link by install tree path
-via one shared `install-tree.py resolve` call and report skipped elements
-with `<path>` and `not selected`. Per-skill, per-plugin, and per-MCP
-filtering belongs to `#110`.
+`managed-links.sh`, `state-plan.sh`, and `sync-agents.sh` select every
+step, phase, category, tool, link, skill, plugin, and MCP server by
+install tree path via one shared `install-tree.py resolve` call and
+report skipped elements with `<path>` and their reason.
 
 ## Sub-features
 
@@ -48,11 +47,21 @@ filtering belongs to `#110`.
   an excluded required node, or an invalid old setting before any change:
   before install steps, the sync fetch, machine planning and env writes.
 - `facts`: `screen` means an installed graphical session
-  (`/usr/share/xsessions` or `/usr/share/wayland-sessions`); macOS always
-  has one. `sudo` uses `HAS_SUDO` or `sudo -n true`. Tests replace them
-  with `DOTFILES_SCREEN=yes|no`, `HAS_SUDO=true|false` and
-  `DOTFILES_PLATFORM=linux|darwin`. Facts change only the status display
-  so far.
+  (`/usr/share/xsessions` or `/usr/share/wayland-sessions`), ignoring SSH
+  session env vars; macOS always has one. `sudo` uses `HAS_SUDO` or
+  `sudo -n true` (macOS Homebrew tools such as `gnupg` do not require
+  sudo). Tests replace them with `DOTFILES_SCREEN=yes|no`,
+  `HAS_SUDO=true|false` and `DOTFILES_PLATFORM=linux|darwin`. `install`,
+  `sync`, `upgrade`, and `status` enforce `ConditionUnmet`: screen-only
+  nodes skip with `needs a screen`, sudo-only nodes skip with `needs sudo`
+  and the administrator command (`admin_command`) when missing while
+  continuing with exit 0, and platform-only nodes skip with `macOS only`
+  or `Linux only`. Linux omits the Ghostty config link; macOS keeps it.
+  `HAS_SUDO` wins over the `CORE_TOOLS_HAS_SUDO` test seam.
+- `retired links`: `config/retired-links.tsv` lists links that an earlier
+  setup created, such as the Linux Ghostty link. Applying managed links
+  removes each one that still points into the checkout. `status` reports
+  it as `UPDATE` until then. A link that points elsewhere stays.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
   installs `uv` first on a machine with neither. Smoke tests link a host
   Python 3.11 or newer into `SMOKE_BASE_PATH`.
@@ -68,9 +77,16 @@ filtering belongs to `#110`.
   `install-tree.py resolve` call across child planners and pass when only
   `SKIP` rows remain.
 - `sync` and `upgrade` run required `core-tools` and `dev/runtimes/node`
-  (`agent-tools`), skip unselected agent phases (`Pi packages`, `skills`,
-  `plugin membership`, `plugin versions`) by install tree path with
-  `<path>` and `not selected`, and print plan `SKIP` rows in default output.
+  (`agent-tools`). They print plan `SKIP` rows in default output.
+- `sync-agents.sh` selects each skill (`agents/skills/<author>/<skill>`),
+  plugin (`agents/plugins/<marketplace>/<plugin>`), and MCP server
+  (`agents/mcp/<server>`) by path for Claude, Codex, and Pi.
+  `install-tree.py agents` writes the selected copies of the inventories.
+- Apply removes an installed element that the selection excludes.
+  Status reports it as `UPDATE` with `not selected: <name>` until then.
+- A new skill under a selected author branch installs on the next sync or
+  upgrade. `DOTFILES_SELECTION` stays unchanged.
+- Skipped branches and elements print `<path>` and their reason.
 - `tree`: `uv run --no-project --script scripts/install-tree.py json`
   prints the tree as JSON for jq. The same command with `check` compares
   the tree with the inventories. `--root <dir>` checks another checkout.
@@ -158,10 +174,12 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 ## Gotchas
 
 - `just disable` does not remove installed elements or links.
-- Per-skill, per-plugin, and per-MCP filtering (`#110`) and condition or
-  dependency skips (`#109`, `#111`) are not yet enforced during install,
-  sync, upgrade, or status; branch-level paths (`agents/skills`,
-  `agents/plugins`, `agents/mcp`) gate those categories as a whole.
+- Dependency skips (`#111`) are not yet enforced during install, sync,
+  upgrade, or status.
+- Apply does not remove a Codex remote plugin that the selection excludes.
+  The Codex account owns it; remove it in Codex.
+- An unselected category (`agents/skills`, `agents/plugins`, `agents/mcp`)
+  keeps its installed elements, like `just disable`.
 - The fixtures do not prove real downloads on a Raspberry Pi. Run
   `just sync` and `just status` on the machine and record the result.
 - Smoke scripts that call real planners must set `DOTFILES_ENV_FILE` to a
