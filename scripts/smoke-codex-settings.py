@@ -26,9 +26,12 @@ def main():
         config.parent.mkdir()
         template = home / "settings.toml"
         mcp = home / "mcp.json"
+        env_file = home / "all.env"
+        env_file.write_text("DOTFILES_SELECTION=editors,dev,agents,apps,work\n")
         env = {
             **os.environ,
             "HOME": str(home),
+            "DOTFILES_ENV_FILE": str(env_file),
             "CODEX_HOME": str(config.parent),
             "CODEX_CONFIG": str(config),
             "CODEX_SETTINGS_TEMPLATE": str(template),

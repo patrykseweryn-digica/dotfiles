@@ -18,6 +18,7 @@ fail() {
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 set_smoke_base_path "$tmp_dir"
+use_full_selection "${tmp_dir}"
 
 home_dir="${tmp_dir}/home"
 stub_dir="${tmp_dir}/stubs"

@@ -65,6 +65,14 @@ set_smoke_base_path() {
     fi
 }
 
+# Select every top-level group, so that agent sync keeps every element of
+# the test inventories. Write the env file in DIR and export its path.
+use_full_selection() {
+    DOTFILES_ENV_FILE="$1/all.env"
+    export DOTFILES_ENV_FILE
+    printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
+}
+
 # Print the absolute path of a host Python that reads the install tree.
 smoke_tree_python() {
     local candidate

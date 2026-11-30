@@ -15,6 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 set_smoke_base_path "$tmp_dir"
+use_full_selection "${tmp_dir}"
 
 home_dir="${tmp_dir}/home"
 manifest="${tmp_dir}/plugin-manifest.json"

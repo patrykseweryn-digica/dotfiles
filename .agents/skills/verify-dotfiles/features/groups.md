@@ -3,11 +3,10 @@
 `config/install-tree.toml` declares the install tree. A machine selects
 paths in it: `DOTFILES_SELECTION` in the local env file. `install`,
 `sync`, `upgrade`, `status`, `core-tools.sh`, `agent-tools.sh`,
-`managed-links.sh`, `state-plan.sh`, and `sync-agents.sh` state plans
-select every step, phase, category, tool, and link by install tree path
-via one shared `install-tree.py resolve` call and report skipped elements
-with `<path>` and `not selected`. Per-skill, per-plugin, and per-MCP
-filtering belongs to `#110`.
+`managed-links.sh`, `state-plan.sh`, and `sync-agents.sh` select every
+step, phase, category, tool, link, skill, plugin, and MCP server by
+install tree path via one shared `install-tree.py resolve` call and
+report skipped elements with `<path>` and their reason.
 
 ## Sub-features
 
@@ -73,9 +72,16 @@ filtering belongs to `#110`.
   `install-tree.py resolve` call across child planners and pass when only
   `SKIP` rows remain.
 - `sync` and `upgrade` run required `core-tools` and `dev/runtimes/node`
-  (`agent-tools`), skip unselected agent phases (`Pi packages`, `skills`,
-  `plugin membership`, `plugin versions`) by install tree path with
-  `<path>` and `not selected`, and print plan `SKIP` rows in default output.
+  (`agent-tools`). They print plan `SKIP` rows in default output.
+- `sync-agents.sh` selects each skill (`agents/skills/<author>/<skill>`),
+  plugin (`agents/plugins/<marketplace>/<plugin>`), and MCP server
+  (`agents/mcp/<server>`) by path for Claude, Codex, and Pi.
+  `install-tree.py agents` writes the selected copies of the inventories.
+- Apply removes an installed element that the selection excludes.
+  Status reports it as `UPDATE` with `not selected: <name>` until then.
+- A new skill under a selected author branch installs on the next sync or
+  upgrade. `DOTFILES_SELECTION` stays unchanged.
+- Skipped branches and elements print `<path>` and their reason.
 - `tree`: `uv run --no-project --script scripts/install-tree.py json`
   prints the tree as JSON for jq. The same command with `check` compares
   the tree with the inventories. `--root <dir>` checks another checkout.
@@ -163,10 +169,12 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 ## Gotchas
 
 - `just disable` does not remove installed elements or links.
-- Per-skill, per-plugin, and per-MCP filtering (`#110`) and dependency
-  skips (`#111`) are not yet enforced during install, sync, upgrade, or
-  status; branch-level paths (`agents/skills`, `agents/plugins`,
-  `agents/mcp`) gate those categories as a whole.
+- Dependency skips (`#111`) are not yet enforced during install, sync,
+  upgrade, or status.
+- Apply does not remove a Codex remote plugin that the selection excludes.
+  The Codex account owns it; remove it in Codex.
+- An unselected category (`agents/skills`, `agents/plugins`, `agents/mcp`)
+  keeps its installed elements, like `just disable`.
 - The fixtures do not prove real downloads on a Raspberry Pi. Run
   `just sync` and `just status` on the machine and record the result.
 - Smoke scripts that call real planners must set `DOTFILES_ENV_FILE` to a

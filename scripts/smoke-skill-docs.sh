@@ -12,6 +12,7 @@ fail() {
 
 task_dir="$(mktemp -d)"
 trap 'rm -rf "$task_dir"' EXIT
+use_full_selection "${task_dir}"
 mkdir -p "$task_dir/bin"
 # A fixture lock entry; the doc lives next to skills/ in its package.
 doc_url='https://api.github.com/repos/example/kit/contents/pack/docs/'
