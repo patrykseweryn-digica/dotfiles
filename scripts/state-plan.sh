@@ -117,8 +117,9 @@ plan_tools() {
 }
 
 plan_links() {
-    local rows skipped source target path root link
+    local rows skipped source target path root link retired
     local broken_managed="" broken_skills="" managed_list="" skills_list=""
+    local retired_list=""
 
     rows="$(managed_link_rows selected)" || return 1
     skipped="$(managed_link_rows skipped)" || return 1
@@ -160,6 +161,16 @@ plan_links() {
 
     managed_list="$(format_plan_list "$broken_managed")"
     skills_list="$(format_plan_list "$broken_skills")"
+    retired="$(retired_link_targets)" || return 1
+    while IFS= read -r link; do
+        [ -n "$link" ] || continue
+        retired_list="${retired_list:+${retired_list}$'\n'}$(short_home_path "$link")"
+    done <<<"$retired"
+    retired_list="$(format_plan_list "$retired_list")"
+    if [ -n "$retired_list" ] && [ -z "$managed_list" ] && [ -z "$skills_list" ]; then
+        printf 'UPDATE\tlinks\tupdate\tRetired links to remove: %s\n' "$retired_list"
+        return 0
+    fi
     if [ -n "$managed_list" ] && [ -n "$skills_list" ]; then
         printf 'FAIL\tlinks\tupdate\tManaged links missing or broken (%s); stale skill links: %s\n' \
             "$managed_list" "$skills_list"

@@ -1381,6 +1381,30 @@ for action in install update; do
     grep -Fq 'fzf' "$nosudo_mise_log" ||
         fail "no-sudo ${action} did not still process non-sudo tools"
 done
+# HAS_SUDO=false wins over the CORE_TOOLS_HAS_SUDO test seam, as in resolve.
+nosudo_sudo_dir="${tmp_dir}/nosudo-sudo"
+mkdir -p "$nosudo_sudo_dir"
+printf '#!/bin/sh\necho "sudo $*" >>"%s/calls"\nexit 1\n' "$nosudo_sudo_dir" \
+    >"${nosudo_sudo_dir}/sudo"
+chmod +x "${nosudo_sudo_dir}/sudo"
+HOME="$nosudo_home" \
+    PATH="${nosudo_sudo_dir}:${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    TOOL_INVENTORY="$nosudo_inv" \
+    MISE_BIN="$nosudo_mise" \
+    NOSUDO_MISE_LOG="$nosudo_mise_log" \
+    NOSUDO_MISE_ROOT="${tmp_dir}/nosudo-mise-root" \
+    DOTFILES_ENV_FILE="$nosudo_env" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+    CORE_TOOLS_HAS_SUDO=true DOTFILES_RUNNER=make \
+    "${DOTFILES_DIR}/scripts/core-tools.sh" install \
+    >"${tmp_dir}/nosudo-seam.log" 2>&1 || {
+    cat "${tmp_dir}/nosudo-seam.log" >&2
+    fail "core-tools install failed with conflicting sudo settings"
+}
+[ ! -e "${nosudo_sudo_dir}/calls" ] ||
+    fail "core-tools ran sudo although HAS_SUDO=false: $(cat "${nosudo_sudo_dir}/calls")"
+expect_log nosudo-seam '[SKIP] gnupg (cli/utils/gnupg): needs sudo' \
+    "core-tools did not skip gnupg with conflicting sudo settings"
 for recipe in sync upgrade; do
     HOME="$nosudo_home" \
         PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
@@ -1438,6 +1462,60 @@ expect_log platform-status \
 reject_log platform-status '.config/ghostty/config' \
     "Linux status planned a Linux Ghostty link"
 echo "[INFO] conditions: platform-only nodes skip with platform reason and no Linux Ghostty link"
+
+# test_linux_ghostty_link_from_an_earlier_setup_is_reported_and_removed
+retired_link="${nosudo_home}/.config/ghostty/config"
+mkdir -p "${retired_link%/*}"
+ln -s "${repo_dir}/config/ghostty/config.ghostty" "$retired_link"
+platform_status() {
+    HOME="$nosudo_home" \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+        DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$platform_env" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${single_stubs}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" status \
+        >"${tmp_dir}/$1.log" 2>&1
+}
+platform_status retired-status || true # Drift makes status exit nonzero.
+expect_log retired-status \
+    '[UPDATE] links: Retired links to remove: ~/.config/ghostty/config' \
+    "Linux status did not report the Ghostty link of an earlier setup"
+platform_apply_links() {
+    HOME="$nosudo_home" DOTFILES_ENV_FILE="$platform_env" \
+        DOTFILES_DIR="$repo_dir" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        bash -c 'source "$1/install.sh" && update_managed_links' _ "$repo_dir" \
+        >"${tmp_dir}/$1.log" 2>&1
+}
+platform_apply_links retired-apply || {
+    cat "${tmp_dir}/retired-apply.log" >&2
+    fail "applying managed links failed"
+}
+[ ! -e "$retired_link" ] && [ ! -L "$retired_link" ] ||
+    fail "applying managed links kept the Ghostty link of an earlier setup"
+expect_log retired-apply "[INFO] Removed retired link: ${retired_link}" \
+    "applying managed links did not name the removed Ghostty link"
+platform_status retired-status-after || {
+    cat "${tmp_dir}/retired-status-after.log" >&2
+    fail "Linux status failed after the retired link was removed"
+}
+reject_log retired-status-after 'Retired links' \
+    "Linux status still reported a removed retired link"
+# A link that the user points elsewhere is not the checkout's to remove.
+ln -s "${tmp_dir}/my-ghostty-config" "$retired_link"
+platform_apply_links retired-apply-user || {
+    cat "${tmp_dir}/retired-apply-user.log" >&2
+    fail "applying managed links failed with a user Ghostty link"
+}
+[ -L "$retired_link" ] ||
+    fail "applying managed links removed a Ghostty link that the user owns"
+rm -f "$retired_link"
+echo "[INFO] links: a Linux Ghostty link from an earlier setup is reported, then removed"
 
 # Element-level agent selection (#110): individual skills, plugins, and MCP
 # servers. The tree and the inventories choose the test elements, so the

@@ -87,10 +87,6 @@ TOOL_TREE_JQ='
             (tool_node.state != "not_selected" and tool_node.state != "condition_unmet")
         else (.group as $group | $groups | split(" ") | index($group) != null)
         end;
-    def tool_chosen:
-        if tool_node != null then tool_node.state != "not_selected"
-        else (.group as $group | $groups | split(" ") | index($group) != null)
-        end;
 '
 
 groups_env_file() {

@@ -292,13 +292,19 @@ install_git_hooks() {
 }
 
 update_managed_links() {
-    local rows source_path target_path
+    local rows retired source_path target_path
 
     ensure_install_dirs
     rows="$(managed_link_rows)" || return 1
     while IFS='|' read -r source_path target_path; do
         deploy_symlink_target "$source_path" "$target_path"
     done <<<"$rows"
+    retired="$(retired_link_targets)" || return 1
+    while IFS= read -r target_path; do
+        [ -n "$target_path" ] || continue
+        rm "$target_path" || return 1
+        echo "[INFO] Removed retired link: $target_path"
+    done <<<"$retired"
 }
 
 install_developer_tools() {

@@ -1,6 +1,7 @@
 #!/bin/bash
 
 MANAGED_LINKS_FILE="${MANAGED_LINKS_FILE:-${DOTFILES_DIR}/config/managed-links.tsv}"
+RETIRED_LINKS_FILE="${RETIRED_LINKS_FILE:-${DOTFILES_DIR}/config/retired-links.tsv}"
 
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
@@ -12,14 +13,7 @@ managed_link_rows() {
     local mode="${1:-selected}" current_platform path platform source target
     local selected state
 
-    case "${DOTFILES_PLATFORM:-${OS:-$(uname -s)}}" in
-    darwin | Darwin) current_platform=darwin ;;
-    linux | Linux) current_platform=linux ;;
-    *)
-        echo "[ERROR] Unsupported managed-link platform" >&2
-        return 1
-        ;;
-    esac
+    current_platform="$(managed_link_platform)" || return 1
     paths_load || return 1
 
     while IFS='|' read -r path platform source target; do
@@ -55,4 +49,34 @@ managed_link_rows() {
             ;;
         esac
     done <"$MANAGED_LINKS_FILE"
+}
+
+# Print darwin or linux for the link rows of this machine.
+managed_link_platform() {
+    case "${DOTFILES_PLATFORM:-${OS:-$(uname -s)}}" in
+    darwin | Darwin) echo darwin ;;
+    linux | Linux) echo linux ;;
+    *)
+        echo "[ERROR] Unsupported managed-link platform" >&2
+        return 1
+        ;;
+    esac
+}
+
+# Print the absolute target of each retired link of this platform that
+# still points into the checkout.
+retired_link_targets() {
+    local current_platform platform source target
+    current_platform="$(managed_link_platform)" || return 1
+    [ -f "$RETIRED_LINKS_FILE" ] || return 0
+    while IFS='|' read -r platform source target; do
+        case "$platform" in
+        \#* | "") continue ;;
+        esac
+        [ "$platform" = all ] || [ "$platform" = "$current_platform" ] || continue
+        if [ "$(readlink "${HOME}/${target}" 2>/dev/null)" = \
+            "${DOTFILES_DIR}/${source}" ]; then
+            printf '%s\n' "${HOME}/${target}"
+        fi
+    done <"$RETIRED_LINKS_FILE"
 }

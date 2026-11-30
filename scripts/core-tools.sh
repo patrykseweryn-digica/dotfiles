@@ -416,11 +416,13 @@ write_completions() {
     [ "$failed" = false ]
 }
 
+# HAS_SUDO wins over the CORE_TOOLS_HAS_SUDO test seam, as in the install
+# tree resolver, so a node it skips for sudo never installs.
 sudo_available() {
-    if [ -n "${CORE_TOOLS_HAS_SUDO:-}" ]; then
-        [ "$CORE_TOOLS_HAS_SUDO" = true ]
-    elif [ -n "${HAS_SUDO:-}" ]; then
+    if [ -n "${HAS_SUDO:-}" ]; then
         [ "$HAS_SUDO" = true ]
+    elif [ -n "${CORE_TOOLS_HAS_SUDO:-}" ]; then
+        [ "$CORE_TOOLS_HAS_SUDO" = true ]
     else
         command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null
     fi

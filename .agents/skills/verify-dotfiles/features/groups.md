@@ -57,6 +57,11 @@ report skipped elements with `<path>` and their reason.
   and the administrator command (`admin_command`) when missing while
   continuing with exit 0, and platform-only nodes skip with `macOS only`
   or `Linux only`. Linux omits the Ghostty config link; macOS keeps it.
+  `HAS_SUDO` wins over the `CORE_TOOLS_HAS_SUDO` test seam.
+- `retired links`: `config/retired-links.tsv` lists links that an earlier
+  setup created, such as the Linux Ghostty link. Applying managed links
+  removes each one that still points into the checkout. `status` reports
+  it as `UPDATE` until then. A link that points elsewhere stays.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
   installs `uv` first on a machine with neither. Smoke tests link a host
   Python 3.11 or newer into `SMOKE_BASE_PATH`.
