@@ -1,0 +1,89 @@
+name: Auto-merge green PRs
+
+on:
+  workflow_run:
+    workflows: ["Repository checks"]
+    types: [completed]
+  pull_request:
+    types: [labeled]
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'pull_request' &&
+       github.event.label.name == 'auto-merge' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Merge eligible pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            pr=$(gh pr list -R "$GITHUB_REPOSITORY" \
+              --head "$RUN_BRANCH" --state open \
+              --json number,state,headRefOid,isDraft,labels,mergeable \
+              --jq "[.[] | select(.headRefOid == \"$RUN_SHA\")][0] // empty")
+          else
+            pr=$(gh pr view "$PR_NUMBER" -R "$GITHUB_REPOSITORY" \
+              --json number,state,headRefOid,isDraft,labels,mergeable)
+          fi
+          [ -n "$pr" ] || exit 0
+
+          num=$(jq -r '.number' <<<"$pr")
+          for _ in 1 2 3; do
+            mergeable=$(jq -r '.mergeable' <<<"$pr")
+            [ "$mergeable" != "UNKNOWN" ] && break
+            sleep 5
+            pr=$(gh pr view "$num" -R "$GITHUB_REPOSITORY" \
+              --json number,state,headRefOid,isDraft,labels,mergeable)
+          done
+
+          state=$(jq -r '.state' <<<"$pr")
+          head_sha=$(jq -r '.headRefOid' <<<"$pr")
+          draft=$(jq -r '.isDraft' <<<"$pr")
+          mergeable=$(jq -r '.mergeable' <<<"$pr")
+          has_auto=$(jq -r '[.labels[].name] | index("auto-merge") != null' <<<"$pr")
+          needs_human=$(jq -r '[.labels[].name] | index("ready-for-human") != null' <<<"$pr")
+
+          if [ "$state" != "OPEN" ] || [ "$draft" != "false" ] || \
+             [ "$has_auto" != "true" ] || [ "$needs_human" != "false" ]; then
+            echo "Skipping PR #${num}: not eligible for auto-merge."
+            exit 0
+          fi
+
+          if [ "$mergeable" = "CONFLICTING" ]; then
+            echo "Skipping PR #${num}: merge conflicts present."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            conclusion=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/check.yml/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
+              --jq '[.workflow_runs | sort_by(.created_at) | last | .conclusion // "none"][0]')
+            if [ "$conclusion" != "success" ]; then
+              echo "Skipping PR #${num}: latest Repository checks conclusion is '${conclusion}'."
+              exit 0
+            fi
+          fi
+
+          gh pr merge "$num" -R "$GITHUB_REPOSITORY" --squash --delete-branch

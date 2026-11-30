@@ -63,6 +63,7 @@
 - Commits: Conventional Commits (`feat|fix|refactor|build|ci|chore|docs|style|perf|test`).
 - Commit helper on PATH: `committer` (bash). Prefer it; if repo has `./scripts/committer`, use that.
 - Push any branch except `main` and `master` to open or update a pull request.
+- When opening a routine pull request in a repository with an `auto-merge` label, pass `--label auto-merge`; use `--label ready-for-human` instead when human verification is required.
 - Before pushing `main` or `master`, use AskUserQuestion and wait for approval.
 
 ## Tech Stack

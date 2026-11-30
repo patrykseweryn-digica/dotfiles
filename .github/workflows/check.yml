@@ -103,27 +103,57 @@ jobs:
   upstream-skills:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - name: Check whether skill files changed
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
+            --jq '.[].filename')
+          if printf '%s\n' "$changed" | grep -Eq \
+            '^(\.agents/skill-lock\.json|sync-agents\.sh|\.github/workflows/check\.yml)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping upstream-skills: no skill lock or sync changes in PR #${PR_NUMBER}."
+          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.scope.outputs.run == 'true'
         with:
           persist-credentials: false
       - name: Read Node policy
+        if: steps.scope.outputs.run == 'true'
         id: node-policy
         run: |
           policy=$(sed -n 's/^node = "\([^"]*\)"$/\1/p' config/mise/config.toml)
           test "$policy" = lts
           echo "version=${policy}/*" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: ${{ steps.node-policy.outputs.version }}
           check-latest: true
       - name: Install skill preflight tools
+        if: steps.scope.outputs.run == 'true'
         run: |
           sudo apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any \
             update
           sudo apt-get -o Acquire::Retries=5 install -y jq
           npm install --global skills@latest
       - name: Resolve current upstream skills
+        if: steps.scope.outputs.run == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./sync-agents.sh skills-preflight
