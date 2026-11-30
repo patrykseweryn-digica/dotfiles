@@ -48,11 +48,16 @@ filtering belongs to `#110`.
   an excluded required node, or an invalid old setting before any change:
   before install steps, the sync fetch, machine planning and env writes.
 - `facts`: `screen` means an installed graphical session
-  (`/usr/share/xsessions` or `/usr/share/wayland-sessions`); macOS always
-  has one. `sudo` uses `HAS_SUDO` or `sudo -n true`. Tests replace them
-  with `DOTFILES_SCREEN=yes|no`, `HAS_SUDO=true|false` and
-  `DOTFILES_PLATFORM=linux|darwin`. Facts change only the status display
-  so far.
+  (`/usr/share/xsessions` or `/usr/share/wayland-sessions`), ignoring SSH
+  session env vars; macOS always has one. `sudo` uses `HAS_SUDO` or
+  `sudo -n true` (macOS Homebrew tools such as `gnupg` do not require
+  sudo). Tests replace them with `DOTFILES_SCREEN=yes|no`,
+  `HAS_SUDO=true|false` and `DOTFILES_PLATFORM=linux|darwin`. `install`,
+  `sync`, `upgrade`, and `status` enforce `ConditionUnmet`: screen-only
+  nodes skip with `needs a screen`, sudo-only nodes skip with `needs sudo`
+  and the administrator command (`admin_command`) when missing while
+  continuing with exit 0, and platform-only nodes skip with `macOS only`
+  or `Linux only`. Linux omits the Ghostty config link; macOS keeps it.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
   installs `uv` first on a machine with neither. Smoke tests link a host
   Python 3.11 or newer into `SMOKE_BASE_PATH`.
@@ -158,10 +163,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 ## Gotchas
 
 - `just disable` does not remove installed elements or links.
-- Per-skill, per-plugin, and per-MCP filtering (`#110`) and condition or
-  dependency skips (`#109`, `#111`) are not yet enforced during install,
-  sync, upgrade, or status; branch-level paths (`agents/skills`,
-  `agents/plugins`, `agents/mcp`) gate those categories as a whole.
+- Per-skill, per-plugin, and per-MCP filtering (`#110`) and dependency
+  skips (`#111`) are not yet enforced during install, sync, upgrade, or
+  status; branch-level paths (`agents/skills`, `agents/plugins`,
+  `agents/mcp`) gate those categories as a whole.
 - The fixtures do not prove real downloads on a Raspberry Pi. Run
   `just sync` and `just status` on the machine and record the result.
 - Smoke scripts that call real planners must set `DOTFILES_ENV_FILE` to a

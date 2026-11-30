@@ -12,11 +12,14 @@ also make it fail.
 - `regression` catches new missing links, config and required tools.
 - `diagnostics` bounds output and omits raw config diffs.
 - `skip` reports every constraint without failing status, sync, or upgrade,
-  including elements of unselected install tree paths with `<path>` and
-  `not selected` ([groups](groups.md)). `doctor.sh` resolves the selection
-  once before planning and fails with exit 1 and stderr naming any invalid
-  path before running adapters. `bash scripts/smoke-groups.sh` drives the
-  path skips and invalid selections; `smoke-doctor.sh` selects every group.
+  distinguishing unselected install tree paths (`<path>: not selected`)
+  from unmet machine conditions (`needs a screen`, `needs sudo (run: ...)`,
+  `macOS only`, `Linux only`) via `links`, `tools`, and `conditions` rows
+  ([groups](groups.md)). `doctor.sh` resolves the selection once before
+  planning and fails with exit 1 and stderr naming any invalid path before
+  running adapters. `bash scripts/smoke-groups.sh` drives path skips,
+  condition skips (headless Linux, screened SSH, `HAS_SUDO=false`, Linux
+  vs Darwin), and invalid selections; `smoke-doctor.sh` selects every group.
 
 ## How to get to it (user POV)
 

@@ -52,6 +52,13 @@ generate_check_out="$(install_tree generate links --check)" ||
     fail "generate links --check must pass on this checkout"
 [ -z "$generate_check_out" ] ||
     fail "generate links --check must print nothing on match: ${generate_check_out}"
+generated_links="$(install_tree generate links)" ||
+    fail "generate links failed on this checkout"
+grep -qF 'shell/terminal/ghostty|darwin|config/ghostty/config.ghostty|' <<<"$generated_links" ||
+    fail "generate links must keep the macOS Ghostty link"
+if grep -qF '|linux|config/ghostty/config.ghostty|' <<<"$generated_links"; then
+    fail "generate links must omit the Linux Ghostty link"
+fi
 
 # Resolve every node once through the public JSON boundary.
 DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=false \
@@ -91,6 +98,35 @@ jq -e '
     | .state == "condition_unmet" and .reason == "needs a screen"
 ' "${tmp_dir}/resolved.json" >/dev/null ||
     fail "resolve did not return the unmet screen condition"
+jq -e '
+    .nodes[] | select(.path == "cli/utils/gnupg")
+    | .admin_command as $cmd
+    | .state == "condition_unmet"
+        and ($cmd | type == "string" and startswith("sudo "))
+        and (.reason | contains("needs sudo") and contains($cmd))
+' "${tmp_dir}/resolved.json" >/dev/null ||
+    fail "resolve did not return admin_command for Linux gnupg without sudo"
+jq -e '
+    .nodes[] | select(.path == "cli/utils/xclip")
+    | .admin_command as $cmd
+    | .state == "condition_unmet"
+        and ($cmd | type == "string" and startswith("sudo "))
+        and (.reason | contains("needs sudo") and contains($cmd))
+' "${tmp_dir}/resolved.json" >/dev/null ||
+    fail "resolve did not return admin_command for Linux xclip without sudo"
+
+DOTFILES_PLATFORM=darwin DOTFILES_SCREEN=yes HAS_SUDO=false \
+    install_tree resolve --selection '' \
+    >"${tmp_dir}/darwin.json"
+jq -e '
+    (.nodes[] | select(.path == "cli/utils/gnupg") | .state == "selected")
+    and (.nodes[] | select(.path == "cli/utils/xclip")
+        | .state == "condition_unmet" and .reason == "Linux only"
+            and (has("admin_command") | not))
+    and (.nodes[] | select(.path == "shell/terminal/gnome-terminal")
+        | .state == "condition_unmet" and .reason == "Linux only")
+' "${tmp_dir}/darwin.json" >/dev/null ||
+    fail "resolve did not enforce Darwin conditions cleanly"
 
 DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
     install_tree resolve --selection editors/vscode \

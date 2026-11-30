@@ -268,9 +268,12 @@ def describe_state(state):
     if isinstance(state, NotSelected):
         return "not_selected", "not selected"
     if isinstance(state, ConditionUnmet):
-        return "condition_unmet", ", ".join(
+        reason = ", ".join(
             CONDITION_TEXT[condition] for condition in state.conditions
         )
+        if state.admin_command:
+            reason = f"{reason} (run: {state.admin_command})"
+        return "condition_unmet", reason
     if isinstance(state, DependencyUnmet):
         return "dependency_unmet", f"requires {state.dependency}"
     raise TypeError(f"Unknown resolution state: {state!r}")
@@ -283,11 +286,14 @@ def resolved_payload(resolved):
         name, reason = describe_state(resolution.state)
         entry = {
             "path": resolution.node.path,
+            "label": resolution.node.label,
             "state": name,
             "reason": reason,
             "chosen_elements": resolution.chosen_elements,
             "total_elements": resolution.total_elements,
         }
+        if isinstance(resolution.state, ConditionUnmet) and resolution.state.admin_command:
+            entry["admin_command"] = resolution.state.admin_command
         if resolution.node.tools:
             entry["tools"] = list(resolution.node.tools)
         if resolution.node.links:

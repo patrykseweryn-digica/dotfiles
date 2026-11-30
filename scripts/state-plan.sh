@@ -215,6 +215,22 @@ plan_node() {
     esac
 }
 
+# Report selected element nodes skipped by an unmet machine condition when no
+# tool or current-platform link row already reported them.
+plan_conditions() {
+    local skipped_links_json
+    skipped_links_json="$(
+        managed_link_rows skipped | awk -F '|' '$1 != "" { print $1 }' |
+            jq -R -s 'split("\n") | map(select(length > 0)) | unique'
+    )" || return 1
+    jq -r --argjson link_paths "$skipped_links_json" '
+        .nodes[] |
+        select(.total_elements == 0 and .state == "condition_unmet") |
+        select((has("tools") | not) and ((.path as $p | $link_paths | index($p)) == null)) |
+        "SKIP\tconditions\tnone\t" + .label + " (" + .path + "): " + .reason
+    ' <<<"$DOTFILES_RESOLVED_JSON"
+}
+
 plan_platform() {
     local os arch
     os="$(uname -s)"
@@ -268,6 +284,7 @@ plan_all() {
     fi
 
     plan_links || return
+    plan_conditions || return
     plan_groups || return
     plan_shell || return
     plan_node || return

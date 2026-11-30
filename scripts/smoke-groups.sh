@@ -69,7 +69,7 @@ Darwin)
     vscode_settings_target='Library/Application Support/Code/User/settings.json'
     ;;
 *)
-    ghostty_target='.config/ghostty/config'
+    ghostty_target=''
     vscode_settings_target='.config/Code/User/settings.json'
     ;;
 esac
@@ -107,6 +107,7 @@ run_install() {
         CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
         GROUPS_TEST_REPO="$DOTFILES_DIR" \
         DOTFILES_ENV_FILE="${tmp_dir}/${case_name}.env" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
         DOTFILES_SKIP_SSH=true \
         "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" install \
         >"${tmp_dir}/install.log" 2>&1
@@ -123,10 +124,17 @@ reject_log() {
     fi
 }
 
-all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+if [ "$(uname -s)" = Darwin ]; then
+    all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+macos-apps tmux-plugins firstmate agent-apps agent-config'
+    core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+tmux-plugins'
+else
+    all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
 terminal-colors macos-apps tmux-plugins firstmate agent-apps agent-config'
-core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+    core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
 terminal-colors tmux-plugins'
+fi
 
 for case_name in none core all unknown required old-unknown old-no-core; do
     mkdir -p "${tmp_dir}/${case_name}-home"
@@ -141,10 +149,18 @@ for name in $all_steps; do
     grep -Fx "step $name" "$calls" >/dev/null ||
         fail "install with all groups skipped step: $name"
 done
-for target in .zshrc .claude/CLAUDE.md "$ghostty_target" "$vscode_settings_target"; do
+for target in .zshrc .claude/CLAUDE.md "$vscode_settings_target"; do
     [ -L "${tmp_dir}/all-home/${target}" ] ||
         fail "install with all groups omitted link: $target"
 done
+if [ -n "$ghostty_target" ]; then
+    [ -L "${tmp_dir}/all-home/${ghostty_target}" ] ||
+        fail "install with all groups omitted link: $ghostty_target"
+else
+    [ ! -e "${tmp_dir}/all-home/.config/ghostty/config" ] &&
+        [ ! -L "${tmp_dir}/all-home/.config/ghostty/config" ] ||
+        fail "Linux install unexpectedly created .config/ghostty/config"
+fi
 reject_log install 'not selected' "install with all groups skipped a path"
 echo "[INFO] install: all groups install every element"
 
@@ -169,9 +185,14 @@ for case_name in core none; do
         fi
     done
     home="${tmp_dir}/${case_name}-home"
-    for target in .zshrc "$ghostty_target"; do
-        [ -L "${home}/${target}" ] || fail "$case_name install omitted ${target}"
-    done
+    [ -L "${home}/.zshrc" ] || fail "$case_name install omitted .zshrc"
+    if [ -n "$ghostty_target" ]; then
+        [ -L "${home}/${ghostty_target}" ] || fail "$case_name install omitted ${ghostty_target}"
+    else
+        [ ! -e "${home}/.config/ghostty/config" ] &&
+            [ ! -L "${home}/.config/ghostty/config" ] ||
+            fail "$case_name Linux install created .config/ghostty/config"
+    fi
     for target in .claude/CLAUDE.md .codex/AGENTS.md "$vscode_settings_target"; do
         [ ! -e "${home}/${target}" ] && [ ! -L "${home}/${target}" ] ||
             fail "$case_name install created unselected link: $target"
@@ -956,6 +977,7 @@ run_group_command() {
         CALLS_LOG="$calls" GROUPS_CASE=command \
         GROUPS_TEST_REPO="$DOTFILES_DIR" \
         DOTFILES_ENV_FILE="$group_env" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
         DOTFILES_SKIP_SSH=true \
         "${group_launcher[@]}" \
         "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" "$@" \
@@ -1187,5 +1209,234 @@ fi
 expect_log group 'Run: make install' \
     "make enable without an env file did not name the next step"
 echo "[INFO] group commands: invalid commands change nothing"
+
+# Condition enforcement (#109): screen, sudo, and platform conditions.
+# test_headless_linux_skips_screen_nodes_and_ssh_with_screen_updates_terminal
+cond_env="${tmp_dir}/conditions.env"
+write_env "$cond_env" 'DOTFILES_SELECTION=editors/vscode'
+cond_home="${tmp_dir}/cond-home"
+mkdir -p "${cond_home}/.local/bin"
+ln -sf "${single_stubs}/mise" "${cond_home}/.local/bin/mise"
+printf '#!/bin/sh\necho "v24.0.0"\n' >"${cond_home}/.local/bin/node"
+chmod +x "${cond_home}/.local/bin/node"
+(
+    export HOME="$cond_home" DOTFILES_ENV_FILE="$cond_env"
+    export DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=true
+    export PATH="${single_stubs}:${SMOKE_BASE_PATH}"
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    update_managed_links >/dev/null
+    configure_mise_env_profile >/dev/null
+)
+[ ! -e "${cond_home}/.config/Code/User/settings.json" ] &&
+    [ ! -L "${cond_home}/.config/Code/User/settings.json" ] ||
+    fail "headless Linux linked screen-only editors/vscode/settings"
+HOME="$cond_home" \
+    PATH="${cond_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=true \
+    DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$cond_env" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" status \
+    >"${tmp_dir}/headless-status.log" 2>&1 || {
+    cat "${tmp_dir}/headless-status.log" >&2
+    fail "headless Linux status failed"
+}
+expect_log headless-status \
+    '[SKIP] conditions: JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts (shell/terminal/fonts): needs a screen' \
+    "headless status did not skip shell/terminal/fonts with needs a screen"
+expect_log headless-status \
+    '[SKIP] links: .config/Code/User/settings.json (editors/vscode/settings): needs a screen' \
+    "headless status did not skip editors/vscode/settings with needs a screen"
+expect_log headless-status \
+    '[SKIP] links: .claude/CLAUDE.md (agents/config/claude): not selected' \
+    "headless status did not distinguish not selected from condition_unmet"
+HOME="$cond_home" \
+    PATH="${cond_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=true \
+    DOTFILES_DIR="$checkout" DOTFILES_ENV_FILE="$cond_env" \
+    UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+    INSTALL_SCRIPT="${repo_dir}/install.sh" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" sync \
+    >"${tmp_dir}/headless-sync.log" 2>&1 || {
+    cat "${tmp_dir}/headless-sync.log" >&2
+    fail "headless Linux sync failed"
+}
+expect_log headless-sync \
+    '[SKIP] conditions: JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts (shell/terminal/fonts): needs a screen' \
+    "headless sync did not skip shell/terminal/fonts with needs a screen"
+expect_log headless-sync '[RESULT] PASS' "headless sync did not pass"
+
+# With DOTFILES_SCREEN=yes over SSH (empty DISPLAY), shell/terminal updates normally.
+: >"$calls"
+mkdir -p "${tmp_dir}/ssh-screen-home"
+SSH_CONNECTION="10.0.0.1 12345 10.0.0.2 22" SSH_TTY="/dev/pts/0" DISPLAY="" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes \
+    HOME="${tmp_dir}/ssh-screen-home" \
+    PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" GROUPS_CASE=ssh-screen \
+    GROUPS_TEST_REPO="$DOTFILES_DIR" \
+    DOTFILES_ENV_FILE="$cond_env" \
+    DOTFILES_SKIP_SSH=true \
+    "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" install \
+    >"${tmp_dir}/ssh-screen-install.log" 2>&1 || {
+    cat "${tmp_dir}/ssh-screen-install.log" >&2
+    fail "screened SSH install failed"
+}
+grep -Fx 'step fonts' "$calls" >/dev/null ||
+    fail "screened SSH install skipped shell/terminal/fonts"
+grep -Fx 'step terminal-colors' "$calls" >/dev/null ||
+    fail "screened SSH install skipped shell/terminal/gnome-terminal"
+[ -L "${tmp_dir}/ssh-screen-home/.config/Code/User/settings.json" ] ||
+    fail "screened SSH install did not link editors/vscode/settings"
+echo "[INFO] conditions: headless Linux skips screen nodes; screened SSH updates terminal"
+
+# test_no_sudo_skips_sudo_nodes_with_admin_command
+nosudo_env="${tmp_dir}/nosudo.env"
+write_env "$nosudo_env" 'DOTFILES_SELECTION='
+nosudo_home="${tmp_dir}/nosudo-home"
+nosudo_inv="${tmp_dir}/nosudo-tools.json"
+jq '(.tools[] | select(.name == "gnupg")).commands = ["gpg-missing-fixture"]
+    | (.tools[] | select(.name == "xclip")).commands = ["xclip-missing-fixture"]' \
+    "${DOTFILES_DIR}/.agents/tool-versions.json" >"$nosudo_inv"
+nosudo_mise="${tmp_dir}/nosudo-mise"
+nosudo_mise_log="${tmp_dir}/nosudo-mise.log"
+: >"$nosudo_mise_log"
+cat >"$nosudo_mise" <<'STUB'
+#!/bin/bash
+printf 'mise %s\n' "$*" >>"$NOSUDO_MISE_LOG"
+while [ "${1:-}" = "--cd" ]; do shift 2; done
+case "${1:-}" in
+which)
+    if [ "${2:-}" = node ]; then
+        printf '%s\n' "$HOME/.local/bin/node"
+    fi
+    exit 0
+    ;;
+env)
+    if [ "${2:-}" = "--json" ]; then
+        exit 1
+    fi
+    printf 'export PATH="%s:$PATH"\n' "$HOME/.local/bin"
+    ;;
+ls) exit 1 ;;
+where) echo "$NOSUDO_MISE_ROOT" ;;
+exec)
+    shift
+    [ "${1:-}" != "--" ] || shift
+    case "${1:-}" in
+    git) exit 0 ;;
+    tldr) exit 0 ;;
+    *) printf '#compdef %s v1\n' "$1" ;;
+    esac
+    ;;
+*) exit 0 ;;
+esac
+STUB
+chmod +x "$nosudo_mise"
+mkdir -p "${nosudo_home}/.local/bin" "${tmp_dir}/nosudo-mise-root/completions"
+printf '#compdef zoxide v1\n' >"${tmp_dir}/nosudo-mise-root/completions/_zoxide"
+ln -sf "$nosudo_mise" "${nosudo_home}/.local/bin/mise"
+printf '#!/bin/sh\necho "v24.0.0"\n' >"${nosudo_home}/.local/bin/node"
+chmod +x "${nosudo_home}/.local/bin/node"
+(
+    export HOME="$nosudo_home" DOTFILES_ENV_FILE="$nosudo_env"
+    export DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false
+    export PATH="${single_stubs}:${SMOKE_BASE_PATH}"
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    update_managed_links >/dev/null
+    configure_mise_env_profile >/dev/null
+)
+for action in install update; do
+    : >"$nosudo_mise_log"
+    HOME="$nosudo_home" \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        TOOL_INVENTORY="$nosudo_inv" \
+        MISE_BIN="$nosudo_mise" \
+        NOSUDO_MISE_LOG="$nosudo_mise_log" \
+        NOSUDO_MISE_ROOT="${tmp_dir}/nosudo-mise-root" \
+        DOTFILES_ENV_FILE="$nosudo_env" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+        DOTFILES_RUNNER=make \
+        "${DOTFILES_DIR}/scripts/core-tools.sh" "$action" \
+        >"${tmp_dir}/nosudo-${action}.log" 2>&1 || {
+        cat "${tmp_dir}/nosudo-${action}.log" >&2
+        fail "no-sudo core-tools ${action} failed"
+    }
+    grep -Eq '^\[SKIP\] gnupg \(cli/utils/gnupg\): needs sudo \(run: sudo .+ gnupg2?\)$' \
+        "${tmp_dir}/nosudo-${action}.log" ||
+        fail "no-sudo ${action} did not print admin command for gnupg"
+    grep -Eq '^\[SKIP\] xclip \(cli/utils/xclip\): needs sudo \(run: sudo .+ xclip\)$' \
+        "${tmp_dir}/nosudo-${action}.log" ||
+        fail "no-sudo ${action} did not print admin command for xclip"
+    grep -Fq 'fzf' "$nosudo_mise_log" ||
+        fail "no-sudo ${action} did not still process non-sudo tools"
+done
+for recipe in sync upgrade; do
+    HOME="$nosudo_home" \
+        PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+        TOOL_INVENTORY="$nosudo_inv" \
+        MISE_BIN="$nosudo_mise" \
+        NOSUDO_MISE_LOG="$nosudo_mise_log" \
+        NOSUDO_MISE_ROOT="${tmp_dir}/nosudo-mise-root" \
+        DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+        DOTFILES_DIR="$checkout" DOTFILES_ENV_FILE="$nosudo_env" \
+        UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${repo_dir}/install.sh" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        CORE_TOOLS="${repo_dir}/scripts/core-tools.sh" \
+        SYNC_AGENTS="${single_stubs}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
+        >"${tmp_dir}/nosudo-${recipe}.log" 2>&1 || {
+        cat "${tmp_dir}/nosudo-${recipe}.log" >&2
+        fail "no-sudo ${recipe} failed"
+    }
+    grep -Eq 'gnupg \(cli/utils/gnupg\): needs sudo \(run: sudo .+ gnupg2?\)' \
+        "${tmp_dir}/nosudo-${recipe}.log" ||
+        fail "no-sudo ${recipe} did not print admin command for gnupg"
+    grep -Eq 'xclip \(cli/utils/xclip\): needs sudo \(run: sudo .+ xclip\)' \
+        "${tmp_dir}/nosudo-${recipe}.log" ||
+        fail "no-sudo ${recipe} did not print admin command for xclip"
+    expect_log "nosudo-${recipe}" '[RESULT] PASS' "no-sudo ${recipe} did not pass"
+done
+echo "[INFO] conditions: HAS_SUDO=false skips sudo nodes with admin command and continues"
+
+# test_platform_nodes_skip_on_other_platform
+platform_env="${tmp_dir}/platform.env"
+write_env "$platform_env" 'DOTFILES_SELECTION=apps'
+HOME="$nosudo_home" \
+    PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+    DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$platform_env" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" status \
+    >"${tmp_dir}/platform-status.log" 2>&1 || {
+    cat "${tmp_dir}/platform-status.log" >&2
+    fail "Linux platform status failed"
+}
+expect_log platform-status \
+    '[SKIP] conditions: Ghostty config (shell/terminal/ghostty): macOS only' \
+    "Linux status did not skip darwin-only Ghostty config with macOS only"
+expect_log platform-status \
+    '[SKIP] conditions: Ghostty (apps/dev/ghostty): macOS only' \
+    "Linux status did not skip darwin-only apps/dev/ghostty with macOS only"
+reject_log platform-status '.config/ghostty/config' \
+    "Linux status planned a Linux Ghostty link"
+echo "[INFO] conditions: platform-only nodes skip with platform reason and no Linux Ghostty link"
 
 echo "[INFO] Install group smoke test passed (external installers simulated)"

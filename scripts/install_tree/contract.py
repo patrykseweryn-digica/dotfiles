@@ -409,6 +409,12 @@ def _build_tree(root: Path) -> tuple[list[_RawNode], list[str]]:
     return nodes, errors
 
 
+_SYSTEM_PACKAGES: dict[str, dict[str, str]] = {
+    "gnupg": {"apt": "gnupg", "brew": "gnupg", "dnf": "gnupg2", "pacman": "gnupg"},
+    "xclip": {"apt": "xclip", "dnf": "xclip", "pacman": "xclip"},
+}
+
+
 def _inventories(root: Path) -> dict[str, tuple[str, list[str]]]:
     tools_json = _json_object(root, _TOOLS)
     tools_value = tools_json.get("tools")
@@ -418,7 +424,15 @@ def _inventories(root: Path) -> dict[str, tuple[str, list[str]]]:
     for value in tools_value:
         if not isinstance(value, dict) or not isinstance(value.get("name"), str):
             raise _invalid_json(_TOOLS)
-        tools.append(cast(str, value["name"]))
+        name = cast(str, value["name"])
+        tools.append(name)
+        packages = value.get("packages")
+        if value.get("scope") == "system" and isinstance(packages, dict):
+            _SYSTEM_PACKAGES[name] = {
+                k: v
+                for k, v in packages.items()
+                if isinstance(k, str) and isinstance(v, str)
+            }
     links = []
     for line in (root / _LINKS).read_text().splitlines():
         if line and not line.startswith("#"):
@@ -598,8 +612,9 @@ class TreeResolver:
         for element in elements:
             if not self.chosen(element):
                 continue
+            node = self.tree.by_path[element]
             conditions = self.collect_conditions(element)
-            if any(not _condition_met(condition, facts) for condition in conditions):
+            if _unmet_conditions(node, conditions, facts):
                 continue
             requires = self.collect_requires(element)
             if all(self.usable(other, facts, visiting) for other in requires):
@@ -657,6 +672,63 @@ def _condition_met(condition: Condition, facts: MachineFacts) -> bool:
     }[condition]
 
 
+def _darwin_no_sudo_tools(node: InstallNode) -> bool:
+    return bool(node.tools) and all(
+        bool(_SYSTEM_PACKAGES.get(tool, {}).get("brew")) for tool in node.tools
+    )
+
+
+def _unmet_conditions(
+    node: InstallNode,
+    conditions: tuple[Condition, ...],
+    facts: MachineFacts,
+) -> tuple[Condition, ...]:
+    unmet: list[Condition] = []
+    for condition in conditions:
+        if (
+            condition is Condition.SUDO
+            and facts.platform is Platform.DARWIN
+            and Condition.DARWIN not in conditions
+            and _darwin_no_sudo_tools(node)
+        ):
+            continue
+        if not _condition_met(condition, facts):
+            unmet.append(condition)
+    if Condition.DARWIN in unmet or Condition.LINUX in unmet:
+        unmet = [c for c in unmet if c is not Condition.SUDO]
+    return tuple(unmet)
+
+
+def _linux_admin_command(node: InstallNode) -> str | None:
+    if not node.tools:
+        return None
+    manager = "apt-get"
+    for candidate in ("apt-get", "dnf", "pacman"):
+        if shutil.which(candidate):
+            manager = candidate
+            break
+    pkg_key = "apt" if manager == "apt-get" else manager
+    packages = [
+        _SYSTEM_PACKAGES.get(tool, {}).get(pkg_key, tool) for tool in node.tools
+    ]
+    joined = " ".join(packages)
+    if manager == "dnf":
+        return f"sudo dnf install -y {joined}"
+    if manager == "pacman":
+        return f"sudo pacman -S --noconfirm {joined}"
+    return f"sudo apt-get install -y {joined}"
+
+
+def _admin_command(
+    node: InstallNode,
+    unmet: tuple[Condition, ...],
+    facts: MachineFacts,
+) -> str | None:
+    if unmet == (Condition.SUDO,) and facts.platform is Platform.LINUX:
+        return _linux_admin_command(node)
+    return None
+
+
 def resolve_tree(
     tree: InstallTree, selection: Selection, facts: MachineFacts
 ) -> ResolvedTree:
@@ -678,13 +750,13 @@ def resolve_tree_with(
         if not (chosen if total else resolver.chosen(node.path)):
             state: ResolutionState = NotSelected()
         else:
-            conditions = tuple(
-                condition
-                for condition in resolver.collect_conditions(node.path)
-                if not _condition_met(condition, facts)
-            )
+            all_conditions = resolver.collect_conditions(node.path)
+            conditions = _unmet_conditions(node, all_conditions, facts)
             if conditions:
-                state = ConditionUnmet(conditions)
+                state = ConditionUnmet(
+                    conditions,
+                    _admin_command(node, conditions, facts),
+                )
             else:
                 dependency = next(
                     (
@@ -710,7 +782,6 @@ _LINK_TARGETS: Mapping[str, tuple[tuple[str, str], ...]] = MappingProxyType(
                 "darwin",
                 "Library/Application Support/com.mitchellh.ghostty/config.ghostty",
             ),
-            ("linux", ".config/ghostty/config"),
         ),
         "config/git": (("all", ".config/git"),),
         "config/gh/config.yml": (("all", ".config/gh/config.yml"),),
