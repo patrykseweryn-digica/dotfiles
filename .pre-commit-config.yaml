@@ -406,6 +406,7 @@ repos:
           config/gh/config\.yml|config/ghostty/config\.ghostty|config/git/.+|
           config/mise/.+|config/nvim/.+|
           config/pi/AGENTS\.md|config/ruff/.+|config/summarize/config\.json|
+          scripts/install_tree/.+\.py|
           scripts/(?:agent-tools\.sh|doctor\.sh|groups\.sh|install-tree\.py|
           host-tools\.sh|
           managed-links\.sh|operation\.sh|smoke-groups\.sh|state-plan\.sh|
@@ -510,6 +511,7 @@ repos:
         files: >-
           (?x)^(?:Makefile|justfile|config/install-tree\.toml|
           \.agents/(?:mcp-servers|plugin-manifest|skill-lock)\.json|
+          scripts/install_tree/.+\.py|
           scripts/(?:groups\.sh|install-tree\.py|menu\.sh|smoke-menu\.sh))$
         name: Command menu smoke test
         description: Keep make help aligned with the just menu and group status
@@ -529,7 +531,8 @@ repos:
           ssh/config|Code/extensions\.txt|git/config-work|
           claude/settings\.json|codex/settings\.toml|
           pi/settings\.json|firstmate/crew-dispatch\.json)|
-          scripts/(?:install-tree\.py|smoke-install-tree\.sh))$
+          scripts/(?:install-tree\.py|install_tree/.+\.py|
+          smoke-install-tree\.sh))$
         name: Install tree smoke test
         description: >-
           Check that the install tree and the inventories name the same

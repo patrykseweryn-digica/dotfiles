@@ -65,7 +65,9 @@ other elements as `SKIP ... skipped: group <name> is not selected`.
   prints the tree as JSON for jq. The same command with `check` compares
   the tree with the inventories. `--root <dir>` checks another checkout.
   It fails when an inventory entry has no tree node, or a tree node has no
-  inventory entry.
+  inventory entry. The `resolve --selection <value>` command prints the
+  normalized selection, machine facts, and every node's typed state, reason,
+  selected element count, and total element count as one JSON payload.
 - `notice`: when managed links of an unselected old group remain, the plan
   adds `SKIP groups: Group <name> is installed but not selected; ...` with
   the commands that select its paths, for example
@@ -114,7 +116,9 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   machine, and requires `gh` in core.
 - **Install tree.** Run `bash scripts/smoke-install-tree.sh`. It converts
   the real tree to JSON and checks the pstack skill paths. Then it runs
-  `check` on this checkout, which must pass.
+  `check` on this checkout, which must pass. It runs `resolve` with a branch
+  exclusion and checks every node, typed states, reasons, facts, and branch
+  counts. Unknown paths and excluded required nodes must fail with `[ERROR]`.
   Next, it runs `check` on fixture copies with one fault each.
   Faults cover tools, links, applications, files, skills, plugins and MCP.
   Each fault is an entry without a node or a node without an entry.

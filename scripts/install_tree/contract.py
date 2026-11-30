@@ -1,8 +1,31 @@
-from collections.abc import Mapping
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import NewType
+from types import MappingProxyType
+from typing import NewType, TypedDict, TypeVar, cast
+
+import tomllib
+
+_TREE = "config/install-tree.toml"
+_SKILLS = ".agents/skill-lock.json"
+_PLUGINS = ".agents/plugin-manifest.json"
+_MCP = ".agents/mcp-servers.json"
+_TOOLS = ".agents/tool-versions.json"
+_LINKS = "config/managed-links.tsv"
+_BREWFILE = "Brewfile"
+
+_REFERENCES = ("tools", "links", "casks", "files")
+_LISTS = ("conditions", "requires", *_REFERENCES)
+_CONDITIONS = ("screen", "sudo", "darwin", "linux")
+_SESSION_DIRS = ("/usr/share/xsessions", "/usr/share/wayland-sessions")
+
+_T = TypeVar("_T")
 
 InstallPath = NewType("InstallPath", str)
 
@@ -57,7 +80,9 @@ class Selection:
     entries: Mapping[InstallPath, bool]
 
     def format(self) -> str:
-        raise NotImplementedError
+        return ",".join(
+            ("" if include else "-") + path for path, include in self.entries.items()
+        )
 
 
 @dataclass(frozen=True)
@@ -68,7 +93,29 @@ class MachineFacts:
 
     @classmethod
     def detect(cls, env: Mapping[str, str]) -> "MachineFacts":
-        raise NotImplementedError
+        platform = Platform(
+            env.get("DOTFILES_PLATFORM")
+            or (Platform.DARWIN if sys.platform == "darwin" else Platform.LINUX)
+        )
+        screen = env.get("DOTFILES_SCREEN")
+        if screen:
+            has_screen = screen == "yes"
+        else:
+            has_screen = platform is Platform.DARWIN or any(
+                any(Path(directory).glob("*.desktop"))
+                for directory in _SESSION_DIRS
+            )
+        sudo = env.get("HAS_SUDO")
+        if sudo in ("true", "false"):
+            has_sudo = sudo == "true"
+        else:
+            has_sudo = bool(shutil.which("sudo")) and (
+                subprocess.run(
+                    ["sudo", "-n", "true"], capture_output=True, check=False
+                ).returncode
+                == 0
+            )
+        return cls(screen=has_screen, sudo=has_sudo, platform=platform)
 
 
 @dataclass(frozen=True)
@@ -84,6 +131,7 @@ class NotSelected:
 @dataclass(frozen=True)
 class ConditionUnmet:
     conditions: tuple[Condition, ...]
+    # Issue #129 supplies this when installers consume path resolutions.
     admin_command: str | None = None
 
 
@@ -111,28 +159,473 @@ class ResolvedTree:
 
 
 @dataclass
-class InvalidTree(Exception):
+class InvalidTree(Exception):  # noqa: N818 - fixed public contract
     errors: tuple[str, ...]
 
+    def __str__(self) -> str:
+        return "\n".join(self.errors)
+
 
 @dataclass
-class InvalidSelection(Exception):
+class InvalidSelection(Exception):  # noqa: N818 - fixed public contract
     message: str
 
+    def __str__(self) -> str:
+        return self.message
+
+
+class UnknownInstallPath(InvalidSelection):
+    """Internal legacy error type until issue #115 removes the bridge."""
+
 
 @dataclass
-class PickerUnavailable(Exception):
+class PickerUnavailable(Exception):  # noqa: N818 - fixed public contract
     reason: str
 
 
+def _read_json(root: Path, name: str) -> object:
+    try:
+        return json.loads((root / name).read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise InvalidTree((f"{name}: {error}",)) from None
+
+
+def _invalid_json(name: str) -> InvalidTree:
+    return InvalidTree((f"{name}: invalid JSON structure",))
+
+
+def _json_object(root: Path, name: str) -> dict[str, object]:
+    value = _read_json(root, name)
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise _invalid_json(name)
+    return cast(dict[str, object], value)
+
+
+def _string_object(value: object, name: str) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    ):
+        raise _invalid_json(name)
+    return cast(dict[str, str], value)
+
+
+def _skill_author(entry: Mapping[str, str]) -> str:
+    parts = entry["skillPath"].split("/")
+    if parts[0] == "harness" and len(parts) > 2:
+        return parts[1]
+    return entry["source"].split("/")[0]
+
+
+def _plugin_marketplace(entry: Mapping[str, str]) -> str:
+    if "claude" in entry:
+        return entry["claude"].rpartition("@")[2]
+    return "openai-curated"
+
+
+def _derived_elements(root: Path) -> dict[str, list[tuple[str | None, str]]]:
+    skills_json = _json_object(root, _SKILLS)
+    skills_value = skills_json.get("skills")
+    if not isinstance(skills_value, dict):
+        raise _invalid_json(_SKILLS)
+    skills: list[tuple[str | None, str]] = []
+    for name, value in skills_value.items():
+        if not isinstance(name, str):
+            raise _invalid_json(_SKILLS)
+        entry = _string_object(value, _SKILLS)
+        if "skillPath" not in entry or "source" not in entry:
+            raise _invalid_json(_SKILLS)
+        skills.append((_skill_author(entry), name))
+
+    plugins_json = _json_object(root, _PLUGINS)
+    plugins_value = plugins_json.get("plugins")
+    if not isinstance(plugins_value, dict):
+        raise _invalid_json(_PLUGINS)
+    plugins: list[tuple[str | None, str]] = []
+    for name, value in plugins_value.items():
+        if not isinstance(name, str):
+            raise _invalid_json(_PLUGINS)
+        plugins.append((_plugin_marketplace(_string_object(value, _PLUGINS)), name))
+    codex_plugins = plugins_json.get("codexPlugins", [])
+    if not isinstance(codex_plugins, list) or not all(
+        isinstance(spec, str) for spec in codex_plugins
+    ):
+        raise _invalid_json(_PLUGINS)
+    for spec in codex_plugins:
+        name, _, marketplace = spec.rpartition("@")
+        if (marketplace, name) not in plugins:
+            plugins.append((marketplace, name))
+    mcp_json = _json_object(root, _MCP)
+    mcp: list[tuple[str | None, str]] = [(None, name) for name in mcp_json]
+    return {"skills": skills, "plugins": plugins, "mcp": mcp}
+
+
+_DERIVED = {
+    "skills": ("skill", "skill", "author"),
+    "plugins": ("plugin", "plugin", "marketplace"),
+    "mcp": ("mcp", "MCP server", None),
+}
+_KEYS = {"label": str, "required": bool, "derive": str, "empty": bool}
+_KEYS.update(dict.fromkeys(_LISTS, list))
+_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+class _RawNode(TypedDict):
+    path: str
+    parent: str | None
+    label: str
+    required: bool
+    branch: bool
+    conditions: list[str]
+    requires: list[str]
+    tools: list[str]
+    links: list[str]
+    casks: list[str]
+    files: list[str]
+    derive: str | None
+    skill: str | None
+    plugin: str | None
+    mcp: str | None
+
+
+def _key_error(key: str, value: object) -> str | None:
+    kind = _KEYS.get(key)
+    if kind is None:
+        return f'unknown key "{key}"'
+    if not isinstance(value, kind) or (
+        kind is list
+        and isinstance(value, list)
+        and not all(isinstance(item, str) for item in value)
+    ):
+        return f'"{key}" must be a {kind.__name__}'
+    return None
+
+
+def _validate(
+    path: str, spec: Mapping[str, object], declared_before: set[str]
+) -> list[str]:
+    errors = []
+    parent = path.rpartition("/")[0]
+    if not all(_SEGMENT.fullmatch(segment) for segment in path.split("/")):
+        errors.append(f"{path}: use letters, digits, '.', '_' or '-' between slashes")
+    if parent and parent not in declared_before:
+        errors.append(f'{path}: declare the parent "{parent}" first')
+    if "label" not in spec:
+        errors.append(f"{path}: add a label")
+    errors += [
+        f"{path}: {error}"
+        for key, value in spec.items()
+        if (error := _key_error(key, value))
+    ]
+    if "derive" in spec and spec["derive"] not in _DERIVED:
+        errors.append(f'{path}: unknown derive "{spec["derive"]}"')
+    conditions = spec.get("conditions", [])
+    if isinstance(conditions, list):
+        for condition in conditions:
+            if condition not in _CONDITIONS:
+                errors.append(f'{path}: unknown condition "{condition}"')
+    return errors
+
+
+def _make_node(path: str, label: str, **fields: object) -> _RawNode:
+    parent = path.rpartition("/")[0] or None
+    return _RawNode(
+        path=path,
+        parent=parent,
+        label=label,
+        required=cast(bool, fields.pop("required", False)),
+        branch=cast(bool, fields.pop("empty", False))
+        or fields.get("derive") is not None,
+        conditions=cast(list[str], fields.pop("conditions", [])),
+        requires=cast(list[str], fields.pop("requires", [])),
+        tools=cast(list[str], fields.pop("tools", [])),
+        links=cast(list[str], fields.pop("links", [])),
+        casks=cast(list[str], fields.pop("casks", [])),
+        files=cast(list[str], fields.pop("files", [])),
+        derive=cast(str | None, fields.pop("derive", None)),
+        skill=cast(str | None, fields.pop("skill", None)),
+        plugin=cast(str | None, fields.pop("plugin", None)),
+        mcp=cast(str | None, fields.pop("mcp", None)),
+    )
+
+
+def _build_tree(root: Path) -> tuple[list[_RawNode], list[str]]:
+    declared = tomllib.loads((root / _TREE).read_text())
+    elements = _derived_elements(root)
+    derive_branches = {
+        path: spec["derive"]
+        for path, spec in declared.items()
+        if isinstance(spec.get("derive"), str)
+    }
+    used: set[tuple[str, str | None, str]] = set()
+    nodes: list[_RawNode] = []
+    errors: list[str] = []
+    for kind in set(derive_branches.values()):
+        duplicates = [path for path, other in derive_branches.items() if other == kind]
+        if len(duplicates) > 1:
+            errors.append(
+                f'derive "{kind}" has more than one branch: {", ".join(duplicates)}'
+            )
+
+    def add_derived(kind: str, path: str, segment: str | None) -> int:
+        key = _DERIVED[kind][0]
+        count = 0
+        for middle, name in sorted(elements[kind], key=lambda pair: pair[1]):
+            if middle == segment:
+                used.add((kind, middle, name))
+                nodes.append(_make_node(f"{path}/{name}", name, **{key: name}))
+                count += 1
+        return count
+
+    for path, spec in declared.items():
+        errors += _validate(path, spec, {str(other["path"]) for other in nodes})
+        valid = {
+            key: value for key, value in spec.items() if not _key_error(key, value)
+        }
+        nodes.append(_make_node(path, **{"label": path, **valid}))
+        parent, _, segment = path.rpartition("/")
+        grandparent = parent.rpartition("/")[0]
+        kind = spec.get("derive")
+        if kind in _DERIVED and _DERIVED[kind][2] is None:
+            add_derived(kind, path, None)
+        kind = derive_branches.get(parent)
+        if kind in _DERIVED and _DERIVED[kind][2] is not None:
+            nodes[-1]["branch"] = True
+            _, noun, middle = _DERIVED[kind]
+            if not add_derived(kind, path, segment):
+                errors.append(f"{path}: no {noun} has this {middle}")
+        elif parent in derive_branches or grandparent in derive_branches:
+            errors.append(f"{path}: declare nothing below {parent}")
+    for kind, pairs in elements.items():
+        noun = _DERIVED[kind][1]
+        home = next((p for p, k in derive_branches.items() if k == kind), None)
+        for middle, name in pairs:
+            if (kind, middle, name) in used:
+                continue
+            hint = f": declare {home}/{middle}" if home and middle else ""
+            errors.append(f'{noun} "{name}" has no tree node{hint}')
+    parents = {built["parent"] for built in nodes}
+    for built in nodes:
+        built["branch"] = built["branch"] or built["path"] in parents
+    return nodes, errors
+
+
+def _inventories(root: Path) -> dict[str, tuple[str, list[str]]]:
+    tools_json = _json_object(root, _TOOLS)
+    tools_value = tools_json.get("tools")
+    if not isinstance(tools_value, list):
+        raise _invalid_json(_TOOLS)
+    tools = []
+    for value in tools_value:
+        if not isinstance(value, dict) or not isinstance(value.get("name"), str):
+            raise _invalid_json(_TOOLS)
+        tools.append(cast(str, value["name"]))
+    links = []
+    for line in (root / _LINKS).read_text().splitlines():
+        if line and not line.startswith("#"):
+            source = line.split("|")[2]
+            if source not in links:
+                links.append(source)
+    casks = re.findall(r'(?m)^cask "([^"]+)"', (root / _BREWFILE).read_text())
+    return {
+        "tools": ("tool", tools),
+        "links": ("managed link", links),
+        "casks": ("macOS application", casks),
+    }
+
+
+def _check_tree(root: Path, nodes: list[_RawNode]) -> list[str]:
+    errors = []
+    paths = {built["path"] for built in nodes}
+    references = (*_REFERENCES, *(key for key, _, _ in _DERIVED.values()))
+    for built in nodes:
+        path = built["path"]
+        for other in built["requires"]:
+            if other not in paths:
+                errors.append(f'{path}: requires "{other}", which is not a tree node')
+        for name in built["files"]:
+            if not (root / name).is_file():
+                errors.append(f'{path}: file "{name}" does not exist')
+        if not built["branch"] and not any(built[key] for key in references):
+            errors.append(f"{path}: element has no inventory entry")
+    for key, (noun, names) in _inventories(root).items():
+        claimed: dict[str, list[str]] = {}
+        for built in nodes:
+            for name in built[key]:
+                claimed.setdefault(name, []).append(built["path"])
+        for name in names:
+            if name not in claimed:
+                errors.append(f'{noun} "{name}" has no tree node')
+        for name, owners in claimed.items():
+            if name not in names:
+                errors.extend(
+                    f'{owner}: {noun} "{name}" has no inventory entry'
+                    for owner in owners
+                )
+            elif len(owners) > 1:
+                errors.append(
+                    f'{noun} "{name}" has more than one tree node: {", ".join(owners)}'
+                )
+    return errors
+
+
+def _typed_node(node: _RawNode) -> InstallNode:
+    return InstallNode(
+        path=InstallPath(node["path"]),
+        label=node["label"],
+        required=node["required"],
+        branch=node["branch"],
+        conditions=tuple(Condition(value) for value in node["conditions"]),
+        requires=tuple(InstallPath(value) for value in node["requires"]),
+        tools=tuple(node["tools"]),
+        links=tuple(node["links"]),
+        casks=tuple(node["casks"]),
+        files=tuple(node["files"]),
+        skill=node["skill"],
+        plugin=node["plugin"],
+        mcp=node["mcp"],
+    )
+
+
+def load_tree_parts(
+    root: Path, *, check_inventories: bool
+) -> tuple[list[_RawNode], InstallTree]:
+    """Internal legacy bridge until issue #115 removes raw nodes."""
+    raw_nodes, errors = _build_tree(root)
+    if check_inventories:
+        errors += _check_tree(root, raw_nodes)
+    if errors:
+        raise InvalidTree(tuple(f"{_TREE}: {error}" for error in errors))
+    nodes = tuple(_typed_node(node) for node in raw_nodes)
+    return raw_nodes, InstallTree(
+        nodes=nodes,
+        by_path=MappingProxyType({node.path: node for node in nodes}),
+    )
+
+
 def load_tree(root: Path) -> InstallTree:
-    raise NotImplementedError
+    _, tree = load_tree_parts(root, check_inventories=True)
+    return tree
 
 
-def parse_selection(
-    tree: InstallTree, raw: str, env_file: str
-) -> Selection:
-    raise NotImplementedError
+class TreeResolver:
+    """Internal legacy bridge until issue #115 removes resolver access."""
+
+    def __init__(self, tree: InstallTree, entries: Mapping[InstallPath, bool]):
+        self.tree = tree
+        self.entries = entries
+        elements: dict[InstallPath, list[InstallPath]] = {
+            node.path: [] for node in tree.nodes
+        }
+        for node in tree.nodes:
+            if node.branch:
+                continue
+            for path in self.lineage(node.path)[1:]:
+                elements[path].append(node.path)
+        self.elements = {
+            path: tuple(descendants) for path, descendants in elements.items()
+        }
+
+    @staticmethod
+    def lineage(path: InstallPath) -> tuple[InstallPath, ...]:
+        result = []
+        value = str(path)
+        while value:
+            result.append(InstallPath(value))
+            value = value.rpartition("/")[0]
+        return tuple(result)
+
+    def required(self, path: InstallPath) -> bool:
+        if any(self.tree.by_path[other].required for other in self.lineage(path)):
+            return True
+        elements = self.elements[path]
+        return bool(elements) and all(self.required(other) for other in elements)
+
+    def inherited(self, path: InstallPath, entries: Mapping[InstallPath, bool]) -> bool:
+        parent = InstallPath(str(path).rpartition("/")[0])
+        for other in self.lineage(parent):
+            if other in entries:
+                return entries[other]
+        return False
+
+    def chosen(self, path: InstallPath) -> bool:
+        if path in self.entries:
+            return self.required(path) or self.entries[path]
+        return self.required(path) or self.inherited(path, self.entries)
+
+    def count(self, path: InstallPath) -> tuple[int, int]:
+        elements = self.elements[path]
+        return sum(self.chosen(other) for other in elements), len(elements)
+
+    def _collect(
+        self,
+        path: InstallPath,
+        values_for: Callable[[InstallNode], tuple[_T, ...]],
+    ) -> tuple[_T, ...]:
+        values: list[_T] = []
+        for other in reversed(self.lineage(path)):
+            for value in values_for(self.tree.by_path[other]):
+                if value not in values:
+                    values.append(value)
+        return tuple(values)
+
+    def collect_conditions(self, path: InstallPath) -> tuple[Condition, ...]:
+        return self._collect(path, lambda node: node.conditions)
+
+    def collect_requires(self, path: InstallPath) -> tuple[InstallPath, ...]:
+        return self._collect(path, lambda node: node.requires)
+
+    def normalize(
+        self, entries: Mapping[InstallPath, bool]
+    ) -> Mapping[InstallPath, bool]:
+        result: dict[InstallPath, bool] = {}
+        for node in self.tree.nodes:
+            path = node.path
+            if (
+                path in entries
+                and not self.required(path)
+                and entries[path] != self.inherited(path, result)
+            ):
+                result[path] = entries[path]
+        return MappingProxyType(result)
+
+    def usable(
+        self, path: InstallPath, facts: MachineFacts, visiting: set[InstallPath]
+    ) -> bool:
+        if path in visiting:
+            return False
+        visiting = visiting | {path}
+        elements = self.elements[path] or (path,)
+        for element in elements:
+            if not self.chosen(element):
+                continue
+            conditions = self.collect_conditions(element)
+            if any(not _condition_met(condition, facts) for condition in conditions):
+                continue
+            requires = self.collect_requires(element)
+            if all(self.usable(other, facts, visiting) for other in requires):
+                return True
+        return False
+
+
+def parse_selection(tree: InstallTree, raw: str, env_file: str) -> Selection:
+    entries: dict[InstallPath, bool] = {}
+    resolver = TreeResolver(tree, entries)
+    where = f"DOTFILES_SELECTION ({env_file})"
+    for word in re.split(r"[\s,]+", raw.strip()):
+        if not word:
+            continue
+        include = not word.startswith("-")
+        path = InstallPath(word.removeprefix("-"))
+        if path not in tree.by_path:
+            raise UnknownInstallPath(f'Unknown install tree path "{path}" in {where}')
+        if entries.get(path, include) != include:
+            raise InvalidSelection(f'"{path}" is both selected and excluded in {where}')
+        if not include and resolver.required(path):
+            raise InvalidSelection(
+                f"{path} is required; it cannot be excluded ({where})"
+            )
+        entries[path] = include
+    return Selection(resolver.normalize(entries))
 
 
 def change_selection(
@@ -141,13 +634,69 @@ def change_selection(
     action: SelectionAction,
     path: InstallPath,
 ) -> Selection:
-    raise NotImplementedError
+    resolver = TreeResolver(tree, selection.entries)
+    if path not in tree.by_path:
+        raise UnknownInstallPath(f'Unknown install tree path "{path}"')
+    if action is SelectionAction.DISABLE and resolver.required(path):
+        raise InvalidSelection(f"{path} is required; it cannot be disabled")
+    entries = {
+        other: include
+        for other, include in selection.entries.items()
+        if other != path and not str(other).startswith(f"{path}/")
+    }
+    entries[path] = action is SelectionAction.ENABLE
+    return Selection(resolver.normalize(entries))
+
+
+def _condition_met(condition: Condition, facts: MachineFacts) -> bool:
+    return {
+        Condition.SCREEN: facts.screen,
+        Condition.SUDO: facts.sudo,
+        Condition.DARWIN: facts.platform is Platform.DARWIN,
+        Condition.LINUX: facts.platform is Platform.LINUX,
+    }[condition]
 
 
 def resolve_tree(
     tree: InstallTree, selection: Selection, facts: MachineFacts
 ) -> ResolvedTree:
-    raise NotImplementedError
+    return resolve_tree_with(
+        tree, selection, facts, TreeResolver(tree, selection.entries)
+    )
+
+
+def resolve_tree_with(
+    tree: InstallTree,
+    selection: Selection,
+    facts: MachineFacts,
+    resolver: TreeResolver,
+) -> ResolvedTree:
+    """Internal legacy bridge that reuses an existing resolver."""
+    nodes = []
+    for node in tree.nodes:
+        chosen, total = resolver.count(node.path)
+        if not (chosen if total else resolver.chosen(node.path)):
+            state: ResolutionState = NotSelected()
+        else:
+            conditions = tuple(
+                condition
+                for condition in resolver.collect_conditions(node.path)
+                if not _condition_met(condition, facts)
+            )
+            if conditions:
+                state = ConditionUnmet(conditions)
+            else:
+                dependency = next(
+                    (
+                        other
+                        for other in resolver.collect_requires(node.path)
+                        if not resolver.usable(other, facts, {node.path})
+                    ),
+                    None,
+                )
+                state = DependencyUnmet(dependency) if dependency else Selected()
+        nodes.append(NodeResolution(node, state, chosen, total))
+    return ResolvedTree(selection, facts, tuple(nodes))
 
 
 def pick_selection(
@@ -156,7 +705,5 @@ def pick_selection(
     raise NotImplementedError
 
 
-def generate_artifact(
-    kind: ArtifactKind, root: Path, tree: InstallTree
-) -> str:
+def generate_artifact(kind: ArtifactKind, root: Path, tree: InstallTree) -> str:
     raise NotImplementedError

@@ -4,6 +4,8 @@
 #   - `install-tree.py check` passes on this checkout and fails on fixture
 #     checkouts where an inventory entry has no tree node, or a tree node has
 #     no inventory entry;
+#   - `install-tree.py resolve` returns every path with typed state, reason,
+#     and branch counts, and rejects invalid selections;
 #   - `make groups` on a fixture selects an element added to a selected
 #     branch.
 set -eu -o pipefail
@@ -44,6 +46,71 @@ done
     fail "shell/zsh must be required"
 
 install_tree check >/dev/null || fail "check must pass on this checkout"
+
+# Resolve every node once through the public JSON boundary.
+DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=false \
+    install_tree resolve \
+    --selection 'agents,-agents/tools/gnhf' --env-file fixture.env \
+    >"${tmp_dir}/resolved.json"
+jq -e --slurpfile tree "${tmp_dir}/tree.json" '
+    .selection == "agents,-agents/tools/gnhf"
+    and .facts == {screen: false, sudo: false, platform: "linux"}
+    and ([.nodes[].path] == [$tree[0].nodes[].path])
+    and all(.nodes[];
+        (.state | IN("selected", "not_selected", "condition_unmet",
+            "dependency_unmet"))
+        and (.reason | type == "string")
+        and (if .state == "selected" then .reason == ""
+            elif .state == "not_selected" then .reason == "not selected"
+            elif .state == "condition_unmet" then .reason != ""
+            else .reason | startswith("requires ") end)
+        and (.chosen_elements | type == "number")
+        and (.total_elements | type == "number"))
+' "${tmp_dir}/resolved.json" >/dev/null ||
+    fail "resolve must return every typed node, facts, reason and branch count"
+jq -e '
+    .nodes[] | select(.path == "agents/tools/gnhf")
+    | .state == "not_selected" and .reason == "not selected"
+        and .chosen_elements == 0 and .total_elements == 0
+' "${tmp_dir}/resolved.json" >/dev/null ||
+    fail "resolve did not exclude agents/tools/gnhf"
+jq -e '
+    .nodes[] | select(.path == "agents")
+    | .state == "selected"
+        and .chosen_elements + 1 == .total_elements
+' "${tmp_dir}/resolved.json" >/dev/null ||
+    fail "resolve did not return the partial agents branch counts"
+jq -e '
+    .nodes[] | select(.path == "shell/terminal")
+    | .state == "condition_unmet" and .reason == "needs a screen"
+' "${tmp_dir}/resolved.json" >/dev/null ||
+    fail "resolve did not return the unmet screen condition"
+
+DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+    install_tree resolve --selection editors/vscode \
+    >"${tmp_dir}/dependency.json"
+jq -e '
+    .nodes[] | select(.path == "editors/vscode/extensions")
+    | .state == "dependency_unmet" and .reason == "requires apps/dev/vscode"
+' "${tmp_dir}/dependency.json" >/dev/null ||
+    fail "resolve did not return the unmet VS Code dependency"
+
+expect_resolve_error() {
+    local selection="$1" expected="$2" output
+    if output="$(install_tree resolve --selection "$selection" 2>&1)"; then
+        fail "resolve must reject ${selection}"
+    fi
+    [[ "$output" == "[ERROR]"* ]] ||
+        fail "resolve error must start with [ERROR]: ${output}"
+    grep -qF -- "$expected" <<<"$output" ||
+        fail "resolve error must name ${expected}: ${output}"
+}
+expect_resolve_error ghost/path ghost/path
+expect_resolve_error -shell/zsh shell/zsh
+
+# Every selection-taking command accepts a leading exclusion value.
+install_tree select --selection -agents/tools/gnhf >/dev/null ||
+    fail "select must accept a leading exclusion"
 
 # Copy the checkout files that Git sees once; each case gets a fresh copy.
 # Use only portable cp options: CI runs this on macOS with BSD tools.
@@ -196,12 +263,27 @@ label = "Ghost"
 tools = ["fixture-tool"]
 conditions = ["gpu"]'
 expect_error 'cli/utils/ghost: unknown condition "gpu"'
+if output="$(install_tree resolve --root "$fixture" --selection '' 2>&1)"; then
+    fail "resolve must reject an invalid tree"
+fi
+[[ "$output" == "[ERROR]"* ]] ||
+    fail "invalid tree error must start with [ERROR]: ${output}"
+grep -qF -- 'cli/utils/ghost: unknown condition "gpu"' <<<"$output" ||
+    fail "resolve must name the invalid tree condition: ${output}"
 
 new_fixture unknown-key
 add_tree '["cli/utils/ghost"]
 label = "Ghost"
 tool = "jq"'
 expect_error 'cli/utils/ghost: unknown key "tool"'
+
+new_fixture invalid-skill-lock-shape
+edit_json .agents/skill-lock.json '.skills = []'
+expect_error '.agents/skill-lock.json: invalid JSON structure'
+
+new_fixture invalid-tool-inventory-shape
+edit_json .agents/tool-versions.json '.tools = {}'
+expect_error '.agents/tool-versions.json: invalid JSON structure'
 
 new_fixture parent-after-child
 add_tree '["ghost/child"]

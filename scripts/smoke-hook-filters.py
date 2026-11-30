@@ -10,12 +10,13 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from collections import defaultdict
 from fnmatch import fnmatchcase
 from pathlib import Path
 from posixpath import normpath
 from tempfile import TemporaryDirectory
+
+import tomllib
 
 # Audit the code the fixtures actually source, execute or inspect, including
 # conditional branches. Do not derive this inventory from the files filters.
@@ -25,6 +26,7 @@ OPERATION = "scripts/operation.sh"
 # inventories that derive its skill, plugin and MCP elements.
 GROUPS = """scripts/groups.sh scripts/install-tree.py config/install-tree.toml
     .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json"""
+INSTALL_TREE_PACKAGE = "scripts/install_tree/*.py"
 NODE = f"{OPERATION} bootstrap.d/07-node.sh config/mise/config.toml"
 INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh {GROUPS}"
 AGENT_TOOLS = (
@@ -88,7 +90,8 @@ INPUTS = {
     "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
         {GROUPS} scripts/sync-local.sh scripts/update-local.sh""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
-        Makefile scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh .agents/tool-versions.json""",
+        Makefile scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
+        {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
     "transactional-export-smoke": f"""{HOST} {SYNC} {AGENT_TOOLS} {AGENT_DATA}
         scripts/smoke-export.sh scripts/codex-toml.py scripts/claude-herdr-hook.jq
         .agents/skill-lock.json .agents/tool-versions.json justfile""",
@@ -98,8 +101,10 @@ INPUTS = {
         scripts/claude-herdr-hook.jq sync-agents.sh .agents/tool-versions.json""",
     "hook-filters-smoke": """scripts/smoke-hook-filters.py .pre-commit-config.yaml justfile
         config/managed-links.tsv config/install-tree.toml""",
-    "menu-smoke": f"scripts/smoke-menu.sh scripts/menu.sh {GROUPS} justfile Makefile",
+    "menu-smoke": f"""scripts/smoke-menu.sh scripts/menu.sh {GROUPS}
+        {INSTALL_TREE_PACKAGE} justfile Makefile""",
     "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py
+        scripts/install_tree/*.py
         config/install-tree.toml config/managed-links.tsv Brewfile .agents/tool-versions.json
         .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json""",
     "picker-boundary-check": """scripts/check-install-tree-contract.py

@@ -191,6 +191,8 @@ done
 run_install unknown || true
 expect_log install '[ERROR] Unknown install tree path "gaming" in DOTFILES_SELECTION' \
     "unknown path error is unclear"
+expect_log install 'Run: make groups' \
+    "unknown path error omitted the groups command"
 run_install required || true
 expect_log install '[ERROR] cli/files/bat is required; it cannot be excluded' \
     "excluded required node error is unclear"
