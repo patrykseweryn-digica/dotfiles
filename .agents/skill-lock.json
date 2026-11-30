@@ -649,6 +649,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
     },
+    "show-value": {
+      "skillPath": "skills/productivity/show-value/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "skill-cleaner": {
       "skillPath": "skills/skill-cleaner/SKILL.md",
       "source": "steipete/agent-scripts",
