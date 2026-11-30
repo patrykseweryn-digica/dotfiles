@@ -47,6 +47,12 @@ done
 
 install_tree check >/dev/null || fail "check must pass on this checkout"
 
+# Managed links manifest matches the install tree and prints nothing on match.
+generate_check_out="$(install_tree generate links --check)" ||
+    fail "generate links --check must pass on this checkout"
+[ -z "$generate_check_out" ] ||
+    fail "generate links --check must print nothing on match: ${generate_check_out}"
+
 # Resolve every node once through the public JSON boundary.
 DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=false \
     install_tree resolve \
@@ -164,9 +170,27 @@ tools = ["ghost-tool"]'
 expect_error 'cli/utils/ghost: tool "ghost-tool" has no inventory entry'
 
 new_fixture link-without-node
-printf '%s\n' 'core|all|config/fixture|.config/fixture' \
+printf '%s\n' 'cli/utils/fixture|all|config/fixture|.config/fixture' \
     >>"${fixture}/config/managed-links.tsv"
 expect_error 'managed link "config/fixture" has no tree node'
+
+# test_generate_links_check_fails_on_drift
+new_fixture links-drift
+grep -Fv '|.aliases|' "${fixture}/config/managed-links.tsv" \
+    >"${fixture}/config/managed-links.tsv.new"
+mv "${fixture}/config/managed-links.tsv.new" "${fixture}/config/managed-links.tsv"
+if drift_out="$(install_tree generate links --check --root "$fixture" 2>&1)"; then
+    fail "generate links --check must fail when a declared link is missing"
+fi
+[[ "$drift_out" == "[ERROR]"* ]] ||
+    fail "generate links drift error must start with [ERROR]: ${drift_out}"
+grep -qF -- 'drifted' <<<"$drift_out" ||
+    fail "generate links drift error must report drift: ${drift_out}"
+grep -qF -- '.aliases' <<<"$drift_out" ||
+    fail "generate links drift error must name the missing link: ${drift_out}"
+install_tree generate links --root "$fixture" >"${fixture}/config/managed-links.tsv"
+install_tree generate links --check --root "$fixture" >/dev/null ||
+    fail "regenerated managed links must pass generate links --check"
 
 new_fixture link-node-without-entry
 add_tree '["cli/utils/ghost"]

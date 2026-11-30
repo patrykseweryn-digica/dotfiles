@@ -5,11 +5,11 @@ MANAGED_LINKS_FILE="${MANAGED_LINKS_FILE:-${DOTFILES_DIR}/config/managed-links.t
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
-# Print source|target rows for selected groups (mode selected), group|target
-# rows that unselected groups skip (mode skipped), or the group of each
-# skipped link that still points into the checkout (mode installed).
+# Print source|target rows for selected paths (mode selected), path|target
+# rows that unselected paths skip (mode skipped), or the legacy group of
+# each skipped link that still points into the checkout (mode installed).
 managed_link_rows() {
-    local mode="${1:-selected}" current_platform group platform source target
+    local mode="${1:-selected}" current_platform path platform source target
     local selected
 
     case "${OS:-$(uname -s)}" in
@@ -20,10 +20,10 @@ managed_link_rows() {
         return 1
         ;;
     esac
-    [ -n "$DOTFILES_SELECTED_GROUPS" ] || groups_load || return 1
+    paths_load || return 1
 
-    while IFS='|' read -r group platform source target; do
-        case "$group" in
+    while IFS='|' read -r path platform source target; do
+        case "$path" in
         \#* | "") continue ;;
         esac
         case "$platform" in
@@ -34,27 +34,21 @@ managed_link_rows() {
             return 1
             ;;
         esac
-        case " $DOTFILES_GROUP_NAMES " in
-        *" $group "*) ;;
-        *)
-            echo "[ERROR] Invalid managed-link group: $group" >&2
-            return 1
-            ;;
-        esac
-        if [ -z "$source" ] || [ -z "$target" ]; then
+        if [ -z "$path" ] || [ -z "$source" ] || [ -z "$target" ]; then
             echo "[ERROR] Invalid managed-link declaration" >&2
             return 1
         fi
         selected=false
-        ! group_selected "$group" || selected=true
+        ! path_selected "$path" || selected=true
         case "$mode:$selected" in
         selected:true)
             printf '%s|%s\n' "${DOTFILES_DIR}/${source}" "${HOME}/${target}"
             ;;
-        skipped:false) printf '%s|%s\n' "$group" "$target" ;;
+        skipped:false) printf '%s|%s\n' "$path" "$target" ;;
         installed:false)
             [ "$(readlink "${HOME}/${target}" 2>/dev/null)" != \
-                "${DOTFILES_DIR}/${source}" ] || printf '%s\n' "$group"
+                "${DOTFILES_DIR}/${source}" ] ||
+                path_legacy_group "$path"
             ;;
         esac
     done <"$MANAGED_LINKS_FILE"

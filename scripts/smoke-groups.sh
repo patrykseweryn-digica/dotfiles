@@ -30,13 +30,23 @@ mkdir -p "$stub_dir" "${tmp_dir}/fixture"
 : >"$calls"
 
 # Network clients must never run; each call is recorded as a failure.
+# Offline `gh dash --version` is allowed because git/gh-dash is required.
 for command_name in npm curl gh; do
     cat >"${stub_dir}/${command_name}" <<'STUB'
 #!/bin/bash
+if [ "$(basename "$0")" = gh ] && [ "${1:-}" = dash ] &&
+    [ "${2:-}" = --version ]; then
+    echo "gh-dash 4.0.0"
+    exit 0
+fi
 printf 'network %s %s\n' "$(basename "$0")" "$*" >>"$CALLS_LOG"
 exit 99
 STUB
     chmod +x "${stub_dir}/${command_name}"
+done
+for tool_cmd in yt-dlp ast-grep cmake-format pylint fallow; do
+    printf '#!/bin/sh\necho "%s 1.0.0"\n' "$tool_cmd" >"${stub_dir}/${tool_cmd}"
+    chmod +x "${stub_dir}/${tool_cmd}"
 done
 
 write_env() {
@@ -54,8 +64,14 @@ write_env "${tmp_dir}/old-unknown.env" 'DOTFILES_GROUPS="core, gaming"'
 write_env "${tmp_dir}/old-no-core.env" 'DOTFILES_GROUPS=agents'
 
 case "$(uname -s)" in
-Darwin) ghostty_target='Library/Application Support/com.mitchellh.ghostty/config.ghostty' ;;
-*) ghostty_target='.config/ghostty/config' ;;
+Darwin)
+    ghostty_target='Library/Application Support/com.mitchellh.ghostty/config.ghostty'
+    vscode_settings_target='Library/Application Support/Code/User/settings.json'
+    ;;
+*)
+    ghostty_target='.config/ghostty/config'
+    vscode_settings_target='.config/Code/User/settings.json'
+    ;;
 esac
 
 # Install: the real main flow with external installers replaced by loggers.
@@ -107,9 +123,10 @@ reject_log() {
     fi
 }
 
-all_steps='uv zsh oh-my-zsh cli-tools fonts node developer-tools
+all_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
 terminal-colors macos-apps tmux-plugins firstmate agent-apps agent-config'
-core_steps='uv zsh oh-my-zsh cli-tools tmux-plugins'
+core_steps='uv zsh oh-my-zsh cli-tools fonts node node-activation developer-tools
+terminal-colors tmux-plugins'
 
 for case_name in none core all unknown required old-unknown old-no-core; do
     mkdir -p "${tmp_dir}/${case_name}-home"
@@ -124,15 +141,15 @@ for name in $all_steps; do
     grep -Fx "step $name" "$calls" >/dev/null ||
         fail "install with all groups skipped step: $name"
 done
-for target in .zshrc .claude/CLAUDE.md "$ghostty_target"; do
+for target in .zshrc .claude/CLAUDE.md "$ghostty_target" "$vscode_settings_target"; do
     [ -L "${tmp_dir}/all-home/${target}" ] ||
         fail "install with all groups omitted link: $target"
 done
-reject_log install 'is not selected' "install with all groups skipped a group"
+reject_log install 'not selected' "install with all groups skipped a path"
 echo "[INFO] install: all groups install every element"
 
-# Required nodes only, and no setting, install core elements and name
-# skipped groups. No setting migrates once.
+# Required nodes only, and no setting, run required steps (including Node
+# under dev/runtimes/node) and skip unselected paths by install tree path.
 for case_name in core none; do
     : >"$calls"
     run_install "$case_name" || {
@@ -143,29 +160,40 @@ for case_name in core none; do
         if grep -Fx "step $name" "$calls" >/dev/null; then
             case " $(echo $core_steps) " in
             *" $name "*) ;;
-            *) fail "$case_name install ran step from another group: $name" ;;
+            *) fail "$case_name install ran unselected step: $name" ;;
             esac
         else
             case " $(echo $core_steps) " in
-            *" $name "*) fail "$case_name install skipped core step: $name" ;;
+            *" $name "*) fail "$case_name install skipped required step: $name" ;;
             esac
         fi
     done
     home="${tmp_dir}/${case_name}-home"
-    [ -L "${home}/.zshrc" ] || fail "$case_name install omitted .zshrc"
-    for target in .claude/CLAUDE.md .codex/AGENTS.md "$ghostty_target"; do
-        [ ! -e "${home}/${target}" ] && [ ! -L "${home}/${target}" ] ||
-            fail "$case_name install created link from another group: $target"
+    for target in .zshrc "$ghostty_target"; do
+        [ -L "${home}/${target}" ] || fail "$case_name install omitted ${target}"
     done
+    for target in .claude/CLAUDE.md .codex/AGENTS.md "$vscode_settings_target"; do
+        [ ! -e "${home}/${target}" ] && [ ! -L "${home}/${target}" ] ||
+            fail "$case_name install created unselected link: $target"
+    done
+    if [ "$case_name" = core ]; then
+        [ ! -e "${home}/.config/ruff" ] && [ ! -L "${home}/.config/ruff" ] ||
+            fail "core install created optional dev/lint/ruff link"
+    else
+        [ -L "${home}/.config/ruff" ] ||
+            fail "migrated none install omitted dev/lint/ruff link"
+    fi
     [ ! -d "${home}/.claude" ] ||
         fail "$case_name install created agent directories"
-    expect_log install 'fonts: group desktop is not selected' \
-        "$case_name install did not name the skipped desktop step"
-    expect_log install 'developer tools: group agents is not selected' \
-        "$case_name install did not name the skipped agents step"
-    grep -E "^\[INFO\] +skipped \(group agents\): mise and Node.js LTS$" \
+    expect_log install '[SKIP] macOS apps (apps): not selected' \
+        "$case_name install did not name the skipped apps path"
+    expect_log install '[SKIP] Firstmate setup (agents/firstmate): not selected' \
+        "$case_name install did not name the skipped firstmate path"
+    expect_log install '[SKIP] agent config (agents): not selected' \
+        "$case_name install did not name the skipped agents config path"
+    grep -E "^\[INFO\] +skipped \(apps\): macOS apps$" \
         "${tmp_dir}/install.log" >/dev/null ||
-        fail "$case_name install summary omitted the skipped group"
+        fail "$case_name install summary omitted the skipped path"
     grep -F 'network ' "$calls" && fail "$case_name install used the network"
 done
 expect_log install '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
@@ -173,7 +201,125 @@ expect_log install '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELEC
 grep -Fx 'DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
     "${tmp_dir}/none.env" >/dev/null ||
     fail "install without a setting did not write the migrated selection"
-echo "[INFO] install: required only and no setting skip agents and desktop"
+echo "[INFO] install: required only runs dev/runtimes/node and skips optional paths"
+
+# End-to-end tool selection through public install with real agent-tools.sh.
+tool_fixture="${tmp_dir}/tool-fixture"
+tool_stubs="${tmp_dir}/tool-stubs"
+tool_log="${tmp_dir}/tool-install.log"
+mkdir -p "$tool_fixture" "$tool_stubs"
+cp "${DOTFILES_DIR}/Makefile" "${tool_fixture}/Makefile"
+cat >"${tool_fixture}/install.sh" <<'STUB'
+#!/bin/bash
+set -eu
+source "$GROUPS_TEST_REPO/install.sh"
+step() { printf 'step %s\n' "$1" >>"$CALLS_LOG"; }
+setup_repo_git() { :; }
+ensure_jq() { step jq; }
+install_uv() { step uv; }
+install_zsh() { step zsh; }
+install_oh_my_zsh() { step oh-my-zsh; }
+install_tools() { step cli-tools; }
+install_fonts() { step fonts; }
+install_node() { step node; }
+activate_node() { step node-activation; }
+install_terminal_colors() { step terminal-colors; }
+install_macos_apps() { step macos-apps; }
+install_tmux_plugins() { step tmux-plugins; }
+setup_firstmate() { step firstmate; }
+configure_agent_apps() { step agent-apps; }
+sync_agent_config() { step agent-config; }
+main
+STUB
+chmod +x "${tool_fixture}/install.sh"
+
+cat >"${tool_stubs}/mise" <<'STUB'
+#!/bin/bash
+set -eu
+if [ "${1:-}" = --cd ]; then shift 2; fi
+case "${1:-}" in
+which)
+    printf '%s\n' "$HOME/.local/bin/node"
+    ;;
+env)
+    printf 'export PATH="%s:$PATH"\n' "$HOME/.local/bin"
+    ;;
+install | upgrade)
+    printf 'mise %s\n' "$*" >>"$TOOL_INSTALL_LOG"
+    ;;
+*) exit 0 ;;
+esac
+STUB
+cat >"${tool_stubs}/uv" <<'STUB'
+#!/bin/bash
+if [ "${1:-}" = run ]; then
+    exec "$REAL_UV_BIN" "$@"
+fi
+printf 'uv %s\n' "$*" >>"$TOOL_INSTALL_LOG"
+STUB
+cat >"${tool_stubs}/gh" <<'STUB'
+#!/bin/bash
+printf 'gh %s\n' "$*" >>"$TOOL_INSTALL_LOG"
+STUB
+for native_cmd in claude agent grok herdr treehouse no-mistakes; do
+    printf '#!/bin/sh\necho "%s 1.0.0"\n' "$native_cmd" >"${tool_stubs}/${native_cmd}"
+    chmod +x "${tool_stubs}/${native_cmd}"
+done
+chmod +x "${tool_stubs}/mise" "${tool_stubs}/uv" "${tool_stubs}/gh"
+REAL_UV_BIN="$(command -v uv)"
+
+run_tool_install() {
+    local case_name="$1" selection="$2"
+    local home="${tmp_dir}/tool-${case_name}-home"
+    mkdir -p "${home}/.local/bin"
+    ln -sf "${tool_stubs}/mise" "${home}/.local/bin/mise"
+    printf '#!/bin/sh\necho "v24.0.0"\n' >"${home}/.local/bin/node"
+    printf '#!/bin/sh\necho "codex 1.0.0"\n' >"${home}/.local/bin/codex"
+    chmod +x "${home}/.local/bin/node" "${home}/.local/bin/codex"
+    write_env "${tmp_dir}/tool-${case_name}.env" "DOTFILES_SELECTION=${selection}"
+    : >"$calls"
+    : >"$tool_log"
+    HOME="$home" \
+        PATH="${tool_stubs}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" TOOL_INSTALL_LOG="$tool_log" \
+        REAL_UV_BIN="$REAL_UV_BIN" \
+        GROUPS_TEST_REPO="$DOTFILES_DIR" \
+        DOTFILES_ENV_FILE="${tmp_dir}/tool-${case_name}.env" \
+        DOTFILES_SKIP_SSH=true \
+        "$MAKE_BIN" --no-print-directory -C "$tool_fixture" install \
+        >"${tmp_dir}/tool-${case_name}.log" 2>&1
+}
+
+# test_install_skips_single_excluded_tool_with_path
+run_tool_install no-gnhf 'agents,-agents/tools/gnhf' || {
+    cat "${tmp_dir}/tool-no-gnhf.log" >&2
+    fail "install with agents,-agents/tools/gnhf failed"
+}
+expect_log tool-no-gnhf '[SKIP] gnhf (agents/tools/gnhf): not selected' \
+    "install did not report excluded agents/tools/gnhf with path and reason"
+[ -f "${tmp_dir}/tool-no-gnhf-home/.config/mise/conf.d/20-agent-tools.toml" ] || {
+    cat "${tmp_dir}/tool-no-gnhf.log" >&2
+    fail "install did not write 20-agent-tools.toml"
+}
+if grep -F 'gnhf' "$tool_log" "${tmp_dir}/tool-no-gnhf-home/.config/mise/conf.d/20-agent-tools.toml"; then
+    fail "install provisioned excluded tool gnhf"
+fi
+grep -F 'npm:acpx' "$tool_log" >/dev/null ||
+    fail "install skipped sibling tool acpx when only gnhf was excluded"
+
+# test_install_runs_node_without_agents_selected
+run_tool_install required-only '' || {
+    cat "${tmp_dir}/tool-required-only.log" >&2
+    fail "install with empty DOTFILES_SELECTION failed"
+}
+grep -Fx 'step node' "$calls" >/dev/null ||
+    fail "install with empty DOTFILES_SELECTION skipped dev/runtimes/node"
+expect_log tool-required-only '[SKIP] gnhf (agents/tools/gnhf): not selected' \
+    "install with empty selection did not skip agent tools with path"
+if grep -F 'npm:acpx' "$tool_log"; then
+    fail "install with empty selection provisioned optional agent tool acpx"
+fi
+echo "[INFO] install: single excluded tool skips by path and Node runs without agents"
 
 # Invalid selections and old settings fail before any machine change.
 for case_name in unknown required old-unknown old-no-core; do
@@ -303,12 +449,14 @@ for category in settings:codex settings:claude \
         "${tmp_dir}/doctor.log" >/dev/null ||
         fail "core-only doctor did not skip $category with its group"
 done
-for tool in Pi 'Cursor CLI' 'Claude Code'; do
-    expect_log doctor "[SKIP] tools: ${tool} skipped: group agents is not selected" \
-        "core-only doctor did not skip agent tool $tool"
+for entry in 'Pi|agents/harness/pi' 'Cursor CLI|agents/harness/cursor-cli' \
+    'Claude Code|agents/harness/claude-code'; do
+    IFS='|' read -r tool path <<<"$entry"
+    expect_log doctor "[SKIP] tools: ${tool} (${path}): not selected" \
+        "core-only doctor did not skip agent tool $tool by path"
 done
-expect_log doctor "[SKIP] links: ${ghostty_target} skipped: group desktop is not selected" \
-    "core-only doctor did not skip the desktop link"
+expect_log doctor "[SKIP] links: ${vscode_settings_target} (editors/vscode/settings): not selected" \
+    "core-only doctor did not skip the VS Code settings link by path"
 expect_log doctor '[PASS] links:' "core-only doctor did not check core links"
 reject_log doctor '[FAIL]' "core-only doctor reported a failure"
 reject_log doctor '[UPDATE]' "core-only doctor requested an update"
@@ -564,16 +712,16 @@ expect_log group '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTI
     "make enable did not print the migration"
 grep -Fx 'step agent-config' "$calls" >/dev/null ||
     fail "make enable agents did not install the agents group"
-grep -Fx 'step fonts' "$calls" >/dev/null &&
-    fail "make enable agents installed the desktop group"
+grep -Fx 'step macos-apps' "$calls" >/dev/null &&
+    fail "make enable agents installed the apps group"
 echo "[INFO] enable: agents is written in place and installed"
 
 : >"$calls"
 run_group_command enable path=apps || fail "make enable apps failed"
 [ "$(group_lines)" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
     fail "make enable apps did not keep the tree order"
-grep -Fx 'step fonts' "$calls" >/dev/null ||
-    fail "make enable apps did not install the desktop group"
+grep -Fx 'step macos-apps' "$calls" >/dev/null ||
+    fail "make enable apps did not install the apps group"
 
 : >"$calls"
 run_group_command enable path=agents || fail "enabling a selected path failed"
@@ -646,7 +794,7 @@ expect_log group '    4) apps     Applications' \
     "make enable did not offer the groups that are not fully selected"
 [ "$(group_lines)" = 'DOTFILES_SELECTION=apps' ] ||
     fail "make enable did not select the chosen group"
-grep -Fx 'step fonts' "$calls" >/dev/null ||
+grep -Fx 'step macos-apps' "$calls" >/dev/null ||
     fail "make enable did not install the chosen group"
 : >"$calls"
 run_group_tty $'1\n' disable || fail "make disable did not accept a chosen group"

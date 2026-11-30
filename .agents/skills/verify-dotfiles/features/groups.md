@@ -1,10 +1,12 @@
 # Install groups
 
 `config/install-tree.toml` declares the install tree. A machine selects
-paths in it: `DOTFILES_SELECTION` in the local env file. Install and sync
-still install by the old groups `core`, `agents` and `desktop`; the
-resolver answers which old groups the selection selects. The plan reports
-other elements as `SKIP ... skipped: group <name> is not selected`.
+paths in it: `DOTFILES_SELECTION` in the local env file. `install`,
+`core-tools.sh`, `agent-tools.sh`, and `managed-links.sh` select every
+step, tool, and link by install tree path via `install-tree.py resolve`
+and report skipped elements with `<path>` and `not selected`. Sync and
+agent sync still gate phases on the old groups (`core`, `agents`,
+`desktop`) until `#130` migrates them.
 
 ## Sub-features
 
@@ -55,11 +57,13 @@ other elements as `SKIP ... skipped: group <name> is not selected`.
   Python 3.11 or newer into `SMOKE_BASE_PATH`.
 - `menu`: the `just` and `make` menu header shows the nine top-level
   groups with "n of m" below 80 columns.
-- `install` skips install steps of unselected old groups and names the
-  group in the step summary.
-- `plan` reports skipped tools, links, settings, MCP, skills, plugins, hooks
-  and Node as `SKIP` with the group name. Sync and machine pass when only
-  `SKIP` rows remain.
+- `install` selects each step, tool, and managed link by install tree
+  path, installs Node via `dev/runtimes/node` even when `agents` is not
+  selected, and skips unselected paths with `<path>` and `not selected`.
+- `plan` reports skipped tools and managed links as `SKIP` with their
+  install tree path and reason; agent sync settings, MCP, skills, plugins,
+  hooks, and Node still report legacy groups until `#130`. Status and sync
+  pass when only `SKIP` rows remain.
 - `sync` skips refresh phases of unselected groups; core tools still update.
 - `tree`: `uv run --no-project --script scripts/install-tree.py json`
   prints the tree as JSON for jq. The same command with `check` compares
@@ -67,7 +71,9 @@ other elements as `SKIP ... skipped: group <name> is not selected`.
   It fails when an inventory entry has no tree node, or a tree node has no
   inventory entry. The `resolve --selection <value>` command prints the
   normalized selection, machine facts, and every node's typed state, reason,
-  selected element count, and total element count as one JSON payload.
+  selected element count, total element count, and node metadata as one
+  JSON payload. The `generate links [--check]` command renders
+  `config/managed-links.tsv` from the tree and fails with exit 1 on drift.
 - `notice`: when managed links of an unselected old group remain, the plan
   adds `SKIP groups: Group <name> is installed but not selected; ...` with
   the commands that select its paths, for example
@@ -88,15 +94,19 @@ other elements as `SKIP ... skipped: group <name> is not selected`.
 Preconditions: dependencies from SKILL.md; run from the checkout root.
 
 - **Public commands.** Run `bash scripts/smoke-groups.sh`. In disposable
-  HOME directories it drives `make install`, `make machine` and `make sync`
-  with no setting, required nodes only, all groups, an unknown path and an
-  excluded required node. No setting and required nodes only must skip
-  agent and desktop steps, links and phases, and pass. Install and sync
-  without a setting must write the migrated selection. Each old setting
-  (`core`, `core,agents`, `core,desktop`, all three) must migrate as
-  listed, keep its install steps, and migrate only once. Invalid old
-  settings must fail. Doctor without a setting in a HOME with all groups
-  installed must print one `groups` notice per group and pass.
+  HOME directories it drives `make install`, `make status` and `make sync`
+  with no setting, required nodes only, all groups, single-tool exclusions
+  (`agents,-agents/tools/gnhf`), an unknown path and an excluded required
+  node. Required nodes only must run `dev/runtimes/node`, skip unselected
+  paths (`apps`, `agents/firstmate`, `agents`, optional tools and links)
+  with `<path>` and `not selected`, and pass. Excluding one tool
+  (`-agents/tools/gnhf`) must skip only that tool while keeping sibling
+  tools. Install and sync without a setting must write the migrated
+  selection. Each old setting (`core`, `core,agents`, `core,desktop`, all
+  three) must migrate as listed, keep its install steps, and migrate only
+  once. Invalid old settings must fail. Status without a setting in a HOME
+  with all groups installed must print one `groups` notice per group and
+  pass.
   It also drives `make groups`, `make enable` and `make disable` on a
   fixture env file: branch selection, exclusion, the most specific path,
   conditions and dependencies, in-place writes, tree order, duplicate
@@ -112,14 +122,20 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   top-level rows, "n of m" alignment, the 80-column limit, colors, an
   invalid selection, and Make parity with `just --list`.
 - **Tool groups.** Run `bash scripts/smoke-tool-plan.sh`. It rejects a tool
-  without a group, skips a desktop-group core tool on a required-only
-  machine, and requires `gh` in core.
+  without a group, skips a single excluded core tool (`dev,-dev/lint/shellcheck`)
+  and unselected optional core tools by install tree path, installs
+  required `dev/runtimes/pnpm` completions on required-only machines, and
+  requires `gh` in core.
 - **Install tree.** Run `bash scripts/smoke-install-tree.sh`. It converts
   the real tree to JSON and checks the pstack skill paths. Then it runs
-  `check` on this checkout, which must pass. It runs `resolve` with a branch
+  `check` and `generate links --check` on this checkout, which must pass
+  (with empty stdout on `--check` match). It runs `resolve` with a branch
   exclusion and checks every node, typed states, reasons, facts, and branch
   counts. Unknown paths and excluded required nodes must fail with `[ERROR]`.
-  Next, it runs `check` on fixture copies with one fault each.
+  Next, it runs `check` on fixture copies with one fault each, plus a
+  `generate links --check` drift fixture where one declared link is missing
+  from `config/managed-links.tsv` (must exit 1 and report drift) and
+  regenerates it back to green.
   Faults cover tools, links, applications, files, skills, plugins and MCP.
   Each fault is an entry without a node or a node without an entry.
   Other faults are a missing dependency, an unknown key or condition, and
@@ -131,10 +147,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 ## Gotchas
 
 - `just disable` does not remove installed elements or links.
-- Until each install step reads its own node, an excluded element of a
-  selected old group still installs, and enabling one element of `agents`
-  installs the whole `agents` group.
+- Until `#130` migrates `sync`, `upgrade`, and agent sync, excluded
+  elements under a selected `agents` branch still sync via the `agents`
+  group; `install`, tools, and managed links already select per path.
 - The fixtures do not prove real downloads on a Raspberry Pi. Run
-  `just sync` and `just machine` on the machine and record the result.
+  `just sync` and `just status` on the machine and record the result.
 - Smoke scripts that call real planners must set `DOTFILES_ENV_FILE` to a
   fixture path; otherwise the machine's own selection changes their results.

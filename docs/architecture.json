@@ -437,7 +437,7 @@
         ],
         "node": {
           "policy": "lts",
-          "install_group": "agents",
+          "install_group": "dev/runtimes/node",
           "installer": "mise"
         }
       }
@@ -513,7 +513,7 @@
         "Linux",
         "macOS"
       ],
-      "install_group": "desktop",
+      "install_group": "shell/terminal/fonts",
       "inventory": {
         "managed_sources": [
           "config/Code/keybindings.json",
@@ -532,7 +532,7 @@
       "target": [
         "macOS"
       ],
-      "install_group": "desktop",
+      "install_group": "apps",
       "inventory": {
         "homebrew_casks": [
           "brave-browser",

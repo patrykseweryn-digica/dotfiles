@@ -95,15 +95,17 @@ def build_graph():
         (tool.get("name") or tool["command"], tool["group"])
         for tool in load(tool_source)["tools"]
     )
+    tree_source = "config/install-tree.toml"
+    tree_paths = set(re.findall(r'^\["([^"]+)"\]$', read(tree_source), re.MULTILINE))
     links = [
         line.split("|")
         for line in read(link_source).splitlines()
         if line and not line.startswith("#")
     ]
     steps = {
-        step: group
-        for group, step in re.findall(
-            r'^\s*run_group_step (\w+) (?:required|optional) "[^"]+" (\w+)',
+        step: path
+        for path, step in re.findall(
+            r'^\s*run_path_step ([\w/.-]+) (?:required|optional) "[^"]+" (\w+)',
             read("install.sh"),
             re.MULTILINE,
         )
@@ -111,20 +113,26 @@ def build_graph():
     node_group = steps["install_node"]
     app_group = steps["install_macos_apps"]
     graphics_group = steps["install_fonts"]
-    for group in {
+    for group in {group for _, group in tools}:
+        if group not in groups:
+            raise ValueError(f"Undeclared install group: {group}")
+    for path in {
         node_group,
         app_group,
         graphics_group,
-        *(group for _, group in tools),
         *(row[0] for row in links),
     }:
-        if group not in groups:
-            raise ValueError(f"Undeclared install group: {group}")
+        if path not in tree_paths:
+            raise ValueError(f"Undeclared install tree path: {path}")
     skills = load(skill_source)["skills"]
     mcp = sorted(load(mcp_source))
     plugins = load(plugin_source)
     settings = sorted(
-        {source for group, _, source, _ in links if group == graphics_group}
+        {
+            source
+            for path, _, source, _ in links
+            if path.startswith(("shell/terminal/", "editors/vscode/"))
+        }
     )
     apps = sorted(re.findall(r'^cask "([^"]+)"', read("Brewfile"), re.MULTILINE))
     extensions_path = "config/Code/extensions.txt"

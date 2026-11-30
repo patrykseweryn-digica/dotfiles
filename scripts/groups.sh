@@ -17,6 +17,9 @@ DOTFILES_GROUP_NAMES="core agents desktop"
 INSTALL_TREE_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-tree.py"
 DOTFILES_SELECTED_GROUPS=""
 DOTFILES_SELECTION_VALUE=""
+DOTFILES_RESOLVED_JSON=""
+DOTFILES_RESOLVED_STATES=""
+DOTFILES_RESOLVED_CACHE_KEY=""
 SELECTION_ARGS=()
 SELECTION_MIGRATE=false
 SELECTION_OLD=""
@@ -64,6 +67,20 @@ GROUP_SELECTED_JQ='(.group as $group |
 # shellcheck disable=SC2034
 GROUP_VALID_JQ='(.group as $group |
     $names | split(" ") | index($group) != null)'
+# jq helpers for tool inventories; pass --argjson resolved "$DOTFILES_RESOLVED_JSON"
+# and --arg groups "$DOTFILES_SELECTED_GROUPS". Tools declared in the install tree
+# select by install tree path; synthetic test fixtures fall back to legacy groups.
+# shellcheck disable=SC2034
+TOOL_TREE_JQ='
+    ($resolved.nodes | map(select(.tools) | . as $n | .tools[] |
+        {key: ., value: {path: $n.path, state: $n.state, reason: $n.reason}})
+        | from_entries) as $tool_map |
+    def tool_node: ($tool_map[.name] // null);
+    def tool_selected:
+        if tool_node != null then tool_node.state != "not_selected"
+        else (.group as $group | $groups | split(" ") | index($group) != null)
+        end;
+'
 
 groups_env_file() {
     printf '%s\n' "${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
@@ -144,6 +161,116 @@ groups_export_cache() {
     export DOTFILES_GROUPS_CACHE_GROUPS="$DOTFILES_SELECTED_GROUPS"
     export DOTFILES_GROUPS_CACHE_VALUE="$DOTFILES_SELECTION_VALUE"
     export DOTFILES_GROUPS_CACHE_MIGRATE="$SELECTION_MIGRATE"
+    if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+        [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
+        [ -n "$DOTFILES_RESOLVED_CACHE_KEY" ]; then
+        export DOTFILES_RESOLVED_JSON_FILE
+        export DOTFILES_RESOLVED_CACHE_ENV="$DOTFILES_RESOLVED_CACHE_KEY"
+    fi
+}
+
+# Parse path, state, and reason lines from install-tree.py resolve JSON
+# without requiring jq (install.sh runs before jq is installed).
+paths_extract_states() {
+    awk '
+        /"path": "/ {
+            p = $0
+            sub(/.*"path": "/, "", p)
+            sub(/".*/, "", p)
+        }
+        /"state": "/ {
+            s = $0
+            sub(/.*"state": "/, "", s)
+            sub(/".*/, "", s)
+        }
+        /"reason": "/ {
+            r = $0
+            sub(/.*"reason": "/, "", r)
+            sub(/".*/, "", r)
+            printf "%s\t%s\t%s\n", p, s, r
+        }
+    '
+}
+
+# Resolve every install tree node once and cache the JSON and state table.
+paths_load() {
+    local env_file cache_key
+    groups_load || return 1
+    env_file="$(groups_env_file)"
+    cache_key="${env_file}|${DOTFILES_SELECTION_VALUE}"
+    if [ "$DOTFILES_RESOLVED_CACHE_KEY" = "$cache_key" ] &&
+        [ -n "$DOTFILES_RESOLVED_STATES" ] &&
+        [ -n "$DOTFILES_RESOLVED_JSON" ]; then
+        return 0
+    fi
+    if [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$cache_key" ] &&
+        [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+        [ -f "$DOTFILES_RESOLVED_JSON_FILE" ]; then
+        DOTFILES_RESOLVED_JSON="$(cat "$DOTFILES_RESOLVED_JSON_FILE")" || return 1
+    else
+        DOTFILES_RESOLVED_JSON="$(install_tree resolve \
+            "--selection=${DOTFILES_SELECTION_VALUE}" \
+            "--env-file=${env_file}")" || return 1
+        if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ]; then
+            printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"$DOTFILES_RESOLVED_JSON_FILE" ||
+                return 1
+        fi
+    fi
+    DOTFILES_RESOLVED_STATES="$(paths_extract_states <<<"$DOTFILES_RESOLVED_JSON")"
+    DOTFILES_RESOLVED_CACHE_KEY="$cache_key"
+}
+
+# Print the resolution state for one install tree path.
+path_state() {
+    local target="$1"
+    paths_load || exit 1
+    awk -F '\t' -v p="$target" '$1 == p { print $2; found = 1; exit } END { exit(found ? 0 : 1) }' \
+        <<<"$DOTFILES_RESOLVED_STATES"
+}
+
+# Print the resolution reason for one install tree path.
+path_reason() {
+    local target="$1"
+    paths_load || exit 1
+    awk -F '\t' -v p="$target" '$1 == p { print $3; found = 1; exit } END { exit(found ? 0 : 1) }' \
+        <<<"$DOTFILES_RESOLVED_STATES"
+}
+
+# Succeed when the install tree path is chosen by selection or required.
+# Condition and dependency enforcement belong to #109 and #111.
+path_selected() {
+    local state
+    state="$(path_state "$1")" || {
+        echo "[ERROR] Unknown install tree path: $1" >&2
+        exit 1
+    }
+    [ "$state" != not_selected ]
+}
+
+# Print a skip message naming the install tree path and reason.
+path_skip_reason() {
+    local path="$1" reason
+    reason="$(path_reason "$path" 2>/dev/null || true)"
+    printf '%s: %s\n' "$path" "${reason:-not selected}"
+}
+
+# Print a state plan row for an element skipped by its install tree path.
+path_skip_row() {
+    local category="$1" element="$2" path="$3" reason
+    reason="$(path_reason "$path" 2>/dev/null || true)"
+    printf 'SKIP\t%s\tnone\t%s (%s): %s\n' \
+        "$category" "$element" "$path" "${reason:-not selected}"
+}
+
+# Map an install tree path back to its legacy group for pre-#130 notices.
+path_legacy_group() {
+    case "$1" in
+    agents | agents/*) printf 'agents\n' ;;
+    editors/vscode | editors/vscode/* | apps | apps/* | shell/terminal/ghostty)
+        printf 'desktop\n'
+        ;;
+    *) printf 'core\n' ;;
+    esac
 }
 
 # An invalid selection stops the process; it never means "not selected".
@@ -246,7 +373,11 @@ selection_write() {
     }
     rm -f "$tmp"
     unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_GROUPS \
-        DOTFILES_GROUPS_CACHE_VALUE DOTFILES_GROUPS_CACHE_MIGRATE
+        DOTFILES_GROUPS_CACHE_VALUE DOTFILES_GROUPS_CACHE_MIGRATE \
+        DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_CACHE_ENV
+    DOTFILES_RESOLVED_JSON=""
+    DOTFILES_RESOLVED_STATES=""
+    DOTFILES_RESOLVED_CACHE_KEY=""
     groups_load
 }
 

@@ -114,17 +114,52 @@ tool_rows() {
     local platform
     platform="$(platform_key)" || return 1
     jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
         --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
+        '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) as $default_platforms |
         .tools[] |
         select((.scope // "agent") == "agent") |
         select($runner != "make" or .package != "rust-just") |
         select(((.platforms // $default_platforms) | index($platform)) != null) |
-        select('"$GROUP_SELECTED_JQ"') | [
+        select(tool_selected) | [
         .name, .command, (.package // .command),
         .channel, .installer, ((.update // []) | join(" "))
     ] | @tsv' "$VERSIONS_FILE"
+}
+
+skipped_tool_rows() {
+    local platform
+    platform="$(platform_key)" || return 1
+    jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
+        --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
+        '"$TOOL_TREE_JQ"'
+        (.platforms // ["darwin-arm64", "darwin-x86_64",
+            "linux-arm64", "linux-x86_64"]) as $default_platforms |
+        .tools[] |
+        select((.scope // "agent") == "agent") |
+        select($runner != "make" or .package != "rust-just") |
+        select(((.platforms // $default_platforms) | index($platform)) != null) |
+        select(tool_selected | not) |
+        [.name, (tool_node.path // "-"),
+         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
+         .group] | @tsv
+    ' "$VERSIONS_FILE"
+}
+
+log_skipped_tools() {
+    local name node_path reason group
+    while IFS=$'\t' read -r name node_path reason group; do
+        [ -n "$name" ] || continue
+        if [ "$node_path" != - ]; then
+            [ "$reason" != - ] || reason="not selected"
+            printf '[SKIP] %s (%s): %s\n' "$name" "$node_path" "$reason"
+        else
+            printf '[SKIP] %s: %s\n' "$name" "$(group_skip_reason "$group")"
+        fi
+    done < <(skipped_tool_rows)
 }
 
 write_mise_agent_tools_config() {
@@ -133,14 +168,16 @@ write_mise_agent_tools_config() {
     mkdir -p "$(dirname "$MISE_AGENT_TOOLS_FILE")"
     candidate=$(mktemp "${MISE_AGENT_TOOLS_FILE}.XXXXXX") || return 1
     jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
         --arg platform "$platform" '
+        '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) as $default_platforms |
         (["[tools]"] + [
             .tools[] | select(.installer == "npm") |
             select(((.platforms // $default_platforms) |
                 index($platform)) != null) |
-            select('"$GROUP_SELECTED_JQ"') |
+            select(tool_selected) |
             (. as $tool |
                 ([
                     if (($tool.allow_builds // []) | length) > 0 then
@@ -206,7 +243,10 @@ platform_key() {
 plan_rows() {
     local platform
     platform="$(platform_key)" || return 1
-    jq -r --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
+    jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
+        --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
+        '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) as $default_platforms |
         .tools[] |
@@ -215,7 +255,9 @@ plan_rows() {
         select($runner != "make" or .package != "rust-just") |
         [.name, (.scope // "agent"), .group,
          (if has("commands") then (.commands | join(" ")) else .command end),
-         (.installer // "none")] |
+         (.installer // "none"),
+         (tool_node.path // "-"), (tool_node.state // "-"),
+         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end)] |
         @tsv
     ' "$VERSIONS_FILE"
 }
@@ -460,13 +502,19 @@ source "$DOTFILES_DIR/bootstrap.d/05-tools.sh"
 
 plan_tools() {
     local rows name scope group commands installer command_name available
+    local node_path node_state node_reason
     local candidate report resolved
 
     rows="$(plan_rows)" || return 1
-    while IFS=$'\t' read -r name scope group commands installer; do
+    while IFS=$'\t' read -r name scope group commands installer \
+        node_path node_state node_reason; do
         command_name="${commands%% *}"
         resolved="$(command -v "$command_name" 2>/dev/null || true)"
-        if ! group_selected "$group"; then
+        if [ "$node_path" != - ] && [ "$node_state" = not_selected ]; then
+            [ "$node_reason" != - ] || node_reason="not selected"
+            printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
+                "$name" "$node_path" "$node_reason"
+        elif [ "$node_path" = - ] && ! group_selected "$group"; then
             group_skip_row tools "$name" "$group"
         elif [ "$installer" = codex-native ] && [ -n "$resolved" ] &&
             [ "$resolved" != "$(codex_managed_path)" ]; then
@@ -496,7 +544,7 @@ plan_tools() {
     done <<<"$rows"
 
     # Only agent machines can export agent tools to the inventory.
-    group_selected agents || return 0
+    path_selected agents || return 0
     candidate="$(mktemp)"
     report="$(mktemp)"
     build_tool_export_candidate "$candidate" "$report" || {
@@ -782,7 +830,7 @@ install_declared_tools() {
 }
 
 validate_manifest
-groups_load || exit 1
+paths_load || exit 1
 case "${1:-}" in
 outdated) report_versions false true ;;
 report) report_versions false false ;;
@@ -796,11 +844,6 @@ export-candidate)
     build_tool_export_candidate "$2" "$3"
     ;;
 install | update)
-    # Node and every agent tool belong to the agents group.
-    if ! group_selected agents; then
-        echo "[SKIP] Node and agent tools: $(group_skip_reason agents)"
-        exit 0
-    fi
     # Also protect direct callers such as the local update workflow.
     # shellcheck source=bootstrap.d/07-node.sh
     source "$DOTFILES_DIR/bootstrap.d/07-node.sh"
@@ -814,6 +857,7 @@ install | update)
             exit 1
         }
     fi
+    log_skipped_tools
     retire_opencode || exit 1
     write_mise_agent_tools_config || exit 1
     install_declared_tools "$refresh"

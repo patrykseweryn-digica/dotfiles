@@ -213,15 +213,15 @@ run_required_step() {
     return 0
 }
 
-# Run a step only when its group is selected; otherwise record the skip.
-run_group_step() {
-    local group="$1" kind="$2" label="$3"
+# Run a step only when its install tree path is selected; otherwise record the skip.
+run_path_step() {
+    local path="$1" kind="$2" label="$3"
     shift 3
 
     LAST_RUN_STEP_STATUS=0
-    if ! group_selected "$group"; then
-        echo "[SKIP] ${label}: $(group_skip_reason "$group")"
-        record_step_result "$label" "skipped (group ${group})"
+    if ! path_selected "$path"; then
+        echo "[SKIP] ${label} (${path}): $(path_reason "$path")"
+        record_step_result "$label" "skipped (${path})"
         return 0
     fi
     "run_${kind}_step" "$label" "$@"
@@ -296,8 +296,12 @@ install_developer_tools() {
 
 # Merge local agent app settings after tool installation.
 configure_agent_apps() {
-    uv run --no-project --script "$DOTFILES_DIR/scripts/no-mistakes-config.py"
-    uv run --no-project --script "$DOTFILES_DIR/scripts/herdr-config.py"
+    if path_selected agents/tools/no-mistakes; then
+        uv run --no-project --script "$DOTFILES_DIR/scripts/no-mistakes-config.py"
+    fi
+    if path_selected agents/tools/herdr; then
+        uv run --no-project --script "$DOTFILES_DIR/scripts/herdr-config.py"
+    fi
 }
 
 # Sync shared agent config plus tool-specific adapters.
@@ -307,30 +311,45 @@ sync_agent_config() {
 
 # Setup and link configuration files
 setup_dotfiles() {
-    local agents=false
+    local has_agent_sync=false
 
     echo "[INFO] Setting up dotfile configurations..."
-    if group_selected agents; then
-        agents=true
+    paths_load || return 1
+    if path_selected agents/config || path_selected agents/skills ||
+        path_selected agents/plugins || path_selected agents/mcp; then
+        has_agent_sync=true
     else
-        echo "[SKIP] agent config: $(group_skip_reason agents)"
+        echo "[SKIP] agent config (agents): not selected"
     fi
 
     # Fail on dispatch conflicts before changing unrelated configuration.
-    if [ "$agents" = true ]; then
+    if path_selected agents/firstmate; then
         setup_firstmate || return $?
+    else
+        echo "[SKIP] Firstmate setup (agents/firstmate): $(path_reason agents/firstmate)"
     fi
     ensure_install_dirs
-    if [ "$agents" = true ]; then
+    if path_selected agents/tools/no-mistakes || path_selected agents/tools/herdr; then
         # The update workflow also merges these settings.
         configure_agent_apps || return 1
+    fi
+    if path_selected agents/config/claude || path_selected agents/skills ||
+        path_selected agents/plugins; then
         mkdir -p "${HOME}/.claude/plugins" "${HOME}/.claude/output-styles" \
-            "${HOME}/.claude/skills" "${HOME}/.agents/skills" \
-            "${HOME}/.codex" "${HOME}/.summarize"
+            "${HOME}/.claude/skills"
+    fi
+    if path_selected agents/skills; then
+        mkdir -p "${HOME}/.agents/skills"
+    fi
+    if path_selected agents/config/codex; then
+        mkdir -p "${HOME}/.codex"
+    fi
+    if path_selected agents/config/summarize; then
+        mkdir -p "${HOME}/.summarize"
     fi
     update_managed_links
     configure_mise_env_profile || return 1
-    if [ "$agents" = true ]; then
+    if path_selected agents/config/claude; then
         deploy_plain_absent_target "$HOME/.claude/settings.json"
     fi
 
@@ -341,7 +360,7 @@ setup_dotfiles() {
         deploy_symlink_target "$script" "${BIN_DIR}/$(basename "$script")"
     done
 
-    if [ "$agents" = true ]; then
+    if [ "$has_agent_sync" = true ]; then
         sync_agent_config || return 1
     fi
 
@@ -385,6 +404,10 @@ main() {
     # Reject an invalid selection before any other machine change, and
     # write a translated old group setting once.
     selection_migrate || return 1
+    DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
+    trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
+    paths_load || return 1
+    groups_export_cache
     ensure_install_dirs
     setup_repo_git
 
@@ -396,29 +419,29 @@ main() {
     RUN_STEP_RESULTS=()
 
     # Install tools. Required steps abort; optional failures are summarized.
-    run_group_step core required "jq" ensure_jq
+    run_path_step cli/utils/jq required "jq" ensure_jq
     if [ "$LAST_RUN_STEP_STATUS" -ne 0 ]; then
         print_step_summary
         return "$LAST_RUN_STEP_STATUS"
     fi
-    run_group_step core optional "uv" install_uv
+    run_path_step dev/runtimes/uv optional "uv" install_uv
     if [[ ":$PATH:" != *":${HOME}/.local/bin:"* ]]; then
         export PATH="${HOME}/.local/bin:${PATH}"
     fi
-    run_group_step core required "zsh" install_zsh
+    run_path_step shell/zsh/zsh required "zsh" install_zsh
     if [ "$LAST_RUN_STEP_STATUS" -ne 0 ]; then
         print_step_summary
         return "$LAST_RUN_STEP_STATUS"
     fi
-    run_group_step core optional "Oh My Zsh" install_oh_my_zsh
-    run_group_step core optional "CLI tools" install_tools
-    run_group_step desktop optional "fonts" install_fonts
-    run_group_step agents required "mise and Node.js LTS" install_node
+    run_path_step shell/zsh/oh-my-zsh optional "Oh My Zsh" install_oh_my_zsh
+    run_optional_step "CLI tools" install_tools
+    run_path_step shell/terminal/fonts optional "fonts" install_fonts
+    run_path_step dev/runtimes/node required "mise and Node.js LTS" install_node
     if [ "$LAST_RUN_STEP_STATUS" -ne 0 ]; then
         print_step_summary
         return "$LAST_RUN_STEP_STATUS"
     fi
-    if group_selected agents; then
+    if path_selected dev/runtimes/node; then
         # Step helpers use subshells; activate Node here for all CLIs.
         activate_node || {
             local status=$?
@@ -427,23 +450,25 @@ main() {
             return "$status"
         }
     fi
-    run_group_step agents optional "developer tools" install_developer_tools
-    run_group_step desktop optional "terminal colors" install_terminal_colors
+    run_optional_step "developer tools" install_developer_tools
+    run_path_step shell/terminal/gnome-terminal optional "terminal colors" install_terminal_colors
     if declare -f install_macos_apps >/dev/null 2>&1; then
-        run_group_step desktop optional "macOS apps" install_macos_apps
+        run_path_step apps optional "macOS apps" install_macos_apps
     fi
 
     # Setup dotfile configurations
-    run_group_step core required "dotfile links" setup_dotfiles
+    run_required_step "dotfile links" setup_dotfiles
     if [ "$LAST_RUN_STEP_STATUS" -ne 0 ]; then
         print_step_summary
         return "$LAST_RUN_STEP_STATUS"
     fi
-    run_group_step core optional "tmux plugins" install_tmux_plugins
+    run_path_step shell/tmux/plugins optional "tmux plugins" install_tmux_plugins
 
-    if prek --version >/dev/null 2>&1; then
+    if ! path_selected dev/hooks/repository; then
+        run_path_step dev/hooks/repository optional "prek Git hooks" install_git_hooks
+    elif prek --version >/dev/null 2>&1; then
         echo "[INFO] Installing prek Git hooks..."
-        run_group_step core optional "prek Git hooks" install_git_hooks
+        run_path_step dev/hooks/repository optional "prek Git hooks" install_git_hooks
     fi
 
     print_step_summary

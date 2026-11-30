@@ -496,8 +496,29 @@ fi
 if UV_EXIT_CODE=29 "$CORE_TOOLS" install >"$tmp_dir/uv-failure" 2>&1; then
     fail "core install ignored a failed just install"
 fi
-[ -f "$tmp_dir/core-zfunc/_gh" ] && [ ! -e "$tmp_dir/core-zfunc/_pnpm" ] ||
-    fail "core-only install did not limit completions to selected groups"
+[ -f "$tmp_dir/core-zfunc/_gh" ] && [ -f "$tmp_dir/core-zfunc/_pnpm" ] ||
+    fail "required-only install omitted gh or pnpm completions"
+grep -Fx $'SKIP\ttools\tnone\tshellcheck (dev/lint/shellcheck): not selected' \
+    "$tmp_dir/grouped-plan" >/dev/null ||
+    fail "required-only plan did not skip dev/lint/shellcheck by install tree path"
+if grep -F '"shellcheck"' "$tmp_dir/grouped.toml"; then
+    fail "required-only install provisioned optional dev/lint/shellcheck"
+fi
+printf 'DOTFILES_SELECTION=dev,-dev/lint/shellcheck\n' >"$tmp_dir/no-shellcheck.env"
+: >"$mise_log"
+DOTFILES_ENV_FILE="$tmp_dir/no-shellcheck.env" \
+    CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
+    MISE_CORE_TOOLS_FILE="$tmp_dir/no-shellcheck.toml" \
+    ZSH_COMPLETION_DIR="$tmp_dir/no-shellcheck-zfunc" \
+    "$CORE_TOOLS" install >"$tmp_dir/no-shellcheck.log"
+grep -Fx '[SKIP] shellcheck (dev/lint/shellcheck): not selected' \
+    "$tmp_dir/no-shellcheck.log" >/dev/null ||
+    fail "single excluded core tool did not report its install tree path"
+if grep -F '"shellcheck"' "$tmp_dir/no-shellcheck.toml"; then
+    fail "single excluded core tool was written to mise config"
+fi
+grep -Fx '"shfmt" = "latest"' "$tmp_dir/no-shellcheck.toml" >/dev/null ||
+    fail "sibling core tool shfmt was dropped by single exclusion"
 TOOL_INVENTORY="$grouped" \
     CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
     "$CORE_TOOLS" plan | grep -F 'demo-viewer is available through mise' \

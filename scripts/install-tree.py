@@ -7,6 +7,7 @@
   install-tree.py json     Print {"nodes": [...]} in tree order for jq.
   install-tree.py check    Compare the tree with the inventories.
   install-tree.py resolve  Print every node's typed resolution as JSON.
+  install-tree.py generate Generate derived artifacts (links, brewfile).
   install-tree.py select   Validate the selection; print the old groups and
                            the selection, optionally after enable or disable.
   install-tree.py show     Print the tree status (tree) or the top-level
@@ -28,6 +29,7 @@ import sys
 from pathlib import Path
 
 from install_tree import (
+    ArtifactKind,
     Condition,
     ConditionUnmet,
     DependencyUnmet,
@@ -39,6 +41,7 @@ from install_tree import (
     Selected,
     SelectionAction,
     change_selection,
+    generate_artifact,
     load_tree,
     parse_selection,
     resolve_tree,
@@ -278,15 +281,24 @@ def resolved_payload(resolved):
     nodes = []
     for resolution in resolved.nodes:
         name, reason = describe_state(resolution.state)
-        nodes.append(
-            {
-                "path": resolution.node.path,
-                "state": name,
-                "reason": reason,
-                "chosen_elements": resolution.chosen_elements,
-                "total_elements": resolution.total_elements,
-            }
-        )
+        entry = {
+            "path": resolution.node.path,
+            "state": name,
+            "reason": reason,
+            "chosen_elements": resolution.chosen_elements,
+            "total_elements": resolution.total_elements,
+        }
+        if resolution.node.tools:
+            entry["tools"] = list(resolution.node.tools)
+        if resolution.node.links:
+            entry["links"] = list(resolution.node.links)
+        if resolution.node.skill is not None:
+            entry["skill"] = resolution.node.skill
+        if resolution.node.plugin is not None:
+            entry["plugin"] = resolution.node.plugin
+        if resolution.node.mcp is not None:
+            entry["mcp"] = resolution.node.mcp
+        nodes.append(entry)
     return {
         "selection": resolved.selection.format(),
         "facts": {
@@ -302,6 +314,46 @@ def resolve(root, raw_selection, env_file):
     tree = load_tree(root)
     selection = parse_selection(tree, raw_selection, env_file)
     return resolve_tree(tree, selection, MachineFacts.detect(os.environ))
+
+
+ARTIFACT_FILES = {
+    ArtifactKind.LINKS: "config/managed-links.tsv",
+    ArtifactKind.BREWFILE: "Brewfile",
+}
+
+
+def run_generate(root, kind_name, check):
+    kind = ArtifactKind(kind_name)
+    _, tree = load_legacy_tree(root, check_inventories=False)
+    expected = generate_artifact(kind, root, tree)
+    if not check:
+        sys.stdout.write(expected)
+        return
+    rel_path = ARTIFACT_FILES[kind]
+    target = root / rel_path
+    try:
+        actual = target.read_text()
+    except OSError:
+        actual = None
+    if actual == expected:
+        return
+    if actual is None:
+        detail = f"missing {rel_path}"
+    else:
+        actual_lines = actual.splitlines()
+        expected_lines = expected.splitlines()
+        missing = [line for line in expected_lines if line not in actual_lines]
+        extra = [line for line in actual_lines if line not in expected_lines]
+        parts = []
+        if missing:
+            parts.append(f"missing: {', '.join(missing[:3])}")
+        if extra:
+            parts.append(f"extra: {', '.join(extra[:3])}")
+        detail = "; ".join(parts) or "line order differs"
+    sys.exit(
+        f"[ERROR] {rel_path} drifted from config/install-tree.toml ({detail}). "
+        f"Run: uv run --no-project --script scripts/install-tree.py generate {kind.value} > {rel_path}"
+    )
 
 
 def normalize_selection_args(argv):
@@ -326,6 +378,9 @@ def main():
     resolve_parser = commands.add_parser("resolve", parents=[root])
     resolve_parser.add_argument("--selection", required=True)
     resolve_parser.add_argument("--env-file", default="the env file", help="for errors")
+    generate_parser = commands.add_parser("generate", parents=[root])
+    generate_parser.add_argument("kind", choices=("links", "brewfile"))
+    generate_parser.add_argument("--check", action="store_true")
     selection = argparse.ArgumentParser(add_help=False, parents=[root])
     setting = selection.add_mutually_exclusive_group(required=True)
     setting.add_argument("--selection", help=f"the {SETTING} value")
@@ -352,6 +407,15 @@ def main():
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
         except InvalidSelection as error:
+            sys.exit(f"[ERROR] {error}")
+        return
+
+    if args.command == "generate":
+        try:
+            run_generate(args.root, args.kind, args.check)
+        except InvalidTree as error:
+            sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
+        except NotImplementedError as error:
             sys.exit(f"[ERROR] {error}")
         return
 

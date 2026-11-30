@@ -113,11 +113,13 @@ validate_inventory() {
 system_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" '
+        --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+        '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "system") |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select('"$GROUP_SELECTED_JQ"') |
+        select(tool_selected) |
         [.name, (.commands | join(" ")), (.packages.apt // "-"),
          (.packages.dnf // "-"), (.packages.pacman // "-"),
          (.packages.brew // "-"),
@@ -130,11 +132,13 @@ system_tool_rows() {
 mise_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" '
+        --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+        '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core") |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select('"$GROUP_SELECTED_JQ"') |
+        select(tool_selected) |
         [.name, (.mise // .name), .commands[0]] | @tsv
     ' "$TOOL_INVENTORY"
 }
@@ -144,12 +148,14 @@ write_mise_config() {
     mkdir -p "$(dirname "$MISE_CORE_TOOLS_FILE")"
     candidate=$(mktemp "${MISE_CORE_TOOLS_FILE}.XXXXXX") || return 1
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" '
+        --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+        '"$TOOL_TREE_JQ"'
         (["[tools]"] + [
             .tools[] | select(.scope == "core") |
             select(((.platforms // ["darwin-arm64", "darwin-x86_64",
                 "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-            select('"$GROUP_SELECTED_JQ"') |
+            select(tool_selected) |
             (((.mise // .name) | @json) + " = " +
                 ((.version // "latest") | @json))
         ])[]
@@ -307,11 +313,13 @@ mise_command_available() {
 completion_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" '
+        --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+        '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core" and has("zshCompletion")) |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select('"$GROUP_SELECTED_JQ"') |
+        select(tool_selected) |
         (.zshCompletion | to_entries[0]) as $entry |
         [.name, (.mise // .name), .commands[0], $entry.key,
          (if $entry.key == "args" then ($entry.value | join("\u001f"))
@@ -491,27 +499,51 @@ run_system_tools() {
     [ "$failed" = false ]
 }
 
-# Print name and group for core and system tools of unselected groups.
+# Print name, install tree path, reason, and legacy group for unselected tools.
 skipped_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" '
+        --arg groups "$DOTFILES_SELECTED_GROUPS" \
+        --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+        '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core" or .scope == "system") |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select(('"$GROUP_SELECTED_JQ"') | not) |
-        [.name, .group] | @tsv
+        select(tool_selected | not) |
+        [.name, (tool_node.path // "-"),
+         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
+         .group] | @tsv
     ' "$TOOL_INVENTORY"
+}
+
+log_skipped_tools() {
+    local platform="$1" name node_path reason group
+    while IFS=$'\t' read -r name node_path reason group; do
+        [ -n "$name" ] || continue
+        if [ "$node_path" != - ]; then
+            [ "$reason" != - ] || reason="not selected"
+            printf '[SKIP] %s (%s): %s\n' "$name" "$node_path" "$reason"
+        else
+            printf '[SKIP] %s: %s\n' "$name" "$(group_skip_reason "$group")"
+        fi
+    done < <(skipped_tool_rows "$platform")
 }
 
 show_plan() {
     local platform="$1" name source command_name status group outdated
+    local node_path reason
     local commands apt dnf pacman brew requires
     load_mise_plan_cache
     MISE_PLAN_AVAILABLE_CMDS=$'\n'
-    while IFS=$'\t' read -r name group; do
+    while IFS=$'\t' read -r name node_path reason group; do
         [ -n "$name" ] || continue
-        group_skip_row tools "$name" "$group"
+        if [ "$node_path" != - ]; then
+            [ "$reason" != - ] || reason="not selected"
+            printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
+                "$name" "$node_path" "$reason"
+        else
+            group_skip_row tools "$name" "$group"
+        fi
     done < <(skipped_tool_rows "$platform")
     while IFS=$'\t' read -r name source command_name; do
         status=INSTALL
@@ -581,8 +613,8 @@ main() {
         return 1
         ;;
     esac
-    # Reject an invalid group setting before installing mise.
-    groups_load || return 1
+    # Reject an invalid selection before installing mise.
+    paths_load || return 1
     if [ ! -x "$MISE_BIN" ]; then
         # A machine provisioned before mise must still plan and converge.
         case "$action" in
@@ -616,7 +648,8 @@ main() {
             source "$DOTFILES_DIR/bootstrap.d/01-uv.sh"
             update_uv || uv_update=1
         fi
-        if [ "${DOTFILES_RUNNER:-just}" != make ]; then
+        if [ "${DOTFILES_RUNNER:-just}" != make ] &&
+            path_selected cli/utils/just; then
             just_version=$(jq_run -er '.tools[] |
                 select(.package == "rust-just") | .channel' "$TOOL_INVENTORY") ||
                 return 1
@@ -628,6 +661,7 @@ main() {
                 uv tool install ${just_args[@]+"${just_args[@]}"} \
                 "$just_spec" || return 1
         fi
+        log_skipped_tools "$platform"
         run_mise_tools "$action" "$platform" || return 1
         # A failed completion must not stop system tools; report it after.
         completions=0

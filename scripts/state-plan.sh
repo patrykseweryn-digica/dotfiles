@@ -117,7 +117,7 @@ plan_tools() {
 }
 
 plan_links() {
-    local rows skipped source target group root link
+    local rows skipped source target path root link
     local broken_managed="" broken_skills="" managed_list="" skills_list=""
 
     rows="$(managed_link_rows selected)" || return 1
@@ -128,8 +128,8 @@ plan_links() {
             broken_managed="${broken_managed:+${broken_managed}$'\n'}$(short_home_path "$target")"
         fi
     done <<<"$rows"
-    while IFS='|' read -r group target; do
-        [ -z "$target" ] || group_skip_row links "$target" "$group"
+    while IFS='|' read -r path target; do
+        [ -z "$target" ] || path_skip_row links "$target" "$path"
     done <<<"$skipped"
 
     # Agent runtimes own these skill directories.
@@ -279,8 +279,10 @@ plan_all() {
     plan_platform
 }
 
-# Reject an invalid group setting before planning any element.
-groups_load || exit 1
+# Reject an invalid selection before planning any element and share one resolve.
+DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || exit 1
+trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
+paths_load || exit 1
 groups_export_cache
 
 case "${1:-all}" in
