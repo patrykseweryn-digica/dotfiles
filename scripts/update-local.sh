@@ -61,9 +61,17 @@ DOTFILES_OPERATION_FAILURES="$(mktemp)" || {
     rm -f "$plan_file" "$final_file"
     exit 1
 }
+resolved_file=""
+if ! paths_cache_valid; then
+    resolved_file="$(mktemp)" || {
+        rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES"
+        exit 1
+    }
+    export DOTFILES_RESOLVED_JSON_FILE="$resolved_file"
+fi
 DOTFILES_OPERATION_LOG="${DOTFILES_OPERATION_LOG:-$(operation_sync_log_path)}"
 export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_LOG
-trap 'rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES"' EXIT
+trap 'rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES" ${resolved_file:+"$resolved_file"}' EXIT
 
 show_plan() {
     local label="$1" file="$2" show_all="${3:-false}"
@@ -144,22 +152,12 @@ refresh_phase() {
     return 1
 }
 
-# A phase of an unselected group does not run.
+# A phase of an unselected install tree path does not run.
 skip_phase() {
-    echo "[SKIP] $2: $(group_skip_reason "$1")"
+    local path="$1" label="$2" reason
+    reason="$(path_reason "$path" 2>/dev/null || true)"
+    echo "[SKIP] ${label} (${path}): ${reason:-not selected}"
     skipped=$((skipped + 1))
-}
-
-# Refresh a phase only when its group is selected.
-group_phase() {
-    local group="$1" label="$2"
-    shift 2
-
-    if group_selected "$group"; then
-        refresh_phase "$label" "$@"
-    else
-        skip_phase "$group" "$label"
-    fi
 }
 
 # A dependent phase does not run after its prerequisite failed.
@@ -180,11 +178,12 @@ ensure_node_active() {
     return 1
 }
 
-# Reject an invalid group setting before any machine change.
-if ! groups_load; then
+# Reject an invalid selection before any machine change and share one resolve.
+if ! paths_load; then
     echo "[RESULT] FAIL"
     exit 1
 fi
+groups_export_cache
 
 if ! "$STATE_PLAN" all >"$plan_file"; then
     echo "[ERROR] Could not build local update plan" >&2
@@ -236,9 +235,7 @@ while IFS=$'\t' read -r status category action message; do
         ;;
     SKIP:none)
         skipped=$((skipped + 1))
-        if [ "$verbose" = true ]; then
-            echo "[SKIP] ${category}: ${message}"
-        fi
+        echo "[SKIP] ${category}: ${message}"
         ;;
     UPDATE:update | FAIL:update)
         case "$category" in
@@ -271,23 +268,39 @@ done <"$plan_file"
 if [ "$mode" = upgrade ]; then
     # Core tools detect sudo themselves, as in the status check: sudo -n never
     # prompts, and a forced "no sudo" would skip system tools on every run.
-    group_phase core "core tools" "$CORE_TOOLS" update
-    if group_selected agents; then
+    refresh_phase "core tools" "$CORE_TOOLS" update
+    node_ready=true
+    if path_selected dev/runtimes/node; then
         refresh_phase "Node and agent tools" \
             env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" update
         # The refresh activates Node only in its own process. Later phases and
         # the final check must use the same runtime and its global CLIs.
-        node_ready=true
         ensure_node_active || node_ready=false
+    else
+        skip_phase dev/runtimes/node "Node and agent tools"
+        node_ready=false
+    fi
 
-        if [ "$node_ready" = true ]; then
-            refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update
-            refresh_phase "skills" "$SYNC_AGENTS" skills-update
-        else
-            not_run_phase "Pi packages" "requires Node, which could not be activated"
-            not_run_phase "skills" "requires Node, which could not be activated"
-        fi
+    if ! path_selected agents/config/pi-packages; then
+        skip_phase agents/config/pi-packages "Pi packages"
+    elif [ "$node_ready" = true ]; then
+        refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update
+    else
+        not_run_phase "Pi packages" "requires Node, which could not be activated"
+    fi
 
+    if ! path_selected agents/skills; then
+        skip_phase agents/skills "skills"
+    elif [ "$node_ready" = true ]; then
+        refresh_phase "skills" "$SYNC_AGENTS" skills-update
+    else
+        not_run_phase "skills" "requires Node, which could not be activated"
+    fi
+
+    if ! path_selected agents/plugins; then
+        skip_phase agents/plugins "plugin membership"
+        skip_phase agents/plugins "plugin versions"
+    else
         membership_ok=true
         plugins_status="$(plan_status plugins)"
         if [ "$plugins_status" = UPDATE ] || [ "$plugins_status" = FAIL ]; then
@@ -299,11 +312,6 @@ if [ "$mode" = upgrade ]; then
         else
             not_run_phase "plugin versions" "requires plugin membership, which failed"
         fi
-    else
-        for phase in "Node and agent tools" "Pi packages" skills \
-            "plugin membership" "plugin versions"; do
-            skip_phase agents "$phase"
-        done
     fi
 else
     # Fast sync mode: converge only missing or drifted repository items.
@@ -317,34 +325,33 @@ else
     ! plan_needs_update plugins || need_plugins=true
 
     if [ "$need_tools" = true ]; then
-        group_phase core "core tools" "$CORE_TOOLS" install
+        refresh_phase "core tools" "$CORE_TOOLS" install
     fi
-    if group_selected agents; then
-        node_ready=true
-        if [ "$node_status" = FAIL ]; then
-            refresh_phase "Node LTS" install_node false || node_ready=false
-            node_activated=true
-        fi
-        if [ "$need_tools" = true ]; then
-            refresh_phase "agent tools" \
-                env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" install
-            ensure_node_active || node_ready=false
-            node_activated=true
-        elif [ "$node_status" = UPDATE ] || [ "$need_skills" = true ]; then
-            ensure_node_active || node_ready=false
-            node_activated=true
-        fi
+    node_ready=true
+    if [ "$node_status" = FAIL ] && path_selected dev/runtimes/node; then
+        refresh_phase "Node LTS" install_node false || node_ready=false
+        node_activated=true
+    fi
+    if [ "$need_tools" = true ]; then
+        refresh_phase "agent tools" \
+            env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" install
+        ensure_node_active || node_ready=false
+        node_activated=true
+    elif { [ "$node_status" = UPDATE ] && path_selected dev/runtimes/node; } ||
+        { [ "$need_skills" = true ] && path_selected agents/skills; }; then
+        ensure_node_active || node_ready=false
+        node_activated=true
+    fi
 
-        if [ "$need_skills" = true ]; then
-            if [ "$node_ready" = true ]; then
-                refresh_phase "skills" "$SYNC_AGENTS" push-skills
-            else
-                not_run_phase "skills" "requires Node, which could not be activated"
-            fi
+    if [ "$need_skills" = true ] && path_selected agents/skills; then
+        if [ "$node_ready" = true ]; then
+            refresh_phase "skills" "$SYNC_AGENTS" push-skills
+        else
+            not_run_phase "skills" "requires Node, which could not be activated"
         fi
-        if [ "$need_plugins" = true ]; then
-            refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins
-        fi
+    fi
+    if [ "$need_plugins" = true ] && path_selected agents/plugins; then
+        refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins
     fi
 fi
 

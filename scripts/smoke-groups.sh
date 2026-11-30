@@ -1,9 +1,9 @@
 #!/bin/bash
 # Drive public Make commands with these selections: no setting (migrates to
 # required nodes, dev/lint, dev/hooks and work/identity), required nodes
-# only, all groups, an unknown path, and an excluded required node. Old
-# DOTFILES_GROUPS settings migrate once. Install and sync still skip by the
-# old groups core, agents and desktop, which the resolver answers.
+# only, all groups, single-element exclusions, an unknown path, and an
+# excluded required node. Old DOTFILES_GROUPS settings migrate once. Install,
+# sync, upgrade, status, and agent plans skip by install tree path.
 set -eu
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -391,12 +391,22 @@ cat >"${stub_dir}/core-tools" <<'STUB'
 printf 'core-tools %s\n' "$*" >>"$CALLS_LOG"
 case "$1" in
 plan) printf 'PASS\ttools\tnone\tCore tool is available\n' ;;
-update) ;;
+install | update) ;;
 *) exit 1 ;;
 esac
 STUB
+# Provide a working mise/node stub in the doctor/sync fixture homes so required
+# dev/runtimes/node checks pass without downloading Node.
+for case_name in core none all; do
+    mkdir -p "${tmp_dir}/${case_name}-home/.local/bin"
+    ln -sf "${tool_stubs}/mise" "${tmp_dir}/${case_name}-home/.local/bin/mise"
+    printf '#!/bin/sh\necho "v24.0.0"\n' >"${tmp_dir}/${case_name}-home/.local/bin/node"
+    chmod +x "${tmp_dir}/${case_name}-home/.local/bin/node"
+done
+printf '#!/bin/sh\necho "v24.0.0"\n' >"${stub_dir}/node"
+chmod +x "${stub_dir}/node"
 # Agent adapters log every call. With all groups, plans are fixture rows.
-# Otherwise plans come from the real scripts, which must skip by group.
+# Otherwise plans come from the real scripts, which must skip by install tree path.
 for adapter in sync-agents agent-tools; do
     case "$adapter" in
     sync-agents)
@@ -438,16 +448,38 @@ run_doctor() {
         >"${tmp_dir}/doctor.log" 2>&1
 }
 
+resolve_log="${tmp_dir}/resolve-calls.log"
+tree_python="$(PATH="$SMOKE_BASE_PATH" bash -c 'source "$1"; install_tree_python' \
+    _ "${DOTFILES_DIR}/scripts/groups.sh")" ||
+    fail "could not find Python 3.11+ for resolve counter"
+cat >"${tmp_dir}/python-resolve-counter" <<PYWRAP
+#!/bin/bash
+if [ "\${2:-}" = resolve ]; then
+    printf '%s\n' "\$*" >>"${resolve_log}"
+fi
+exec "${tree_python}" "\$@"
+PYWRAP
+chmod +x "${tmp_dir}/python-resolve-counter"
+
 : >"$calls"
-run_doctor core || {
+: >"$resolve_log"
+INSTALL_TREE_PYTHON="${tmp_dir}/python-resolve-counter" run_doctor core || {
     cat "${tmp_dir}/doctor.log" >&2
-    fail "core-only doctor failed with only skipped groups"
+    fail "core-only doctor failed with only skipped paths"
 }
-for category in settings:codex settings:claude \
-    settings:pi mcp skills plugins hooks node; do
-    grep -E "^\[SKIP\] ${category}: .*group agents is not selected$" \
-        "${tmp_dir}/doctor.log" >/dev/null ||
-        fail "core-only doctor did not skip $category with its group"
+[ "$(wc -l <"$resolve_log" | tr -d ' ')" -eq 1 ] ||
+    fail "status called install-tree.py resolve $(wc -l <"$resolve_log" | tr -d ' ') times; expected 1"
+for entry in \
+    'settings:codex|Codex settings|agents/config/codex' \
+    'settings:claude|Claude settings|agents/config/claude' \
+    'settings:pi|Pi settings|agents/config/pi-packages' \
+    'hooks|Herdr hook|agents/tools/herdr' \
+    'mcp|MCP|agents/mcp' \
+    'skills|Skills|agents/skills' \
+    'plugins|Plugins|agents/plugins'; do
+    IFS='|' read -r category label path <<<"$entry"
+    expect_log doctor "[SKIP] ${category}: ${label} (${path}): not selected" \
+        "core-only doctor did not skip ${category} with its install tree path"
 done
 for entry in 'Pi|agents/harness/pi' 'Cursor CLI|agents/harness/cursor-cli' \
     'Claude Code|agents/harness/claude-code'; do
@@ -458,15 +490,17 @@ done
 expect_log doctor "[SKIP] links: ${vscode_settings_target} (editors/vscode/settings): not selected" \
     "core-only doctor did not skip the VS Code settings link by path"
 expect_log doctor '[PASS] links:' "core-only doctor did not check core links"
+expect_log doctor '[PASS] node:' "core-only doctor did not check required dev/runtimes/node"
+reject_log doctor 'group agents is not selected' "core-only doctor reported a legacy group skip"
 reject_log doctor '[FAIL]' "core-only doctor reported a failure"
 reject_log doctor '[UPDATE]' "core-only doctor requested an update"
 reject_log doctor '[EXPORT]' "core-only doctor requested an export"
 grep -F 'network ' "$calls" && fail "core-only doctor used the network"
-echo "[INFO] doctor: core only passes with SKIP rows"
+echo "[INFO] doctor: core only passes with path-based SKIP rows and one resolve"
 
 : >"$calls"
 run_doctor all || true
-reject_log doctor 'is not selected' "doctor with all groups skipped a group"
+reject_log doctor 'not selected' "doctor with all groups skipped a path"
 grep -Fx 'agent-tools plan' "$calls" >/dev/null ||
     fail "doctor with all groups skipped agent tools"
 for category in hooks node; do
@@ -477,25 +511,27 @@ done
 reject_log doctor '] groups:' "doctor with all groups printed a group notice"
 echo "[INFO] doctor: all groups plan every group"
 
-# A machine without a setting that has agent and desktop links installed
-# gets one notice per group and keeps passing.
+# A machine without a setting that has optional links installed gets one
+# path notice per unselected installed path and keeps passing.
 : >"$calls"
 run_doctor none all || {
     cat "${tmp_dir}/doctor.log" >&2
-    fail "doctor failed for installed groups that are not selected"
+    fail "doctor failed for installed paths that are not selected"
 }
-for notice in 'agents is installed but not selected; dotfiles do not update it. Run: make enable path=agents' \
-    'desktop is installed but not selected; dotfiles do not update it. Run: make enable path=editors/vscode; make enable path=apps'; do
-    grep -Fx "[SKIP] groups: Group ${notice}" "${tmp_dir}/doctor.log" >/dev/null ||
-        fail "doctor did not name the installed group: ${notice}"
+for path in editors/vscode/settings editors/vscode/keybindings \
+    agents/config/claude agents/config/codex agents/config/pi \
+    agents/config/summarize; do
+    grep -Fx "[SKIP] groups: ${path}: installed but not selected; dotfiles do not update it. Run: make enable path=${path}" \
+        "${tmp_dir}/doctor.log" >/dev/null ||
+        fail "doctor did not name the installed path: ${path}"
 done
-[ "$(grep -c '] groups:' "${tmp_dir}/doctor.log")" -eq 2 ] ||
-    fail "doctor printed an unexpected number of group notices"
-reject_log doctor '[FAIL]' "an installed unselected group failed doctor"
+[ "$(grep -c '] groups:' "${tmp_dir}/doctor.log")" -eq 6 ] ||
+    fail "doctor printed an unexpected number of path notices"
+reject_log doctor '[FAIL]' "an installed unselected path failed doctor"
 : >"$calls"
 run_doctor none || true
-reject_log doctor '] groups:' "doctor named a group that is not installed"
-echo "[INFO] doctor: installed unselected groups get one notice each"
+reject_log doctor '] groups:' "doctor named a path that is not installed"
+echo "[INFO] doctor: installed unselected paths get one notice each"
 
 : >"$calls"
 if run_doctor unknown; then fail "doctor accepted an unknown path"; fi
@@ -542,6 +578,63 @@ run_sync() {
         >"${tmp_dir}/sync.log" 2>&1
 }
 
+# test_sync_stops_before_changes_on_invalid_selection
+repo_dir="$DOTFILES_DIR"
+invalid_env="${tmp_dir}/nonexistent.env"
+invalid_home="${tmp_dir}/nonexistent-home"
+write_env "$invalid_env" 'DOTFILES_SELECTION=agents/nonexistent'
+cp "$invalid_env" "${tmp_dir}/nonexistent-before.env"
+mkdir -p "$invalid_home"
+for recipe in status sync upgrade; do
+    : >"$calls"
+    rc=0
+    HOME="$invalid_home" \
+        PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" GROUPS_CASE=nonexistent \
+        DOTFILES_DIR="$checkout" \
+        DOTFILES_ENV_FILE="$invalid_env" \
+        UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${repo_dir}/install.sh" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${stub_dir}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
+        >"${tmp_dir}/invalid.out" 2>"${tmp_dir}/invalid.err" || rc=$?
+    [ "$rc" -ne 0 ] || fail "$recipe accepted invalid selection agents/nonexistent"
+    grep -F 'agents/nonexistent' "${tmp_dir}/invalid.err" >/dev/null || {
+        cat "${tmp_dir}/invalid.err" >&2
+        fail "$recipe did not name agents/nonexistent on stderr"
+    }
+    [ ! -e "${checkout}/upstream" ] || fail "$recipe fetched before selection validation"
+    [ ! -s "$calls" ] || fail "$recipe invoked an adapter on invalid selection"
+    [ -z "$(ls -A "$invalid_home")" ] || fail "$recipe wrote to HOME on invalid selection"
+    cmp -s "$invalid_env" "${tmp_dir}/nonexistent-before.env" ||
+        fail "$recipe rewrote the env file on invalid selection"
+done
+# Also verify direct script exit code is exactly 1 (Make wraps failures as 2).
+for cmd in \
+    "${repo_dir}/scripts/doctor.sh" \
+    "${repo_dir}/scripts/sync-local.sh" \
+    "${repo_dir}/scripts/sync-local.sh --upgrade"; do
+    rc=0
+    # shellcheck disable=SC2086
+    HOME="$invalid_home" \
+        PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" \
+        DOTFILES_DIR="$checkout" \
+        DOTFILES_ENV_FILE="$invalid_env" \
+        UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        $cmd >"${tmp_dir}/invalid.out" 2>"${tmp_dir}/invalid.err" || rc=$?
+    [ "$rc" -eq 1 ] || fail "$cmd exited $rc on invalid selection; expected 1"
+    grep -F 'agents/nonexistent' "${tmp_dir}/invalid.err" >/dev/null ||
+        fail "$cmd did not name agents/nonexistent on stderr"
+    [ ! -e "${checkout}/upstream" ] || fail "$cmd fetched before validation"
+    [ -z "$(ls -A "$invalid_home")" ] || fail "$cmd wrote to HOME on invalid selection"
+done
+echo "[INFO] status/sync/upgrade: invalid selection exits 1 with stderr before fetch or write"
+
 : >"$calls"
 if run_sync unknown; then fail "sync accepted an unknown path"; fi
 expect_log sync '[ERROR] Unknown install tree path "gaming"' \
@@ -552,33 +645,43 @@ expect_log sync '[RESULT] FAIL' "sync omitted its failed result"
 echo "[INFO] sync: unknown path fails before fetch"
 
 : >"$calls"
-run_sync core || {
+: >"$resolve_log"
+INSTALL_TREE_PYTHON="${tmp_dir}/python-resolve-counter" run_sync core || {
     cat "${tmp_dir}/sync.log" >&2
-    fail "core-only sync failed with only skipped groups"
+    fail "core-only upgrade failed with only skipped paths"
 }
-[ -e "${checkout}/upstream" ] || fail "core-only sync did not pull"
+[ "$(wc -l <"$resolve_log" | tr -d ' ')" -eq 1 ] ||
+    fail "upgrade called install-tree.py resolve $(wc -l <"$resolve_log" | tr -d ' ') times; expected 1"
+[ -e "${checkout}/upstream" ] || fail "core-only upgrade did not pull"
 grep -Fx 'core-tools update' "$calls" >/dev/null ||
-    fail "core-only sync did not refresh core tools"
-if grep -vE '^(core-tools (plan|update)|sync-agents --quiet state-plan|agent-tools plan)$' \
+    fail "core-only upgrade did not refresh core tools"
+grep -Fx 'agent-tools update' "$calls" >/dev/null ||
+    fail "core-only upgrade did not refresh required dev/runtimes/node and developer tools"
+if grep -vE '^(core-tools (plan|update)|sync-agents --quiet state-plan|agent-tools (plan|update))$' \
     "$calls"; then
-    fail "core-only sync called an unselected adapter"
+    fail "core-only upgrade called an unselected agent sync adapter"
 fi
-for phase in 'Node and agent tools' 'Pi packages' skills \
-    'plugin versions'; do
-    expect_log sync "[SKIP] ${phase}: group agents is not selected" \
-        "core-only sync did not skip $phase with its group"
+for entry in \
+    'Pi packages|agents/config/pi-packages' \
+    'skills|agents/skills' \
+    'plugin membership|agents/plugins' \
+    'plugin versions|agents/plugins'; do
+    IFS='|' read -r phase path <<<"$entry"
+    expect_log sync "[SKIP] ${phase} (${path}): not selected" \
+        "core-only upgrade did not skip $phase with its install tree path"
 done
-expect_log sync '[RESULT] PASS' "core-only sync did not pass"
-echo "[INFO] sync: core only refreshes core and passes"
+reject_log sync 'group agents is not selected' "core-only upgrade reported a legacy group skip"
+expect_log sync '[RESULT] PASS' "core-only upgrade did not pass"
+echo "[INFO] upgrade: core only skips unselected agent paths and passes"
 
 git -C "$publisher" commit --quiet --allow-empty -m "test: next upstream"
 git -C "$publisher" push --quiet
 : >"$calls"
 run_sync all || true
-reject_log sync 'is not selected' "sync with all groups skipped a group"
+reject_log sync 'not selected' "upgrade with all groups skipped a path"
 grep -Fx 'agent-tools update' "$calls" >/dev/null ||
-    fail "sync with all groups skipped agent tools"
-echo "[INFO] sync: all groups refresh every group"
+    fail "upgrade with all groups skipped agent tools"
+echo "[INFO] upgrade: all groups refresh every group"
 
 git -C "$publisher" commit --quiet --allow-empty -m "test: last upstream"
 git -C "$publisher" push --quiet
@@ -586,14 +689,254 @@ write_env "${tmp_dir}/none.env"
 : >"$calls"
 run_sync none || {
     cat "${tmp_dir}/sync.log" >&2
-    fail "sync without a setting failed"
+    fail "upgrade without a setting failed"
 }
-expect_log sync '[SKIP] Node and agent tools: group agents is not selected' \
-    "sync without a setting did not skip agents"
-expect_log sync '[RESULT] PASS' "sync without a setting did not pass"
+expect_log sync '[SKIP] Pi packages (agents/config/pi-packages): not selected' \
+    "upgrade without a setting did not skip unselected agent paths"
+expect_log sync '[RESULT] PASS' "upgrade without a setting did not pass"
 expect_log sync '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
-    "sync without a setting did not migrate it"
-echo "[INFO] sync: no setting migrates and refreshes core only"
+    "upgrade without a setting did not migrate it"
+echo "[INFO] upgrade: no setting migrates and skips unselected paths"
+
+# test_sync_and_machine_skip_single_excluded_element
+single_home="${tmp_dir}/single-excl-home"
+single_env="${tmp_dir}/single-excl.env"
+single_stubs="${tmp_dir}/single-stubs"
+single_tool_log="${tmp_dir}/single-tool.log"
+mkdir -p "${single_home}/.local/bin" "$single_stubs"
+write_env "$single_env" 'DOTFILES_SELECTION=agents,-agents/tools/gnhf'
+ln -sf "${tool_stubs}/mise" "${single_home}/.local/bin/mise"
+printf '#!/bin/sh\necho "v24.0.0"\n' >"${single_home}/.local/bin/node"
+printf '#!/bin/sh\necho "codex 1.0.0"\n' >"${single_home}/.local/bin/codex"
+chmod +x "${single_home}/.local/bin/node" "${single_home}/.local/bin/codex"
+cp "${stub_dir}/curl" "${stub_dir}/npm" "${tool_stubs}"/* "$single_stubs"/
+for tool_cmd in pi claude skills summarize acpx backpass lavish-axi gh-axi \
+    chrome-devtools-axi tasks-axi quota-axi typescript-language-server \
+    herdr treehouse no-mistakes agent grok yt-dlp ast-grep cmake-format \
+    pylint fallow; do
+    printf '#!/bin/sh\necho "%s 1.0.0"\n' "$tool_cmd" >"${single_stubs}/${tool_cmd}"
+    chmod +x "${single_stubs}/${tool_cmd}"
+done
+# gnhf is intentionally absent from PATH so any accidental check would FAIL.
+cat >"${single_stubs}/brew" <<'STUB'
+#!/bin/bash
+if [ "${1:-}" = --prefix ]; then
+    printf '%s/.local\n' "$HOME"
+    exit 0
+fi
+exit 1
+STUB
+chmod +x "${single_stubs}/brew"
+cat >"${single_stubs}/mise" <<'STUB'
+#!/bin/bash
+set -eu
+if [ "${1:-}" = --cd ]; then shift 2; fi
+case "${1:-}" in
+which)
+    if [ "${2:-}" = node ]; then
+        printf '%s\n' "$HOME/.local/bin/node"
+    elif [ -x "${SINGLE_STUBS}/${2:-}" ]; then
+        printf '%s\n' "${SINGLE_STUBS}/${2:-}"
+    else
+        exit 1
+    fi
+    ;;
+env)
+    printf 'export PATH="%s:$PATH"\n' "$HOME/.local/bin"
+    ;;
+install | upgrade)
+    printf 'mise %s\n' "$*" >>"$TOOL_INSTALL_LOG"
+    if [ "${2:-}" = 'npm:acpx' ]; then
+        printf '#!/bin/sh\necho "acpx 1.0.0"\n' >"${SINGLE_STUBS}/acpx"
+        chmod +x "${SINGLE_STUBS}/acpx"
+    fi
+    ;;
+*) exit 0 ;;
+esac
+STUB
+chmod +x "${single_stubs}/mise"
+ln -sf "${single_stubs}/mise" "${single_home}/.local/bin/mise"
+cat >"${single_stubs}/gh" <<'STUB'
+#!/bin/bash
+if [ "${1:-}" = dash ] && [ "${2:-}" = --version ]; then
+    echo "gh-dash 4.26.3"
+    exit 0
+fi
+printf 'gh %s\n' "$*" >>"$TOOL_INSTALL_LOG"
+STUB
+chmod +x "${single_stubs}/gh"
+cat >"${single_stubs}/sync-agents" <<'STUB'
+#!/bin/bash
+printf 'sync-agents %s\n' "$*" >>"$CALLS_LOG"
+case "$*" in
+'--quiet state-plan')
+    printf 'PASS\tsettings:codex\tnone\tCodex settings match\n'
+    printf 'PASS\tsettings:claude\tnone\tClaude settings match\n'
+    printf 'PASS\tsettings:pi\tnone\tPi settings match\n'
+    printf 'PASS\thooks\tnone\tHerdr hook is available\n'
+    printf 'PASS\tmcp\tnone\tMCP matches\n'
+    printf 'PASS\tskills\tnone\tSkills match\n'
+    printf 'PASS\tplugins\tnone\tPlugins match\n'
+    ;;
+esac
+exit 0
+STUB
+chmod +x "${single_stubs}/sync-agents"
+(
+    export HOME="$single_home" DOTFILES_ENV_FILE="$single_env"
+    export PATH="${single_stubs}:${SMOKE_BASE_PATH}"
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    update_managed_links >/dev/null
+    configure_mise_env_profile >/dev/null
+)
+
+run_single() {
+    local recipe="$1" log_name="$2" env_file="${3:-$single_env}" target_dir="$checkout"
+    [ "$recipe" != status ] || target_dir="$repo_dir"
+    HOME="$single_home" \
+        PATH="${single_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" TOOL_INSTALL_LOG="$single_tool_log" \
+        SINGLE_STUBS="$single_stubs" \
+        REAL_UV_BIN="$REAL_UV_BIN" \
+        DOTFILES_DIR="$target_dir" \
+        DOTFILES_ENV_FILE="$env_file" \
+        UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${repo_dir}/install.sh" \
+        STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${single_stubs}/sync-agents" \
+        AGENT_TOOLS="${repo_dir}/scripts/agent-tools.sh" \
+        "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
+        >"${tmp_dir}/${log_name}.log" 2>&1
+}
+
+: >"$calls"
+: >"$single_tool_log"
+run_single status single-status || {
+    cat "${tmp_dir}/single-status.log" >&2
+    fail "status with agents,-agents/tools/gnhf failed"
+}
+expect_log single-status '[SKIP] tools: gnhf (agents/tools/gnhf): not selected' \
+    "status did not report excluded agents/tools/gnhf with path and reason"
+reject_log single-status '[FAIL]' "status failed on excluded agents/tools/gnhf"
+[ ! -s "$single_tool_log" ] || fail "status attempted tool updates"
+grep -F 'network ' "$calls" && fail "single status used the network"
+
+: >"$calls"
+: >"$single_tool_log"
+: >"$resolve_log"
+INSTALL_TREE_PYTHON="${tmp_dir}/python-resolve-counter" \
+    run_single sync single-sync || {
+    cat "${tmp_dir}/single-sync.log" >&2
+    fail "sync with agents,-agents/tools/gnhf failed"
+}
+[ "$(wc -l <"$resolve_log" | tr -d ' ')" -eq 1 ] ||
+    fail "sync called install-tree.py resolve $(wc -l <"$resolve_log" | tr -d ' ') times; expected 1"
+expect_log single-sync '[SKIP] tools: gnhf (agents/tools/gnhf): not selected' \
+    "sync did not report excluded agents/tools/gnhf with path and reason"
+expect_log single-sync '[RESULT] PASS' "sync with excluded gnhf did not pass"
+if grep -F 'gnhf' "$single_tool_log"; then
+    fail "sync ran a gnhf update when agents/tools/gnhf was excluded"
+fi
+grep -F 'network ' "$calls" && fail "single sync used the network"
+
+# Sync with a missing sibling tool (acpx) runs real agent-tools install,
+# installs acpx, and still skips excluded gnhf without touching it.
+rm -f "${single_stubs}/acpx"
+: >"$calls"
+: >"$single_tool_log"
+run_single sync single-sync-install || {
+    cat "${tmp_dir}/single-sync-install.log" >&2
+    fail "sync with missing acpx and excluded gnhf failed"
+}
+expect_log single-sync-install '[SKIP] tools: gnhf (agents/tools/gnhf): not selected' \
+    "sync install did not report excluded agents/tools/gnhf"
+expect_log single-sync-install '[RESULT] PASS' "sync install did not pass"
+if grep -F 'gnhf' "$single_tool_log" \
+    "${single_home}/.config/mise/conf.d/20-agent-tools.toml"; then
+    fail "sync installed or configured excluded tool gnhf"
+fi
+grep -F 'npm:acpx' "$single_tool_log" >/dev/null ||
+    fail "sync skipped sibling tool acpx when only gnhf was excluded"
+grep -F 'network ' "$calls" && fail "single sync install used the network"
+
+# Upgrade also skips excluded gnhf while updating sibling npm tools offline.
+upgrade_tools_env="${tmp_dir}/upgrade-tools.env"
+write_env "$upgrade_tools_env" \
+    'DOTFILES_SELECTION=agents/tools,-agents/tools/gnhf,-agents/tools/treehouse'
+: >"$calls"
+: >"$single_tool_log"
+run_single upgrade single-upgrade "$upgrade_tools_env" || {
+    cat "${tmp_dir}/single-upgrade.log" >&2
+    fail "upgrade with excluded gnhf failed"
+}
+expect_log single-upgrade '[SKIP] gnhf (agents/tools/gnhf): not selected' \
+    "upgrade did not report excluded agents/tools/gnhf with path and reason"
+expect_log single-upgrade '[RESULT] PASS' "upgrade with excluded gnhf did not pass"
+if grep -F 'gnhf' "$single_tool_log" \
+    "${single_home}/.config/mise/conf.d/20-agent-tools.toml"; then
+    fail "upgrade updated excluded tool gnhf"
+fi
+grep -F 'npm:acpx' "$single_tool_log" >/dev/null ||
+    fail "upgrade skipped sibling tool acpx when only gnhf was excluded"
+grep -F 'network ' "$calls" && fail "single upgrade used the network"
+echo "[INFO] status/sync/upgrade: single excluded tool skips by path without updating it"
+
+# Excluding individual agent categories skips only those categories in plans and upgrade.
+partial_env="${tmp_dir}/partial-agents.env"
+write_env "$partial_env" \
+    'DOTFILES_SELECTION=agents,-agents/config/pi-packages,-agents/skills,-agents/plugins,-agents/tools/herdr'
+: >"$calls"
+HOME="$single_home" \
+    PATH="${single_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" \
+    DOTFILES_ENV_FILE="$partial_env" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${DOTFILES_DIR}/sync-agents.sh" \
+    AGENT_TOOLS="${DOTFILES_DIR}/scripts/agent-tools.sh" \
+    "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" status \
+    >"${tmp_dir}/partial-status.log" 2>&1 || true
+for entry in \
+    'settings:pi|Pi settings|agents/config/pi-packages' \
+    'hooks|Herdr hook|agents/tools/herdr' \
+    'skills|Skills|agents/skills' \
+    'plugins|Plugins|agents/plugins'; do
+    IFS='|' read -r category label path <<<"$entry"
+    expect_log partial-status "[SKIP] ${category}: ${label} (${path}): not selected" \
+        "partial agent status did not skip ${category} by path"
+done
+reject_log partial-status 'group agents is not selected' \
+    "partial agent status reported a legacy group skip"
+: >"$calls"
+HOME="$single_home" \
+    PATH="${single_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
+    CALLS_LOG="$calls" TOOL_INSTALL_LOG="$single_tool_log" \
+    REAL_UV_BIN="$REAL_UV_BIN" \
+    DOTFILES_DIR="$checkout" \
+    DOTFILES_ENV_FILE="$partial_env" \
+    UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+    INSTALL_SCRIPT="${repo_dir}/install.sh" \
+    STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${single_stubs}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    "$MAKE_BIN" --no-print-directory -C "$repo_dir" upgrade \
+    >"${tmp_dir}/partial-upgrade.log" 2>&1 || true
+for entry in \
+    'Pi packages|agents/config/pi-packages' \
+    'skills|agents/skills' \
+    'plugin membership|agents/plugins' \
+    'plugin versions|agents/plugins'; do
+    IFS='|' read -r phase path <<<"$entry"
+    expect_log partial-upgrade "[SKIP] ${phase} (${path}): not selected" \
+        "partial agent upgrade did not skip ${phase} by path"
+done
+if grep -E '^sync-agents (pi-packages-update|skills-update|push-plugins|plugins-update)$' \
+    "$calls"; then
+    fail "partial agent upgrade ran an excluded sync-agents phase"
+fi
+echo "[INFO] status/upgrade: excluded agent categories skip individually by path"
 
 # Group commands: the fixture checkout runs the real group script and logs
 # install runs.

@@ -2,11 +2,12 @@
 
 `config/install-tree.toml` declares the install tree. A machine selects
 paths in it: `DOTFILES_SELECTION` in the local env file. `install`,
-`core-tools.sh`, `agent-tools.sh`, and `managed-links.sh` select every
-step, tool, and link by install tree path via `install-tree.py resolve`
-and report skipped elements with `<path>` and `not selected`. Sync and
-agent sync still gate phases on the old groups (`core`, `agents`,
-`desktop`) until `#130` migrates them.
+`sync`, `upgrade`, `status`, `core-tools.sh`, `agent-tools.sh`,
+`managed-links.sh`, `state-plan.sh`, and `sync-agents.sh` state plans
+select every step, phase, category, tool, and link by install tree path
+via one shared `install-tree.py resolve` call and report skipped elements
+with `<path>` and `not selected`. Per-skill, per-plugin, and per-MCP
+filtering belongs to `#110`.
 
 ## Sub-features
 
@@ -60,11 +61,16 @@ agent sync still gate phases on the old groups (`core`, `agents`,
 - `install` selects each step, tool, and managed link by install tree
   path, installs Node via `dev/runtimes/node` even when `agents` is not
   selected, and skips unselected paths with `<path>` and `not selected`.
-- `plan` reports skipped tools and managed links as `SKIP` with their
-  install tree path and reason; agent sync settings, MCP, skills, plugins,
-  hooks, and Node still report legacy groups until `#130`. Status and sync
-  pass when only `SKIP` rows remain.
-- `sync` skips refresh phases of unselected groups; core tools still update.
+- `plan` reports skipped tools, managed links, `node` (`dev/runtimes/node`),
+  and agent sync categories (`settings:codex`, `settings:claude`,
+  `settings:pi`, `hooks`, `mcp`, `skills`, `plugins`) as `SKIP` with their
+  install tree path and `not selected`. Status, sync, and upgrade share one
+  `install-tree.py resolve` call across child planners and pass when only
+  `SKIP` rows remain.
+- `sync` and `upgrade` run required `core-tools` and `dev/runtimes/node`
+  (`agent-tools`), skip unselected agent phases (`Pi packages`, `skills`,
+  `plugin membership`, `plugin versions`) by install tree path with
+  `<path>` and `not selected`, and print plan `SKIP` rows in default output.
 - `tree`: `uv run --no-project --script scripts/install-tree.py json`
   prints the tree as JSON for jq. The same command with `check` compares
   the tree with the inventories. `--root <dir>` checks another checkout.
@@ -74,18 +80,16 @@ agent sync still gate phases on the old groups (`core`, `agents`,
   selected element count, total element count, and node metadata as one
   JSON payload. The `generate links [--check]` command renders
   `config/managed-links.tsv` from the tree and fails with exit 1 on drift.
-- `notice`: when managed links of an unselected old group remain, the plan
-  adds `SKIP groups: Group <name> is installed but not selected; ...` with
-  the commands that select its paths, for example
-  `Run: just enable editors/vscode; just enable apps`
-  (`make enable path=<path>` under Make). Sync and machine still pass.
+- `notice`: when managed links of an unselected install tree path remain,
+  the plan adds `SKIP groups: <path>: installed but not selected; dotfiles do not update it. Run: just enable <path>`
+  (`make enable path=<path>` under Make). Status and sync still pass.
 
 ## How to get to it (user POV)
 
 - Run `just groups`, `just enable agents` or `just disable agents/mcp/exa`.
 - Run `just` or `make` alone: the menu header shows the group status
   ([command menu](README.md)).
-- Run `just install`, `just sync` or `just machine`.
+- Run `just install`, `just sync`, `just upgrade`, or `just status`.
 - With Make, use `make groups`, `make enable path=agents`, or
   `make disable path=agents/mcp/exa`.
 
@@ -94,19 +98,25 @@ agent sync still gate phases on the old groups (`core`, `agents`,
 Preconditions: dependencies from SKILL.md; run from the checkout root.
 
 - **Public commands.** Run `bash scripts/smoke-groups.sh`. In disposable
-  HOME directories it drives `make install`, `make status` and `make sync`
-  with no setting, required nodes only, all groups, single-tool exclusions
-  (`agents,-agents/tools/gnhf`), an unknown path and an excluded required
+  HOME directories it drives `make install`, `make status`, `make sync`,
+  and `make upgrade` with no setting, required nodes only, all groups,
+  single-tool exclusions (`agents,-agents/tools/gnhf`), per-category agent
+  exclusions (`agents,-agents/config/pi-packages,-agents/skills,-agents/plugins,-agents/tools/herdr`),
+  unknown paths (`gaming`, `agents/nonexistent`), and an excluded required
   node. Required nodes only must run `dev/runtimes/node`, skip unselected
-  paths (`apps`, `agents/firstmate`, `agents`, optional tools and links)
-  with `<path>` and `not selected`, and pass. Excluding one tool
-  (`-agents/tools/gnhf`) must skip only that tool while keeping sibling
-  tools. Install and sync without a setting must write the migrated
-  selection. Each old setting (`core`, `core,agents`, `core,desktop`, all
-  three) must migrate as listed, keep its install steps, and migrate only
-  once. Invalid old settings must fail. Status without a setting in a HOME
-  with all groups installed must print one `groups` notice per group and
-  pass.
+  paths (`apps`, `agents/firstmate`, `agents`, optional tools, links,
+  agent sync categories, and upgrade phases) with `<path>` and
+  `not selected`, call `install-tree.py resolve` once per command, and pass.
+  Excluding one tool (`-agents/tools/gnhf`) must print `agents/tools/gnhf`
+  and `not selected` in `install`, `status`, `sync`, and `upgrade` without
+  installing or updating `gnhf`, while keeping sibling tools. Excluding
+  individual agent categories must skip only those categories and phases by
+  install tree path. Install and sync without a setting must write the
+  migrated selection. Each old setting (`core`, `core,agents`,
+  `core,desktop`, all three) must migrate as listed, keep its install steps,
+  and migrate only once. Invalid old settings must fail. Status without a
+  setting in a HOME with all groups installed must print one `groups` path
+  notice per installed unselected link path and pass.
   It also drives `make groups`, `make enable` and `make disable` on a
   fixture env file: branch selection, exclusion, the most specific path,
   conditions and dependencies, in-place writes, tree order, duplicate
@@ -115,8 +125,9 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   A Python pseudo-terminal answers the group choice of `make enable` and
   `make disable`: a cancel and nothing to choose must pass without a make
   error; a wrong number and no terminal must fail.
-  Invalid settings must leave HOME, the checkout, the env file and the call
-  log unchanged.
+  Invalid settings (`agents/nonexistent`, `gaming`, excluded required nodes)
+  must exit 1 with stderr naming the invalid path and leave HOME (including
+  operation logs), the checkout, the env file and the call log unchanged.
   The real planners run; external installers and core tools are simulated.
 - **Menu.** Run `bash scripts/smoke-menu.sh`. It checks the nine
   top-level rows, "n of m" alignment, the 80-column limit, colors, an
@@ -147,9 +158,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 ## Gotchas
 
 - `just disable` does not remove installed elements or links.
-- Until `#130` migrates `sync`, `upgrade`, and agent sync, excluded
-  elements under a selected `agents` branch still sync via the `agents`
-  group; `install`, tools, and managed links already select per path.
+- Per-skill, per-plugin, and per-MCP filtering (`#110`) and condition or
+  dependency skips (`#109`, `#111`) are not yet enforced during install,
+  sync, upgrade, or status; branch-level paths (`agents/skills`,
+  `agents/plugins`, `agents/mcp`) gate those categories as a whole.
 - The fixtures do not prove real downloads on a Raspberry Pi. Run
   `just sync` and `just status` on the machine and record the result.
 - Smoke scripts that call real planners must set `DOTFILES_ENV_FILE` to a

@@ -5,7 +5,7 @@ default_dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 STATE_PLAN="${STATE_PLAN:-${DOTFILES_DIR}/scripts/state-plan.sh}"
 # shellcheck source=scripts/groups.sh
-source "${DOTFILES_DIR}/scripts/groups.sh"
+source "${default_dotfiles_dir}/scripts/groups.sh"
 
 verbose=false
 [ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
@@ -155,6 +155,17 @@ run_plan() {
 }
 
 init_status_colors
+resolved_file=""
+if ! paths_cache_valid; then
+    resolved_file="$(mktemp)" || exit 1
+    export DOTFILES_RESOLVED_JSON_FILE="$resolved_file"
+    trap 'rm -f "$resolved_file"' EXIT
+fi
+if ! paths_load; then
+    echo "[ERROR] Live machine failures detected" >&2
+    exit 1
+fi
+groups_export_cache
 if ! run_plan || [ "$failed" = true ]; then
     echo "[ERROR] Live machine failures detected" >&2
     exit 1

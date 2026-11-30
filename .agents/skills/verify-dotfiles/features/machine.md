@@ -11,14 +11,16 @@ also make it fail.
 - `baseline` identifies existing drift before changes.
 - `regression` catches new missing links, config and required tools.
 - `diagnostics` bounds output and omits raw config diffs.
-- `skip` reports every constraint without failing machine or sync,
-  including elements of unselected install groups ([groups](groups.md)).
-  `bash scripts/smoke-groups.sh` drives the group skips; `smoke-doctor.sh`
-  selects every group.
+- `skip` reports every constraint without failing status, sync, or upgrade,
+  including elements of unselected install tree paths with `<path>` and
+  `not selected` ([groups](groups.md)). `doctor.sh` resolves the selection
+  once before planning and fails with exit 1 and stderr naming any invalid
+  path before running adapters. `bash scripts/smoke-groups.sh` drives the
+  path skips and invalid selections; `smoke-doctor.sh` selects every group.
 
 ## How to get to it (user POV)
 
-- `just machine` or `make machine` for the current machine.
+- `just status` or `make status` for the current machine.
 
 ## Driving it with Bash smoke scripts
 

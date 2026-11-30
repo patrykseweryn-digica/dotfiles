@@ -6,8 +6,8 @@ MANAGED_LINKS_FILE="${MANAGED_LINKS_FILE:-${DOTFILES_DIR}/config/managed-links.t
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
 # Print source|target rows for selected paths (mode selected), path|target
-# rows that unselected paths skip (mode skipped), or the legacy group of
-# each skipped link that still points into the checkout (mode installed).
+# rows that unselected paths skip (mode skipped), or the install tree path
+# of each skipped link that still points into the checkout (mode installed).
 managed_link_rows() {
     local mode="${1:-selected}" current_platform path platform source target
     local selected
@@ -48,7 +48,7 @@ managed_link_rows() {
         installed:false)
             [ "$(readlink "${HOME}/${target}" 2>/dev/null)" != \
                 "${DOTFILES_DIR}/${source}" ] ||
-                path_legacy_group "$path"
+                printf '%s\n' "$path"
             ;;
         esac
     done <"$MANAGED_LINKS_FILE"

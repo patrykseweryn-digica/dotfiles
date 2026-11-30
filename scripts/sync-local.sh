@@ -21,6 +21,15 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+# Reject an invalid selection before fetching or writing anything, and
+# write a translated old group setting once.
+# shellcheck source=scripts/groups.sh
+source "${default_dotfiles_dir}/scripts/groups.sh"
+if ! selection_migrate; then
+    echo "[RESULT] FAIL"
+    exit 1
+fi
+
 # shellcheck source=scripts/operation.sh
 source "${default_dotfiles_dir}/scripts/operation.sh"
 # Each run starts a fresh operation log for all its phases.
@@ -29,15 +38,6 @@ export DOTFILES_OPERATION_LOG
 mkdir -p "$(dirname "$DOTFILES_OPERATION_LOG")" &&
     : >"$DOTFILES_OPERATION_LOG" ||
     echo "[WARN] Could not reset operation log: $DOTFILES_OPERATION_LOG" >&2
-
-# Reject an invalid selection before fetching or changing the machine, and
-# write a translated old group setting once.
-# shellcheck source=scripts/groups.sh
-source "${default_dotfiles_dir}/scripts/groups.sh"
-if ! selection_migrate; then
-    echo "[RESULT] FAIL"
-    exit 1
-fi
 
 if ! worktree_state="$(git -C "$DOTFILES_DIR" status --porcelain)"; then
     echo "[ERROR] Could not inspect the dotfiles checkout" >&2

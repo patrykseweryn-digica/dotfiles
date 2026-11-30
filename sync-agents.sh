@@ -4869,65 +4869,100 @@ cmd_plugins_plan() {
 }
 
 cmd_state_plan() {
-    local category label python codex_status=1 codex_plan='{}' codex_error=''
-    local codex_diff_keys="" codex_detail="" claude_settings
+    local python codex_status=1 codex_plan='{}' codex_error=''
+    local codex_diff_keys="" codex_detail="" claude_settings=""
     local PLAN_VALIDATED_MANIFEST=""
+    local want_codex=false want_claude=false want_pi=false
+    local want_herdr=false want_mcp=false want_skills=false want_plugins=false
 
-    # Every category here belongs to the agents group.
-    groups_load || return 1
-    if ! group_selected agents; then
-        while IFS='|' read -r category label; do
-            group_skip_row "$category" "$label" agents
-        done <<'ROWS'
-settings:codex|Codex settings
-settings:claude|Claude settings
-settings:pi|Pi settings
-hooks|Herdr hook
-mcp|MCP
-skills|Skills
-plugins|Plugins
-ROWS
-        return 0
-    fi
-    if [ -f "$CODEX_CONFIG" ]; then
-        if python="$(codex_check_python)"; then
-            if codex_plan="$("$python" -IB "${DOTFILES_DIR}/scripts/codex-toml.py" \
-                plan "$CODEX_CONFIG" "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" \
-                "$CODEX_HOME" 2>/dev/null)"; then
-                codex_status="$(jq -er '.settings' <<<"$codex_plan")" || return 1
-                if [ "$codex_status" -eq 2 ]; then
-                    codex_diff_keys="$(jq -r '(.settingsDiffKeys // [])[]' \
-                        <<<"$codex_plan" 2>/dev/null || true)"
-                    [ -z "$codex_diff_keys" ] ||
-                        codex_detail="differs in: $(format_plan_list "$codex_diff_keys")"
+    paths_load || return 1
+    ! path_selected agents/config/codex || want_codex=true
+    ! path_selected agents/config/claude || want_claude=true
+    ! path_selected agents/config/pi-packages || want_pi=true
+    ! path_selected agents/tools/herdr || want_herdr=true
+    ! path_selected agents/mcp || want_mcp=true
+    ! path_selected agents/skills || want_skills=true
+    ! path_selected agents/plugins || want_plugins=true
+
+    if [ "$want_codex" = true ] || [ "$want_mcp" = true ] ||
+        [ "$want_plugins" = true ]; then
+        if [ -f "$CODEX_CONFIG" ]; then
+            if python="$(codex_check_python)"; then
+                if codex_plan="$("$python" -IB "${DOTFILES_DIR}/scripts/codex-toml.py" \
+                    plan "$CODEX_CONFIG" "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" \
+                    "$CODEX_HOME" 2>/dev/null)"; then
+                    codex_status="$(jq -er '.settings' <<<"$codex_plan")" || return 1
+                    if [ "$codex_status" -eq 2 ]; then
+                        codex_diff_keys="$(jq -r '(.settingsDiffKeys // [])[]' \
+                            <<<"$codex_plan" 2>/dev/null || true)"
+                        [ -z "$codex_diff_keys" ] ||
+                            codex_detail="differs in: $(format_plan_list "$codex_diff_keys")"
+                    fi
+                else
+                    codex_plan='{}'
+                    codex_error='Codex configuration is invalid or unreadable; check its TOML and the MCP inventory'
                 fi
             else
-                codex_plan='{}'
-                codex_error='Codex configuration is invalid or unreadable; check its TOML and the MCP inventory'
+                codex_error="$CODEX_CHECK_ENV_ERROR"
             fi
         else
-            codex_error="$CODEX_CHECK_ENV_ERROR"
+            codex_detail="Codex settings file is missing: $(short_home_path "$CODEX_CONFIG")"
         fi
-    else
-        codex_detail="Codex settings file is missing: $(short_home_path "$CODEX_CONFIG")"
     fi
-    if [ -n "$codex_error" ]; then
+
+    if [ "$want_codex" = false ]; then
+        path_skip_row settings:codex "Codex settings" agents/config/codex
+    elif [ -n "$codex_error" ]; then
         emit_state_plan FAIL settings:codex none "$codex_error"
     else
         emit_plan_check "$codex_status" settings:codex "Codex settings" "$codex_detail"
     fi
-    if [ "$CLAUDE_MANIFEST" = "$PLUGIN_MANIFEST" ] &&
+
+    if { [ "$want_claude" = true ] || [ "$want_plugins" = true ]; } &&
+        [ "$CLAUDE_MANIFEST" = "$PLUGIN_MANIFEST" ] &&
         validate_plugin_manifest "$PLUGIN_MANIFEST" >/dev/null 2>&1; then
         PLAN_VALIDATED_MANIFEST="$PLUGIN_MANIFEST"
     fi
-    # Reuse these values within this plan only.
-    claude_settings="$(read_json_config "$CLAUDE_SETTINGS_FILE")" || claude_settings=''
-    plan_claude_settings "$claude_settings" || return 1
-    plan_pi_settings || return 1
-    plan_herdr_hook "$claude_settings" || return 1
-    cmd_mcp_plan || return 1
-    cmd_skills_plan || return 1
-    cmd_plugins_plan
+
+    if [ "$want_claude" = true ]; then
+        # Reuse this value within this plan only.
+        claude_settings="$(read_json_config "$CLAUDE_SETTINGS_FILE")" || claude_settings=''
+        plan_claude_settings "$claude_settings" || return 1
+    else
+        path_skip_row settings:claude "Claude settings" agents/config/claude
+    fi
+
+    if [ "$want_pi" = true ]; then
+        plan_pi_settings || return 1
+    else
+        path_skip_row settings:pi "Pi settings" agents/config/pi-packages
+    fi
+
+    if [ "$want_herdr" = false ]; then
+        path_skip_row hooks "Herdr hook" agents/tools/herdr
+    elif [ "$want_claude" = false ]; then
+        path_skip_row hooks "Herdr hook" agents/config/claude
+    else
+        plan_herdr_hook "$claude_settings" || return 1
+    fi
+
+    if [ "$want_mcp" = true ]; then
+        cmd_mcp_plan || return 1
+    else
+        path_skip_row mcp "MCP" agents/mcp
+    fi
+
+    if [ "$want_skills" = true ]; then
+        cmd_skills_plan || return 1
+    else
+        path_skip_row skills "Skills" agents/skills
+    fi
+
+    if [ "$want_plugins" = true ]; then
+        cmd_plugins_plan
+    else
+        path_skip_row plugins "Plugins" agents/plugins
+    fi
 }
 
 cmd_settings_install() {

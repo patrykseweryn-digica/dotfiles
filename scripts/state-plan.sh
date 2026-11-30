@@ -134,7 +134,7 @@ plan_links() {
 
     # Agent runtimes own these skill directories.
     local -a skill_roots=()
-    if group_selected agents; then
+    if path_selected agents/skills; then
         skill_roots=(
             "${HOME}/.agents/skills"
             "${HOME}/.claude/skills"
@@ -173,22 +173,17 @@ plan_links() {
     fi
 }
 
-# Name each unselected group whose managed links are still installed, and
-# the commands that select its paths again.
+# Name each unselected install tree path whose managed links are still
+# installed, and the command that selects it again.
 plan_groups() {
-    local installed group path commands
+    local installed path
 
     installed="$(managed_link_rows installed)" || return 1
-    for group in $DOTFILES_GROUP_NAMES; do
-        grep -Fx "$group" <<<"$installed" >/dev/null || continue
-        commands=""
-        for path in $(group_paths "$group"); do
-            commands="${commands:+$commands; }$(dotfiles_command enable "$path")"
-        done
-        printf 'SKIP\tgroups\tnone\t%s %s\n' \
-            "Group ${group} is installed but not selected;" \
-            "dotfiles do not update it. Run: ${commands}"
-    done
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        printf 'SKIP\tgroups\tnone\t%s: installed but not selected; dotfiles do not update it. Run: %s\n' \
+            "$path" "$(dotfiles_command enable "$path")"
+    done < <(awk '!seen[$0]++' <<<"$installed")
 }
 
 # Login shells that skip .zshrc find mise tools through ~/.zprofile.
@@ -204,8 +199,8 @@ plan_shell() {
 plan_node() {
     local status=0 node_err="" reason=""
 
-    if ! group_selected agents; then
-        group_skip_row node "Node" agents
+    if ! path_selected dev/runtimes/node; then
+        path_skip_row node "Node" dev/runtimes/node
         return 0
     fi
     node_err="$(bash "$NODE_CHECK" check 2>&1 >/dev/null)" || status=$?
@@ -280,8 +275,12 @@ plan_all() {
 }
 
 # Reject an invalid selection before planning any element and share one resolve.
-DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || exit 1
-trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
+state_plan_resolved_file=""
+if ! paths_cache_valid; then
+    state_plan_resolved_file="$(mktemp)" || exit 1
+    export DOTFILES_RESOLVED_JSON_FILE="$state_plan_resolved_file"
+    trap 'rm -f "$state_plan_resolved_file"' EXIT
+fi
 paths_load || exit 1
 groups_export_cache
 

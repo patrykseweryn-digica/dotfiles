@@ -6,8 +6,9 @@
 # nodes are always selected and never stored.
 # An old DOTFILES_GROUPS setting migrates once on install, sync, enable and
 # disable; other commands translate it without writing.
-# Install and sync still ask for the old groups: group_selected answers from
-# the resolver. Run as a script to show or change the selection: groups_main.
+# Install, sync, upgrade, status, and agent plans read resolved install tree
+# paths from one `install-tree.py resolve` call. Run as a script to show or
+# change the selection: groups_main.
 
 # Old groups; scripts that source this file and the architecture map read it.
 # shellcheck disable=SC2034
@@ -192,6 +193,17 @@ paths_extract_states() {
     '
 }
 
+# Succeed when an exported resolved JSON cache already matches this env file.
+paths_cache_valid() {
+    local env_file
+    env_file="$(groups_env_file)"
+    [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+        [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
+        [ "${DOTFILES_GROUPS_CACHE_ENV:-}" = "$env_file" ] &&
+        [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ] &&
+        [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "${env_file}|${DOTFILES_GROUPS_CACHE_VALUE:-}" ]
+}
+
 # Resolve every install tree node once and cache the JSON and state table.
 paths_load() {
     local env_file cache_key
@@ -260,17 +272,6 @@ path_skip_row() {
     reason="$(path_reason "$path" 2>/dev/null || true)"
     printf 'SKIP\t%s\tnone\t%s (%s): %s\n' \
         "$category" "$element" "$path" "${reason:-not selected}"
-}
-
-# Map an install tree path back to its legacy group for pre-#130 notices.
-path_legacy_group() {
-    case "$1" in
-    agents | agents/*) printf 'agents\n' ;;
-    editors/vscode | editors/vscode/* | apps | apps/* | shell/terminal/ghostty)
-        printf 'desktop\n'
-        ;;
-    *) printf 'core\n' ;;
-    esac
 }
 
 # An invalid selection stops the process; it never means "not selected".
