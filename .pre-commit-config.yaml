@@ -53,6 +53,18 @@ repos:
         pass_filenames: false
         include_deleted: true
         priority: 0
+      - id: ssh-zsh-smoke
+        files: >-
+          (?x)^(?:bootstrap\.d/02-zsh\.sh|
+          scripts/(?:host-tools\.sh|smoke-ssh-zsh\.sh))$
+        name: SSH Zsh startup smoke test
+        description: >-
+          Verify managed auto-zsh migration, default-zsh removal, and ~/.zprofile mise env
+        entry: bash scripts/smoke-ssh-zsh.sh
+        language: system
+        pass_filenames: false
+        include_deleted: true
+        priority: 0
       - id: zshrc-startup-smoke
         files: '^(?:\.zshrc|scripts/smoke-zshrc-startup\.sh)$'
         name: Zshrc startup smoke test

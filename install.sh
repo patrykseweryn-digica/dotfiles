@@ -367,6 +367,7 @@ setup_dotfiles() {
     update_managed_links
     work_identity_apply_git || return 1
     configure_mise_env_profile || return 1
+    configure_ssh_auto_zsh || return 1
     if path_active agents/config/claude; then
         deploy_plain_absent_target "$HOME/.claude/settings.json"
     fi

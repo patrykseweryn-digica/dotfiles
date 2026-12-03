@@ -286,6 +286,58 @@ repair_managed_links
     fail "repair dropped a local profile line"
 run_doctor || fail "doctor rejected a repaired profile"
 
+# Legacy and unneeded auto-zsh blocks report UPDATE in status and converge via sync.
+grep -Fx '[PASS] shell:auto-zsh: SSH auto-zsh startup files match repository intent' \
+    "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "status did not pass clean auto-zsh startup files"
+cat >"${home_dir}/.profile" <<'PROFILE'
+# User custom before
+export USER_CUSTOM=1
+# Auto-start zsh for SSH sessions (dotfiles)
+if [ -n "$SSH_CONNECTION" ] && [ -z "$ZSH_VERSION" ] && command -v zsh >/dev/null 2>&1; then
+  exec zsh -l
+fi
+# User custom after
+PROFILE
+SHELL=/bin/bash run_doctor || fail "doctor failed for an outdated auto-zsh block"
+grep -Fx '[UPDATE] shell:auto-zsh: Outdated auto-zsh block to update: ~/.profile' \
+    "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "doctor omitted the outdated auto-zsh block"
+grep -F "Run: ${SMOKE_RUNNER} sync" "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "doctor omitted sync hint for outdated auto-zsh block"
+(
+    export HOME="$home_dir" SHELL=/bin/bash
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    configure_ssh_auto_zsh >/dev/null
+)
+SHELL=/bin/bash run_doctor || fail "doctor rejected a repaired auto-zsh block"
+grep -Fx '[PASS] shell:auto-zsh: SSH auto-zsh startup files match repository intent' \
+    "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "status did not pass a repaired auto-zsh block"
+grep -Fx 'export USER_CUSTOM=1' "${home_dir}/.profile" >/dev/null ||
+    fail "auto-zsh repair dropped user content"
+SHELL=/bin/zsh run_doctor || fail "doctor failed for an unneeded auto-zsh block under zsh"
+grep -Fx '[UPDATE] shell:auto-zsh: Unneeded auto-zsh block to remove: ~/.profile' \
+    "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "doctor omitted the unneeded auto-zsh block under zsh"
+(
+    export HOME="$home_dir" SHELL=/bin/zsh
+    # shellcheck source=/dev/null
+    source "${DOTFILES_DIR}/install.sh"
+    configure_ssh_auto_zsh >/dev/null
+)
+SHELL=/bin/zsh run_doctor || fail "doctor rejected removed auto-zsh block under zsh"
+grep -Fx '[PASS] shell:auto-zsh: SSH auto-zsh startup files match repository intent' \
+    "${tmp_dir}/doctor.log" >/dev/null ||
+    fail "status did not pass after removing auto-zsh block under zsh"
+grep -Fx 'export USER_CUSTOM=1' "${home_dir}/.profile" >/dev/null ||
+    fail "auto-zsh removal dropped user content"
+if grep -Fq 'exec zsh -l' "${home_dir}/.profile"; then
+    fail "auto-zsh removal left exec zsh in ~/.profile"
+fi
+rm -f "${home_dir}/.profile"
+
 PLAN_SCENARIO=update
 run_doctor || fail "doctor rejected UPDATE"
 grep -F '[UPDATE] settings:codex:' "${tmp_dir}/doctor.log" >/dev/null ||
@@ -631,6 +683,70 @@ fi
     cmp "${tmp_dir}/sync-before" "${tmp_dir}/sync-after" ||
         fail "blocked sync changed HOME or the source checkout"
     [ ! -s "$network_log" ] || fail "blocked sync called a network-capable CLI"
+
+    # Real sync repairs an outdated auto-zsh block under bash and removes it under zsh.
+    repair_managed_links
+    zsh_stub_dir="${tmp_dir}/zsh-stub"
+    mkdir -p "$zsh_stub_dir"
+    printf '#!/bin/sh\nprintf "ZSH_STARTED\\n"\n' >"${zsh_stub_dir}/zsh"
+    chmod +x "${zsh_stub_dir}/zsh"
+    cat >"${home_dir}/.profile" <<EOF
+# User custom before
+export PATH="${zsh_stub_dir}:\$PATH"
+export USER_BEFORE=kept
+# Auto-start zsh for SSH sessions (dotfiles)
+if [ -n "\$SSH_CONNECTION" ] && [ -z "\$ZSH_VERSION" ] && command -v zsh >/dev/null 2>&1; then
+  exec zsh -l
+fi
+# User custom after
+export USER_AFTER=kept
+EOF
+    run_auto_zsh_sync() {
+        local login_shell="$1"
+        env -u CODEX_HOME HOME="$home_dir" SHELL="$login_shell" \
+            XDG_STATE_HOME="${tmp_dir}/sync-state" \
+            PATH="${stub_dir}:${SMOKE_BASE_PATH}" NETWORK_LOG="$network_log" \
+            DOTFILES_DIR="$checkout" STATE_PLAN="$plan" \
+            UPDATE_SCRIPT="${DOTFILES_DIR}/scripts/update-local.sh" \
+            INSTALL_SCRIPT="${DOTFILES_DIR}/install.sh" \
+            SYNC_AGENTS="${stub_dir}/sync-agents" \
+            AGENT_TOOLS="${stub_dir}/agent-tools" CORE_TOOLS="${stub_dir}/core-tools" \
+            GUI_APPS="${stub_dir}/gui-apps" \
+            DOCTOR_NODE_BIN="${stub_dir}/node" \
+            DOTFILES_SKIP_SSH=true \
+            "${PUBLIC_RECIPE[@]}" sync \
+            >"${tmp_dir}/auto-zsh-sync.log" 2>&1
+    }
+    run_auto_zsh_sync /bin/bash || {
+        cat "${tmp_dir}/auto-zsh-sync.log" >&2
+        fail "sync failed to repair outdated auto-zsh block"
+    }
+    grep -Fxq '[APPLY] shell:auto-zsh' "${tmp_dir}/auto-zsh-sync.log" ||
+        fail "sync did not apply shell:auto-zsh repair"
+    grep -Fxq '[RESULT] PASS' "${tmp_dir}/auto-zsh-sync.log" ||
+        fail "sync did not converge after auto-zsh repair"
+    sync_bash_out="$(env -u ZSH_VERSION HOME="$home_dir" SSH_CONNECTION=test \
+        bash -lc 'printf "%s:%s:%s\n" ok "${USER_BEFORE:-missing}" "${USER_AFTER:-missing}"' \
+        </dev/null 2>"${tmp_dir}/auto-zsh-bash.err")"
+    [ "$sync_bash_out" = "ok:kept:kept" ] ||
+        fail "bash -lc after sync failed: $sync_bash_out"
+
+    run_auto_zsh_sync /bin/zsh || {
+        cat "${tmp_dir}/auto-zsh-sync.log" >&2
+        fail "sync failed to remove unneeded auto-zsh block under zsh"
+    }
+    grep -Fxq '[APPLY] shell:auto-zsh' "${tmp_dir}/auto-zsh-sync.log" ||
+        fail "sync did not apply shell:auto-zsh removal"
+    grep -Fxq '[RESULT] PASS' "${tmp_dir}/auto-zsh-sync.log" ||
+        fail "sync did not converge after auto-zsh removal"
+    grep -Fx 'export USER_BEFORE=kept' "${home_dir}/.profile" >/dev/null ||
+        fail "sync auto-zsh removal dropped content before block"
+    grep -Fx 'export USER_AFTER=kept' "${home_dir}/.profile" >/dev/null ||
+        fail "sync auto-zsh removal dropped content after block"
+    if grep -Fq 'exec zsh -l' "${home_dir}/.profile"; then
+        fail "sync did not remove auto-zsh block under zsh"
+    fi
+    rm -f "${home_dir}/.profile"
 )
 repair_managed_links
 rm "$market/marketplace.json"

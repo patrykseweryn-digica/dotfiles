@@ -112,6 +112,9 @@ apply_category() {
     shell)
         configure_mise_env_profile
         ;;
+    shell:auto-zsh)
+        configure_ssh_auto_zsh
+        ;;
     hooks)
         configure_herdr_hook
         ;;

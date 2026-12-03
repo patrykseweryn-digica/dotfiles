@@ -100,6 +100,14 @@ chmod +x "${stub_dir}/brew" "${stub_dir}/sudo" "${stub_dir}/curl" "${stub_dir}/m
     OPT_DIR="$opt_dir"
     PATH="${bin_dir}:${stub_dir}:${SMOKE_BASE_PATH}"
 
+    cat >"${home_dir}/.profile" <<'PROFILE'
+# Keep user profile line
+# Auto-start zsh for SSH sessions (dotfiles)
+if [ -n "$SSH_CONNECTION" ] && [ -z "$ZSH_VERSION" ] && command -v zsh >/dev/null 2>&1; then
+  exec zsh -l
+fi
+PROFILE
+
     install_zsh >/dev/null
 
     chsh() { return 1; }
@@ -111,9 +119,17 @@ assert_log_contains "$log_file" "brew install zsh"
 assert_log_contains "$log_file" "chsh -s ${bin_dir}/zsh"
 grep -F -- '--with-tcsetpgrp' "${DOTFILES_DIR}/bootstrap.d/02-zsh.sh" \
     >/dev/null || fail "zsh source build does not support non-interactive setup"
-grep -F 'Auto-start zsh for SSH sessions (dotfiles)' \
+grep -Fx '# Keep user profile line' "${home_dir}/.profile" >/dev/null ||
+    fail "successful chsh dropped user profile content"
+if grep -Fq 'exec zsh -l' "${home_dir}/.profile"; then
+    fail "successful chsh left an unneeded auto-zsh block"
+fi
+grep -Fx '# >>> dotfiles: auto-start zsh for SSH sessions >>>' \
     "${fallback_home}/.profile" >/dev/null ||
-    fail "failed chsh did not install the shell fallback"
+    fail "failed chsh did not install the managed shell fallback start marker"
+grep -Fx '# <<< dotfiles: auto-start zsh for SSH sessions <<<' \
+    "${fallback_home}/.profile" >/dev/null ||
+    fail "failed chsh did not install the managed shell fallback end marker"
 
 if grep -E '^(sudo|curl|make) ' "$log_file" >/dev/null 2>&1; then
     echo "[ERROR] zsh Homebrew plan should not use sudo/source fallback" >&2

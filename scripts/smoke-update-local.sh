@@ -73,6 +73,9 @@ fi
     row UPDATE hooks update "Hooks drift"
 [ -f "$state/shell" ] && row PASS shell none "Login shells find mise tools" ||
     row UPDATE shell update "Login shells do not find mise tools"
+[ -f "$state/shell-auto-zsh" ] &&
+    row PASS shell:auto-zsh none "SSH auto-zsh startup files match repository intent" ||
+    row UPDATE shell:auto-zsh update "Outdated auto-zsh block to update: ~/.profile"
 if [ -f "$state/export-skills" ]; then
     row EXPORT skills export "Skills have a local addition"
 elif [ -f "$state/skills" ]; then
@@ -185,6 +188,11 @@ configure_mise_env_profile() {
     printf '%s\n' shell >>"$ACTION_LOG"
     touch "$HOME/.state/shell"
     echo shell >>"$MUTATION_LOG"
+}
+configure_ssh_auto_zsh() {
+    printf '%s\n' shell:auto-zsh >>"$ACTION_LOG"
+    touch "$HOME/.state/shell-auto-zsh"
+    echo shell:auto-zsh >>"$MUTATION_LOG"
 }
 STUB
 printf 'source %q\n' "${DOTFILES_DIR}/bootstrap.d/07-node.sh" \
@@ -339,7 +347,7 @@ if HANG_PLUGIN_MEMBERSHIP=true DOTFILES_OPERATION_TIMEOUT=1 run_upgrade true; th
 fi
 assert_stopped "${tmp_dir}/plugin.pid"
 assert_stopped "${tmp_dir}/plugin-child.pid"
-for marker in settings mcp links hooks shell skills; do
+for marker in settings mcp links hooks shell shell-auto-zsh skills; do
     [ -f "${state_dir}/${marker}" ] ||
         fail "independent category was not applied: $marker"
 done
@@ -409,13 +417,15 @@ fi
 grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
     fail "converged fast sync omitted its result"
 
-# Fast sync with drifted settings applies only settings and skips upstream refresh.
-rm "${state_dir}/settings"
+# Fast sync with drifted settings or auto-zsh applies only those categories and skips upstream refresh.
+rm "${state_dir}/settings" "${state_dir}/shell-auto-zsh"
 : >"$action_log"
 : >"$mutation_log"
 run_sync "$current_node_bin" || fail "partial fast sync failed"
 grep -Fx 'settings-install codex' "$action_log" >/dev/null ||
     fail "partial fast sync did not apply drifted settings"
+grep -Fx 'shell:auto-zsh' "$action_log" >/dev/null ||
+    fail "partial fast sync did not apply drifted auto-zsh"
 if grep -E '^(core-tools|agent-tools|pi-packages-update|skills-update|plugins-update)' "$action_log" >/dev/null; then
     fail "partial fast sync ran unexpected upstream refresh: $(cat "$action_log")"
 fi

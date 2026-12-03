@@ -207,12 +207,35 @@ plan_groups() {
 }
 
 # Login shells that skip .zshrc find mise tools through ~/.zprofile.
+# Managed auto-zsh blocks in bash startup files stay current or are removed
+# once zsh is the default login shell.
 plan_shell() {
+    local stale_files="" file list=""
+
     if mise_env_profile_current; then
         printf 'PASS\tshell\tnone\tLogin shells find mise tools\n'
     else
         printf 'UPDATE\tshell\tupdate\t%s\n' \
             'Login shells do not find mise tools; ~/.zprofile needs the dotfiles block'
+    fi
+
+    stale_files="$(ssh_auto_zsh_outdated_files)" || return 1
+    if [ -z "$stale_files" ]; then
+        printf 'PASS\tshell:auto-zsh\tnone\tSSH auto-zsh startup files match repository intent\n'
+        return 0
+    fi
+
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        list="${list:+${list}$'\n'}$(short_home_path "$file")"
+    done <<<"$stale_files"
+    list="$(format_plan_list "$list")"
+    if default_shell_is_zsh; then
+        printf 'UPDATE\tshell:auto-zsh\tupdate\tUnneeded auto-zsh block to remove: %s\n' \
+            "$list"
+    else
+        printf 'UPDATE\tshell:auto-zsh\tupdate\tOutdated auto-zsh block to update: %s\n' \
+            "$list"
     fi
 }
 

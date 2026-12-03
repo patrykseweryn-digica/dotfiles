@@ -119,9 +119,13 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   `ssh.sh` configures `id_ed25519_work` and `config.d/work.conf` only when
   `work/identity` is active, skips them without `WORK_EMAIL` when unselected,
   and fails clearly when `work/identity` is active without `WORK_EMAIL`.
-- **SSH startup.** Run `bash scripts/smoke-ssh-zsh.sh`. Require generated
-  startup files to execute noninteractive Bash commands and start Zsh only
-  for interactive sessions. This does not cover migration of old blocks.
+- **SSH startup.** Run `bash scripts/smoke-ssh-zsh.sh`. Require explicit start
+  and end markers on the managed auto-zsh block, replacement of legacy blocks
+  while preserving custom user lines, noninteractive `bash -lc` execution with
+  `SSH_CONNECTION` set, interactive Zsh startup under non-Zsh login shells, and
+  block removal when the default login shell is Zsh. `smoke-doctor.sh` covers
+  the `shell:auto-zsh` status row and real `just sync` repair/removal;
+  `smoke-update-local.sh` covers its sync/upgrade apply.
 - **Login shells.** The same script drives real `zsh -lc` in a fixture HOME:
   the `~/.zprofile` block must put mise shims ahead of a Homebrew line, keep
   local lines, stay unchanged on repeat, move after a later Homebrew line,

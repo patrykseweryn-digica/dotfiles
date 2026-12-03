@@ -50,6 +50,7 @@ INPUTS = {
     "tool-plan-smoke": f"""{HOST} {NODE} scripts/smoke-tool-plan.sh scripts/core-tools.sh
         bootstrap.d/*.sh {GROUPS} .agents/tool-versions.json Brewfile""",
     "zsh-plan-smoke": f"{HOST} scripts/smoke-zsh-plan.sh bootstrap.d/00-utils.sh bootstrap.d/02-zsh.sh",
+    "ssh-zsh-smoke": f"{HOST} scripts/smoke-ssh-zsh.sh bootstrap.d/02-zsh.sh",
     "zshrc-startup-smoke": "scripts/smoke-zshrc-startup.sh .zshrc",
     "agent-repo-layout-smoke": f"""scripts/smoke-agent-repo-layout.sh {AGENT_LINKS}
         AGENTS.md CLAUDE.md bin/committer scripts/committer
