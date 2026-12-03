@@ -44,6 +44,10 @@ selection in `.env` as `DOTFILES_SELECTION` (for example,
 - A selected branch selects all descendants, including elements added later.
 - `-<path>` excludes a descendant of a selected branch.
 - The most specific path wins.
+- A node that `requires` another path skips with `requires <path>` until
+  that path is selected and usable. Excluding a harness, such as
+  `-agents/harness/codex`, skips its config, MCP, plugins, and skill
+  directory; `~/.agents/skills` stays while `agents/skills` is selected.
 - Required nodes (shell, Git, SSH, CLI tools, nvim, language runtimes) stay
   selected, cannot be excluded, and are not stored.
 - An unknown path or excluded required node stops `install`, `sync`, `status`,

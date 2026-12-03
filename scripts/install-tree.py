@@ -364,7 +364,7 @@ def run_generate(root, kind_name, check):
     )
 
 
-SKIPPED_STATES = frozenset({"not_selected", "condition_unmet"})
+ACTIVE_STATE = "selected"
 
 
 class AgentElements:
@@ -372,7 +372,9 @@ class AgentElements:
 
     Skill, plugin and MCP nodes carry the element name. An element without
     its own node, which only a fixture inventory has, follows the branch
-    that holds the elements of its kind.
+    that holds the elements of its kind. A machine keeps an element only
+    when its node is active: selected, with its conditions met and its
+    dependencies usable.
     """
 
     def __init__(self, tree, states):
@@ -395,7 +397,7 @@ class AgentElements:
 
     def kept_path(self, path, kind):
         path = path or self.branches.get(kind)
-        return path is None or self.states.get(path) not in SKIPPED_STATES
+        return path is None or self.states.get(path) == ACTIVE_STATE
 
     def plugin_path(self, name, market):
         if market is not None:

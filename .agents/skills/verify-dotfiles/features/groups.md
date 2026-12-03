@@ -58,6 +58,25 @@ report skipped elements with `<path>` and their reason.
   continuing with exit 0, and platform-only nodes skip with `macOS only`
   or `Linux only`. Linux omits the Ghostty config link; macOS keeps it.
   `HAS_SUDO` wins over the `CORE_TOOLS_HAS_SUDO` test seam.
+- `dependencies`: a node whose `requires` path (its own or an ancestor's)
+  is not active skips with `requires <path>` (`DependencyUnmet`). A path
+  is active only in state `selected`: `path_active` in `groups.sh`, jq
+  `active` (`ACTIVE_NODE_JQ`), and `ACTIVE_STATE` in `install-tree.py`.
+  `install`, `sync`, `upgrade`, and `status` use only that predicate.
+  Status reports a skipped element node that no other `SKIP` row names as
+  `SKIP dependencies` (or `conditions`), for example
+  `VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode`.
+- `harnesses`: `agents/harness/{claude-code,codex,pi}` gate the shared
+  steps of `sync-agents.sh` (`AGENT_RUNTIME_TABLE`). Excluding a harness
+  skips its MCP config, plugin steps, and skill and docs directories
+  (`~/.claude/skills`, `~/.pi/agent/skills`); its `agents/config/*` node
+  and its plugin marketplace skip with `requires agents/harness/<name>`.
+  Without Codex, apply creates nothing under `$CODEX_HOME` and never calls
+  the Codex CLI. `~/.agents/skills` belongs to `agents/skills` and stays.
+  Codex, Cursor CLI and Grok Build read it directly; Cursor CLI and Grok
+  Build have no other shared step. Status reports each skipped runtime as
+  `SKIP <category>: <Runtime> <category> (agents/harness/<name>): <reason>`
+  for `mcp`, `skills`, and `plugins`.
 - `retired links`: `config/retired-links.tsv` lists links that an earlier
   setup created, such as the Linux Ghostty link. Applying managed links
   removes each one that still points into the checkout. `status` reports
@@ -80,8 +99,9 @@ report skipped elements with `<path>` and their reason.
   (`agent-tools`). They print plan `SKIP` rows in default output.
 - `sync-agents.sh` selects each skill (`agents/skills/<author>/<skill>`),
   plugin (`agents/plugins/<marketplace>/<plugin>`), and MCP server
-  (`agents/mcp/<server>`) by path for Claude, Codex, and Pi.
-  `install-tree.py agents` writes the selected copies of the inventories.
+  (`agents/mcp/<server>`) by path for each active harness of Claude,
+  Codex, and Pi. `install-tree.py agents` writes the selected copies of the
+  inventories.
 - Apply removes an installed element that the selection excludes.
   Status reports it as `UPDATE` with `not selected: <name>` until then.
 - A new skill under a selected author branch installs on the next sync or
@@ -133,6 +153,20 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   and migrate only once. Invalid old settings must fail. Status without a
   setting in a HOME with all groups installed must print one `groups` path
   notice per installed unselected link path and pass.
+  Harness exclusion
+  (`test_excluding_codex_harness_skips_codex_config_skills_plugins_and_mcp`):
+  with `agents,-agents/harness/codex`, real `sync-agents.sh` under
+  `make sync` must pass without creating `~/.codex` or calling the Codex
+  CLI, install every skill in `~/.agents/skills`, `~/.claude/skills` and
+  `~/.pi/agent/skills`, and `make status` must report Codex settings, the
+  `.codex/AGENTS.md` link and the OpenAI curated plugins with
+  `requires agents/harness/codex`, and Codex MCP and plugins with the
+  harness path. The element tests select the Claude Code, Codex and Pi
+  harnesses. Dependency skips
+  (`test_unselected_vscode_app_skips_vscode_extensions_with_requires`):
+  with `editors/vscode` and a screen, status must report
+  `SKIP dependencies: VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode`,
+  and no such row once `apps/dev/vscode` is selected.
   It also drives `make groups`, `make enable` and `make disable` on a
   fixture env file: branch selection, exclusion, the most specific path,
   conditions and dependencies, in-place writes, tree order, duplicate
@@ -165,8 +199,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   regenerates it back to green.
   Faults cover tools, links, applications, files, skills, plugins and MCP.
   Each fault is an entry without a node or a node without an entry.
-  Other faults are a missing dependency, an unknown key or condition, and
-  a child before its parent. Each fixture must fail with its error.
+  Other faults are a missing dependency
+  (`test_missing_dependency_path_in_tree_fails_check`), an unknown key or
+  condition, and a child before its parent. Each fixture must exit 1 and
+  name its fault, such as the missing `requires` path.
   Last, `make groups` on a fixture with a new element below a selected
   branch must show the element selected.
 - **Proof.** Capture stdout/stderr and exit codes; each script must exit zero.
@@ -174,8 +210,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 ## Gotchas
 
 - `just disable` does not remove installed elements or links.
-- Dependency skips (`#111`) are not yet enforced during install, sync,
-  upgrade, or status.
+- No step installs `config/Code/extensions.txt`; status only reports the
+  `editors/vscode/extensions` dependency skip.
+- `export` and `pull-*` read every runtime, also one whose harness the
+  selection excludes.
 - Apply does not remove a Codex remote plugin that the selection excludes.
   The Codex account owns it; remove it in Codex.
 - An unselected category (`agents/skills`, `agents/plugins`, `agents/mcp`)

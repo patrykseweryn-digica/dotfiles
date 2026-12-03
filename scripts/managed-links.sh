@@ -6,12 +6,12 @@ RETIRED_LINKS_FILE="${RETIRED_LINKS_FILE:-${DOTFILES_DIR}/config/retired-links.t
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
-# Print source|target rows for selected paths (mode selected), path|target
-# rows that unselected paths skip (mode skipped), or the install tree path
-# of each skipped link that still points into the checkout (mode installed).
+# Print source|target rows for active paths (mode selected), path|target
+# rows that inactive paths skip (mode skipped), or the install tree path of
+# each unselected link that still points into the checkout (mode installed).
 managed_link_rows() {
     local mode="${1:-selected}" current_platform path platform source target
-    local selected state
+    local active state
 
     current_platform="$(managed_link_platform)" || return 1
     paths_load || return 1
@@ -33,9 +33,9 @@ managed_link_rows() {
             return 1
         fi
         state="$(path_state "$path")" || return 1
-        selected=false
-        [ "$state" = not_selected ] || [ "$state" = condition_unmet ] || selected=true
-        case "$mode:$selected" in
+        active=false
+        [ "$state" != selected ] || active=true
+        case "$mode:$active" in
         selected:true)
             printf '%s|%s\n' "${DOTFILES_DIR}/${source}" "${HOME}/${target}"
             ;;

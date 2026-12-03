@@ -150,12 +150,8 @@ def build_graph():
 
     agents = read("sync-agents.sh")
     harnesses = re.findall(
-        r"^(\w+)\|\$\w+_SKILLS_DIR$",
-        capture(
-            r"^skill_runtime_rows\(\) \{\n\s*cat <<EOF\n([\s\S]+?)\nEOF",
-            agents,
-            "sync-agents.sh",
-        ),
+        r"^\w+ (\w+) agents/harness/[\w-]+$",
+        capture(r"^AGENT_RUNTIME_TABLE='([^']+)'", agents, "sync-agents.sh"),
         re.MULTILINE,
     )
     if not harnesses:

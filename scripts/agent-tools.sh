@@ -123,7 +123,7 @@ tool_rows() {
         select((.scope // "agent") == "agent") |
         select($runner != "make" or .package != "rust-just") |
         select(((.platforms // $default_platforms) | index($platform)) != null) |
-        select(tool_selected) | [
+        select(tool_active) | [
         .name, .command, (.package // .command),
         .channel, .installer, ((.update // []) | join(" "))
     ] | @tsv' "$VERSIONS_FILE"
@@ -142,7 +142,7 @@ skipped_tool_rows() {
         select((.scope // "agent") == "agent") |
         select($runner != "make" or .package != "rust-just") |
         select(((.platforms // $default_platforms) | index($platform)) != null) |
-        select(tool_selected | not) |
+        select(tool_active | not) |
         [.name, (tool_node.path // "-"),
          (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
          .group] | @tsv
@@ -177,7 +177,7 @@ write_mise_agent_tools_config() {
             .tools[] | select(.installer == "npm") |
             select(((.platforms // $default_platforms) |
                 index($platform)) != null) |
-            select(tool_selected) |
+            select(tool_active) |
             (. as $tool |
                 ([
                     if (($tool.allow_builds // []) | length) > 0 then
@@ -510,7 +510,7 @@ plan_tools() {
         node_path node_state node_reason; do
         command_name="${commands%% *}"
         resolved="$(command -v "$command_name" 2>/dev/null || true)"
-        if [ "$node_path" != - ] && [ "$node_state" = not_selected ]; then
+        if [ "$node_path" != - ] && [ "$node_state" != selected ]; then
             [ "$node_reason" != - ] || node_reason="not selected"
             printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
                 "$name" "$node_path" "$node_reason"
@@ -544,7 +544,7 @@ plan_tools() {
     done <<<"$rows"
 
     # Only agent machines can export agent tools to the inventory.
-    path_selected agents || return 0
+    path_active agents || return 0
     candidate="$(mktemp)"
     report="$(mktemp)"
     build_tool_export_candidate "$candidate" "$report" || {

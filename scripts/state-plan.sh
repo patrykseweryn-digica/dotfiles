@@ -133,14 +133,14 @@ plan_links() {
         [ -z "$target" ] || path_skip_row links "$target" "$path"
     done <<<"$skipped"
 
-    # Agent runtimes own these skill directories.
+    # agents/skills owns the shared store; each harness owns its directory.
     local -a skill_roots=()
-    if path_selected agents/skills; then
-        skill_roots=(
-            "${HOME}/.agents/skills"
-            "${HOME}/.claude/skills"
-            "${HOME}/.pi/agent/skills"
-        )
+    if path_active agents/skills; then
+        skill_roots=("${HOME}/.agents/skills")
+        ! path_active agents/harness/claude-code ||
+            skill_roots+=("${HOME}/.claude/skills")
+        ! path_active agents/harness/pi ||
+            skill_roots+=("${HOME}/.pi/agent/skills")
     fi
     for root in ${skill_roots[@]+"${skill_roots[@]}"}; do
         # Pi links directly to ~/.agents/skills; avoid reporting the same broken entries twice.
@@ -210,7 +210,7 @@ plan_shell() {
 plan_node() {
     local status=0 node_err="" reason=""
 
-    if ! path_selected dev/runtimes/node; then
+    if ! path_active dev/runtimes/node; then
         path_skip_row node "Node" dev/runtimes/node
         return 0
     fi
@@ -226,19 +226,26 @@ plan_node() {
     esac
 }
 
-# Report selected element nodes skipped by an unmet machine condition when no
-# tool or current-platform link row already reported them.
-plan_conditions() {
-    local skipped_links_json
-    skipped_links_json="$(
-        managed_link_rows skipped | awk -F '|' '$1 != "" { print $1 }' |
-            jq -R -s 'split("\n") | map(select(length > 0)) | unique'
+# Report each selected element node that an unmet machine condition
+# (conditions) or an unusable dependency (dependencies) skips, unless a SKIP
+# row of the given plan files already names its path as "(<path>): ". The
+# tool plans own tool nodes: a sudo-only tool may be installed already.
+plan_node_skips() {
+    local reported
+    reported="$(
+        awk -F '\t' '$1 == "SKIP" && match($4, /\([^()]*\): /) {
+            print substr($4, RSTART + 1, RLENGTH - 4)
+        }' "$@" | jq -R -s 'split("\n") | map(select(length > 0)) | unique'
     )" || return 1
-    jq -r --argjson link_paths "$skipped_links_json" '
+    jq -r --argjson reported "$reported" '
+        {condition_unmet: "conditions", dependency_unmet: "dependencies"}
+            as $category |
         .nodes[] |
-        select(.total_elements == 0 and .state == "condition_unmet") |
-        select((has("tools") | not) and ((.path as $p | $link_paths | index($p)) == null)) |
-        "SKIP\tconditions\tnone\t" + .label + " (" + .path + "): " + .reason
+        select(.total_elements == 0 and $category[.state] != null) |
+        select(has("tools") | not) |
+        select(.path as $path | $reported | index($path) | not) |
+        "SKIP\t" + $category[.state] + "\tnone\t" + .label + " (" + .path +
+            "): " + .reason
     ' <<<"$DOTFILES_RESOLVED_JSON"
 }
 
@@ -258,7 +265,7 @@ plan_platform() {
 }
 
 plan_all() {
-    local tmp_dir sync_out core_out agent_out
+    local tmp_dir sync_out core_out agent_out links_out
     local sync_pid core_pid agent_pid
     local sync_rc=0 core_rc=0 agent_rc=0
 
@@ -266,6 +273,7 @@ plan_all() {
     sync_out="${tmp_dir}/sync"
     core_out="${tmp_dir}/core"
     agent_out="${tmp_dir}/agent"
+    links_out="${tmp_dir}/links"
 
     plan_sync >"$sync_out" &
     sync_pid=$!
@@ -289,13 +297,21 @@ plan_all() {
         return "$core_rc"
     fi
     cat "$agent_out"
-    rm -rf "$tmp_dir"
     if [ "$agent_rc" -ne 0 ]; then
+        rm -rf "$tmp_dir"
         return "$agent_rc"
     fi
 
-    plan_links || return
-    plan_conditions || return
+    if ! plan_links >"$links_out"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    cat "$links_out"
+    if ! plan_node_skips "$sync_out" "$core_out" "$agent_out" "$links_out"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    rm -rf "$tmp_dir"
     plan_groups || return
     plan_shell || return
     plan_node || return

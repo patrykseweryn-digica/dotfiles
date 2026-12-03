@@ -119,7 +119,7 @@ system_tool_rows() {
         .tools[] | select(.scope == "system") |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select(tool_selected or
+        select(tool_active or
             (tool_node != null and tool_node.state == "condition_unmet" and
              tool_node.admin_command != null)) |
         [.name, (.commands | join(" ")), (.packages.apt // "-"),
@@ -142,7 +142,7 @@ mise_tool_rows() {
         .tools[] | select(.scope == "core") |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select(tool_selected) |
+        select(tool_active) |
         [.name, (.mise // .name), .commands[0]] | @tsv
     ' "$TOOL_INVENTORY"
 }
@@ -159,7 +159,7 @@ write_mise_config() {
             .tools[] | select(.scope == "core") |
             select(((.platforms // ["darwin-arm64", "darwin-x86_64",
                 "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-            select(tool_selected) |
+            select(tool_active) |
             (((.mise // .name) | @json) + " = " +
                 ((.version // "latest") | @json))
         ])[]
@@ -323,7 +323,7 @@ completion_rows() {
         .tools[] | select(.scope == "core" and has("zshCompletion")) |
         select(((.platforms // ["darwin-arm64", "darwin-x86_64",
             "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-        select(tool_selected) |
+        select(tool_active) |
         (.zshCompletion | to_entries[0]) as $entry |
         [.name, (.mise // .name), .commands[0], $entry.key,
          (if $entry.key == "args" then ($entry.value | join("\u001f"))
@@ -526,7 +526,7 @@ skipped_tool_rows() {
         else
             select(((.platforms // ["darwin-arm64", "darwin-x86_64",
                 "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
-            select((tool_selected | not) and
+            select((tool_active | not) and
                 ((.scope == "system" and tool_node != null and
                   tool_node.state == "condition_unmet" and
                   tool_node.admin_command != null) | not)) |
@@ -688,7 +688,7 @@ main() {
             update_uv || uv_update=1
         fi
         if [ "${DOTFILES_RUNNER:-just}" != make ] &&
-            path_selected cli/utils/just; then
+            path_active cli/utils/just; then
             just_version=$(jq_run -er '.tools[] |
                 select(.package == "rust-just") | .channel' "$TOOL_INVENTORY") ||
                 return 1

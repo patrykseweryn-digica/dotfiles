@@ -157,7 +157,7 @@ refresh_phase() {
     return 1
 }
 
-# A phase of an unselected install tree path does not run.
+# A phase of an inactive install tree path does not run; print its reason.
 skip_phase() {
     local path="$1" label="$2" reason
     reason="$(path_reason "$path" 2>/dev/null || true)"
@@ -275,7 +275,7 @@ if [ "$mode" = upgrade ]; then
     # prompts, and a forced "no sudo" would skip system tools on every run.
     refresh_phase "core tools" "$CORE_TOOLS" update
     node_ready=true
-    if path_selected dev/runtimes/node; then
+    if path_active dev/runtimes/node; then
         refresh_phase "Node and agent tools" \
             env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" update
         # The refresh activates Node only in its own process. Later phases and
@@ -286,7 +286,7 @@ if [ "$mode" = upgrade ]; then
         node_ready=false
     fi
 
-    if ! path_selected agents/config/pi-packages; then
+    if ! path_active agents/config/pi-packages; then
         skip_phase agents/config/pi-packages "Pi packages"
     elif [ "$node_ready" = true ]; then
         refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update
@@ -294,7 +294,7 @@ if [ "$mode" = upgrade ]; then
         not_run_phase "Pi packages" "requires Node, which could not be activated"
     fi
 
-    if ! path_selected agents/skills; then
+    if ! path_active agents/skills; then
         skip_phase agents/skills "skills"
     elif [ "$node_ready" = true ]; then
         refresh_phase "skills" "$SYNC_AGENTS" skills-update
@@ -302,7 +302,7 @@ if [ "$mode" = upgrade ]; then
         not_run_phase "skills" "requires Node, which could not be activated"
     fi
 
-    if ! path_selected agents/plugins; then
+    if ! path_active agents/plugins; then
         skip_phase agents/plugins "plugin membership"
         skip_phase agents/plugins "plugin versions"
     else
@@ -333,7 +333,7 @@ else
         refresh_phase "core tools" "$CORE_TOOLS" install
     fi
     node_ready=true
-    if [ "$node_status" = FAIL ] && path_selected dev/runtimes/node; then
+    if [ "$node_status" = FAIL ] && path_active dev/runtimes/node; then
         refresh_phase "Node LTS" install_node false || node_ready=false
         node_activated=true
     fi
@@ -342,20 +342,20 @@ else
             env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" install
         ensure_node_active || node_ready=false
         node_activated=true
-    elif { [ "$node_status" = UPDATE ] && path_selected dev/runtimes/node; } ||
-        { [ "$need_skills" = true ] && path_selected agents/skills; }; then
+    elif { [ "$node_status" = UPDATE ] && path_active dev/runtimes/node; } ||
+        { [ "$need_skills" = true ] && path_active agents/skills; }; then
         ensure_node_active || node_ready=false
         node_activated=true
     fi
 
-    if [ "$need_skills" = true ] && path_selected agents/skills; then
+    if [ "$need_skills" = true ] && path_active agents/skills; then
         if [ "$node_ready" = true ]; then
             refresh_phase "skills" "$SYNC_AGENTS" push-skills
         else
             not_run_phase "skills" "requires Node, which could not be activated"
         fi
     fi
-    if [ "$need_plugins" = true ] && path_selected agents/plugins; then
+    if [ "$need_plugins" = true ] && path_active agents/plugins; then
         refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins
     fi
 fi

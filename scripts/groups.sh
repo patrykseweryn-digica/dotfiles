@@ -68,11 +68,16 @@ GROUP_SELECTED_JQ='(.group as $group |
 # shellcheck disable=SC2034
 GROUP_VALID_JQ='(.group as $group |
     $names | split(" ") | index($group) != null)'
+# jq: a resolved node is active when its state is "selected": the machine
+# selects it, its conditions are met and its dependencies are usable. Every
+# other state skips it with its reason.
+# shellcheck disable=SC2034
+ACTIVE_NODE_JQ='def active: .state == "selected";'
 # jq helpers for tool inventories; pass --argjson resolved "$DOTFILES_RESOLVED_JSON"
 # and --arg groups "$DOTFILES_SELECTED_GROUPS". Tools declared in the install tree
 # select by install tree path; synthetic test fixtures fall back to legacy groups.
 # shellcheck disable=SC2034
-TOOL_TREE_JQ='
+TOOL_TREE_JQ="$ACTIVE_NODE_JQ"'
     ($resolved.nodes | map(select(.tools) | . as $n | .tools[] |
         {key: ., value: {
             path: $n.path,
@@ -82,9 +87,8 @@ TOOL_TREE_JQ='
         }})
         | from_entries) as $tool_map |
     def tool_node: ($tool_map[.name] // null);
-    def tool_selected:
-        if tool_node != null then
-            (tool_node.state != "not_selected" and tool_node.state != "condition_unmet")
+    def tool_active:
+        if tool_node != null then (tool_node | active)
         else (.group as $group | $groups | split(" ") | index($group) != null)
         end;
 '
@@ -260,15 +264,15 @@ path_reason() {
         <<<"$DOTFILES_RESOLVED_STATES"
 }
 
-# Succeed when the install tree path is selected and its machine conditions
-# are met. Dependency enforcement belongs to #111.
-path_selected() {
+# Succeed when the install tree path is active: selected, with its machine
+# conditions met and its dependencies usable (ACTIVE_NODE_JQ).
+path_active() {
     local state
     state="$(path_state "$1")" || {
         echo "[ERROR] Unknown install tree path: $1" >&2
         exit 1
     }
-    [ "$state" != not_selected ] && [ "$state" != condition_unmet ]
+    [ "$state" = selected ]
 }
 
 # Print a skip message naming the install tree path and reason.

@@ -14,12 +14,17 @@ also make it fail.
 - `skip` reports every constraint without failing status, sync, or upgrade,
   distinguishing unselected install tree paths (`<path>: not selected`)
   from unmet machine conditions (`needs a screen`, `needs sudo (run: ...)`,
-  `macOS only`, `Linux only`) via `links`, `tools`, and `conditions` rows
-  ([groups](groups.md)). `doctor.sh` resolves the selection once before
-  planning and fails with exit 1 and stderr naming any invalid path before
-  running adapters. `bash scripts/smoke-groups.sh` drives path skips,
-  condition skips (headless Linux, screened SSH, `HAS_SUDO=false`, Linux
-  vs Darwin), and invalid selections; `smoke-doctor.sh` selects every group.
+  `macOS only`, `Linux only`) and unusable dependencies
+  (`requires <path>`) via `links`, `tools`, `settings:*`, agent element,
+  `conditions`, and `dependencies` rows ([groups](groups.md)). An excluded
+  harness adds one `mcp`, `skills`, or `plugins` row per skipped runtime,
+  such as `Codex MCP (agents/harness/codex): not selected`, and status
+  plans no state of that runtime. `doctor.sh` resolves the selection once
+  before planning and fails with exit 1 and stderr naming any invalid path
+  before running adapters. `bash scripts/smoke-groups.sh` drives path
+  skips, condition skips (headless Linux, screened SSH, `HAS_SUDO=false`,
+  Linux vs Darwin), dependency skips (VS Code extensions, Codex harness
+  exclusion), and invalid selections; `smoke-doctor.sh` selects every group.
 
 ## How to get to it (user POV)
 

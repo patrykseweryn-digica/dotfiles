@@ -1467,12 +1467,13 @@ echo "[INFO] conditions: platform-only nodes skip with platform reason and no Li
 retired_link="${nosudo_home}/.config/ghostty/config"
 mkdir -p "${retired_link%/*}"
 ln -s "${repo_dir}/config/ghostty/config.ghostty" "$retired_link"
+# Run status on Linux with a screen; ENV_FILE defaults to the platform one.
 platform_status() {
     HOME="$nosudo_home" \
         PATH="${nosudo_home}/.local/bin:${single_stubs}:${SMOKE_BASE_PATH}" \
         CALLS_LOG="$calls" REAL_UV_BIN="$REAL_UV_BIN" \
         DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
-        DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="$platform_env" \
+        DOTFILES_DIR="$repo_dir" DOTFILES_ENV_FILE="${2:-$platform_env}" \
         STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
         CORE_TOOLS="${stub_dir}/core-tools" \
         SYNC_AGENTS="${single_stubs}/sync-agents" \
@@ -1516,6 +1517,20 @@ platform_apply_links retired-apply-user || {
     fail "applying managed links removed a Ghostty link that the user owns"
 rm -f "$retired_link"
 echo "[INFO] links: a Linux Ghostty link from an earlier setup is reported, then removed"
+
+# Dependency enforcement (#111).
+# test_unselected_vscode_app_skips_vscode_extensions_with_requires
+deps_env="${tmp_dir}/dependencies.env"
+write_env "$deps_env" 'DOTFILES_SELECTION=editors/vscode'
+platform_status deps-status "$deps_env" || true # VS Code links are missing.
+expect_log deps-status \
+    '[SKIP] dependencies: VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode' \
+    "status did not skip editors/vscode/extensions with requires apps/dev/vscode"
+write_env "$deps_env" 'DOTFILES_SELECTION=editors/vscode,apps/dev/vscode'
+platform_status deps-status-app "$deps_env" || true # VS Code links are missing.
+reject_log deps-status-app 'editors/vscode/extensions' \
+    "status skipped editors/vscode/extensions although apps/dev/vscode is selected"
+echo "[INFO] dependencies: VS Code extensions skip with requires apps/dev/vscode until it is selected"
 
 # Element-level agent selection (#110): individual skills, plugins, and MCP
 # servers. The tree and the inventories choose the test elements, so the
@@ -1575,8 +1590,11 @@ for elem_path in "$excl_skill_path" "$kept_skill_path" "$excl_plugin_path" \
     jq -e --arg path "$elem_path" 'any(.nodes[]; .path == $path)' \
         "$elem_tree" >/dev/null || fail "test element ${elem_path} is not a tree node"
 done
-# Selects the agent config, the test author, both test plugins, and MCP.
-elem_selection="agents/config,-agents/config/pi-packages,${skill_author_branch}"
+# Selects the Claude Code, Codex and Pi harnesses, the agent config, the
+# test author, both test plugins, and MCP.
+elem_harnesses="agents/harness/claude-code,agents/harness/codex,agents/harness/pi"
+elem_selection="${elem_harnesses},agents/config,-agents/config/pi-packages"
+elem_selection="${elem_selection},${skill_author_branch}"
 elem_selection="${elem_selection},${excl_plugin_branch},${kept_plugin_path}"
 elem_selection="${elem_selection},${mcp_branch}"
 elem_exclusions="-${excl_skill_path},-${excl_plugin_path},-${excl_mcp_path}"
@@ -1674,10 +1692,25 @@ case "${1:-} ${2:-} ${3:-}" in
     ;;
 esac
 STUB
+# Pi installs a package where pi_package_installed looks for it.
 cat >"${elem_stubs}/pi" <<'STUB'
 #!/bin/bash
-case "${1:-}" in
-list | install) exit 0 ;;
+set -eu
+agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+case "${1:-} ${2:-}" in
+'install npm:'*)
+    package="${2#npm:}"
+    case "$package" in
+    @*/*@* | [!@]*@*) package="${package%@*}" ;;
+    esac
+    mkdir -p "${agent_dir}/npm/node_modules/${package}"
+    printf '{}\n' >"${agent_dir}/npm/node_modules/${package}/package.json"
+    ;;
+'install git:'*)
+    repo="${2#git:}"
+    mkdir -p "${agent_dir}/git/${repo%@*}/.git"
+    ;;
+'list '* | 'install '*) ;;
 *) echo "pi 1.0.0" ;;
 esac
 STUB
@@ -1695,6 +1728,8 @@ elem_prepare_home() {
     mkdir -p "${home}/.local/bin" "${home}/.claude/plugins" "${home}/.codex" \
         "${home}/.pi/agent" "${home}/.agents/skills"
     ln -sf "${single_stubs}/mise" "${home}/.local/bin/mise"
+    # The Codex installer owns this path; the agent tool check expects it.
+    ln -sf "${elem_stubs}/codex" "${home}/.local/bin/codex"
     printf '#!/bin/sh\necho "v24.0.0"\n' >"${home}/.local/bin/node"
     chmod +x "${home}/.local/bin/node"
     ln -s "${home}/.agents/skills" "${home}/.pi/agent/skills"
@@ -1894,6 +1929,67 @@ for category in skills plugins mcp; do
 done
 echo "[INFO] elements: newly excluded skill, plugin, and MCP leave every harness; status reports them first"
 
+# test_excluding_codex_harness_skips_codex_config_skills_plugins_and_mcp
+# A machine without Codex has no ~/.codex. Sync must not create it, call the
+# Codex CLI, or drop the skills of Claude Code and Pi.
+nocodex_home="${tmp_dir}/nocodex-home"
+nocodex_env="${tmp_dir}/nocodex.env"
+write_env "$nocodex_env" 'DOTFILES_SELECTION="agents,-agents/harness/codex"'
+elem_prepare_home "$nocodex_home" "$nocodex_env" "$DOTFILES_DIR"
+rm -rf "${nocodex_home}/.codex" "${nocodex_home}/.local/bin/codex"
+# gnhf and the Herdr hook belong to other paths of the selection; they are
+# installed already, so the sync result depends only on the harnesses.
+printf '#!/bin/sh\necho "gnhf 1.0.0"\n' >"${nocodex_home}/.local/bin/gnhf"
+chmod +x "${nocodex_home}/.local/bin/gnhf"
+mkdir -p "${nocodex_home}/.claude/hooks"
+printf '#!/bin/sh\n' >"${nocodex_home}/.claude/hooks/herdr-agent-state.sh"
+elem_make sync "$nocodex_home" "$nocodex_env" nocodex-sync "$DOTFILES_DIR" "$checkout" || {
+    cat "${tmp_dir}/nocodex-sync.log" >&2
+    fail "sync without the Codex harness failed"
+}
+expect_log nocodex-sync '[RESULT] PASS' "sync without the Codex harness did not pass"
+if [ -e "${nocodex_home}/.codex" ] || [ -L "${nocodex_home}/.codex" ]; then
+    find "${nocodex_home}/.codex" >&2
+    fail "sync without the Codex harness created Codex config, plugin, MCP or skill targets"
+fi
+[ ! -s "${nocodex_home}.codex.log" ] || {
+    cat "${nocodex_home}.codex.log" >&2
+    fail "sync without the Codex harness ran the Codex CLI"
+}
+jq -r '.skills | keys[]' "${DOTFILES_DIR}/.agents/skill-lock.json" | sort \
+    >"${tmp_dir}/nocodex-skills.txt"
+for skill_root in "${nocodex_home}/.agents/skills" "${nocodex_home}/.claude/skills" \
+    "${nocodex_home}/.pi/agent/skills"; do
+    find -L "$skill_root" -mindepth 2 -maxdepth 2 -name SKILL.md |
+        awk -F / '{ print $(NF - 1) }' | sort >"${tmp_dir}/nocodex-actual.txt"
+    cmp -s "${tmp_dir}/nocodex-skills.txt" "${tmp_dir}/nocodex-actual.txt" || {
+        diff "${tmp_dir}/nocodex-skills.txt" "${tmp_dir}/nocodex-actual.txt" >&2 || true
+        fail "sync without the Codex harness did not keep every skill in ${skill_root}"
+    }
+done
+elem_make status "$nocodex_home" "$nocodex_env" nocodex-status "$DOTFILES_DIR" "$DOTFILES_DIR" || {
+    cat "${tmp_dir}/nocodex-status.log" >&2
+    fail "status without the Codex harness failed"
+}
+codex_plugin_path="$(jq -r '
+    [.nodes[] | select(.plugin != null and
+        (.path | startswith("agents/plugins/openai-curated/")))] | .[0].path
+' "$elem_tree")"
+for row in \
+    '[SKIP] settings:codex: Codex settings (agents/config/codex): requires agents/harness/codex' \
+    '[SKIP] links: .codex/AGENTS.md (agents/config/codex): requires agents/harness/codex' \
+    '[SKIP] mcp: Codex MCP (agents/harness/codex): not selected' \
+    '[SKIP] plugins: Codex plugins (agents/harness/codex): not selected' \
+    "[SKIP] plugins: ${codex_plugin_path##*/} (${codex_plugin_path}): requires agents/harness/codex"; do
+    expect_log nocodex-status "$row" "status did not report the excluded Codex harness"
+done
+for category in skills plugins mcp settings:claude settings:pi; do
+    reject_log nocodex-status "[UPDATE] ${category}:" \
+        "status reported ${category} drift right after sync without Codex"
+done
+[ ! -e "${nocodex_home}/.codex" ] || fail "status without the Codex harness created ~/.codex"
+echo "[INFO] harness: excluding Codex skips its config, skills, plugins and MCP; Claude and Pi keep skills"
+
 # test_new_skill_under_selected_author_installs_on_next_sync_and_upgrade
 # The fixture repository holds only the tracked and new files of this
 # checkout, never ignored build output.
@@ -1913,7 +2009,8 @@ git -C "$author_pub" config user.email "test@example.com"
 git -C "$author_pub" add -A
 git -C "$author_pub" commit --quiet -m "test: initial full dotfiles checkout"
 git clone --quiet "$author_pub" "$author_client"
-write_env "$author_env" "DOTFILES_SELECTION=${skill_author_branch}"
+write_env "$author_env" \
+    "DOTFILES_SELECTION=${skill_author_branch},agents/harness/claude-code,agents/harness/pi"
 cp "$author_env" "${tmp_dir}/author-before.env"
 elem_prepare_home "$author_home" "$author_env" "$author_client"
 elem_make sync "$author_home" "$author_env" author-sync-1 \

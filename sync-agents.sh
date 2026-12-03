@@ -53,6 +53,17 @@ QUIET=false
 # Set by prepare_selected_agent_inventories.
 AGENT_FILTER_TMPDIR=""
 AGENT_EXCLUDED_FILE=""
+# Agent runtimes that shared steps (MCP, skills, plugins) write to: name,
+# label, and the install tree harness each needs. Codex, Cursor CLI and
+# Grok Build read skills from ~/.agents/skills, which belongs to
+# agents/skills, not to a harness.
+AGENT_RUNTIME_TABLE='codex Codex agents/harness/codex
+claude Claude agents/harness/claude-code
+pi Pi agents/harness/pi'
+# The runtimes whose harness is active. Apply and check commands narrow
+# this in prepare_selected_agent_inventories; export, pull and preflight
+# commands see all runtimes.
+AGENT_RUNTIMES="codex claude pi"
 trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"}' EXIT
 STAGED_SKILLS_ROOT=""
 STAGED_SKILLS_HOME=""
@@ -123,6 +134,7 @@ prepare_selected_agent_inventories() {
         install_tree agents "${args[@]}" || return 1
 
     AGENT_EXCLUDED_FILE="${dir}/excluded.json"
+    AGENT_RUNTIMES="$(active_agent_runtimes)" || return 1
     [ ! -f "${dir}/skill-lock.json" ] || SKILL_LOCK_REPO="${dir}/skill-lock.json"
     [ ! -f "${dir}/mcp-servers.json" ] || MCP_SERVERS="${dir}/mcp-servers.json"
     [ ! -f "${dir}/plugin-manifest.json" ] ||
@@ -137,6 +149,35 @@ prepare_selected_agent_inventories() {
     elif [ -f "${dir}/codex-manifest.json" ]; then
         CODEX_PLUGIN_MANIFEST="${dir}/codex-manifest.json"
     fi
+}
+
+# Print the agent runtimes whose harness is active.
+active_agent_runtimes() {
+    local name title harness
+    while read -r name title harness; do
+        ! path_active "$harness" || printf '%s ' "$name"
+    done <<<"$AGENT_RUNTIME_TABLE"
+}
+
+runtime_active() {
+    case " $AGENT_RUNTIMES " in
+    *" $1 "*) return 0 ;;
+    esac
+    return 1
+}
+
+# Print a state plan SKIP row for each RUNTIME of CATEGORY whose harness is
+# not active: "<runtime label> LABEL (<harness path>): <reason>".
+skipped_runtime_rows() {
+    local category="$1" label="$2" runtime name title harness
+    shift 2
+    for runtime in "$@"; do
+        ! runtime_active "$runtime" || continue
+        while read -r name title harness; do
+            [ "$name" != "$runtime" ] ||
+                path_skip_row "$category" "${title} ${label}" "$harness"
+        done <<<"$AGENT_RUNTIME_TABLE"
+    done
 }
 
 # Print the excluded repository elements of one kind as a JSON array.
@@ -159,10 +200,9 @@ excluded_agent_elements() {
 # reason: as status TSV rows when CATEGORY is given, else as [SKIP] lines.
 skipped_agent_elements() {
     local field="$1" category="${2:-}"
-    jq -r --arg field "$field" --arg category "$category" '
+    jq -r --arg field "$field" --arg category "$category" "$ACTIVE_NODE_JQ"'
         .nodes[] |
-        select(.[$field] != null and
-            (.state == "not_selected" or .state == "condition_unmet")) |
+        select(.[$field] != null and (active | not)) |
         (.[$field] + " (" + .path + "): " +
             (if (.reason // "") != "" then .reason else "not selected" end)) |
         if $category == "" then "[SKIP] " + .
@@ -197,12 +237,30 @@ validate_json_config() {
     read_json_config "$@" >/dev/null
 }
 
+# Print runtime|directory for each skill directory: the shared store, then
+# the Claude and Pi directories when their harness is active.
 skill_runtime_rows() {
-    cat <<EOF
-Codex|$AGENT_SKILLS_DIR
-Claude|$CLAUDE_SKILLS_DIR
-Pi|$PI_SKILLS_DIR
-EOF
+    printf 'Shared|%s\n' "$AGENT_SKILLS_DIR"
+    ! runtime_active claude || printf 'Claude|%s\n' "$CLAUDE_SKILLS_DIR"
+    ! runtime_active pi || printf 'Pi|%s\n' "$PI_SKILLS_DIR"
+}
+
+# Print label|candidate|target for each path that applying the staged
+# skills in CANDIDATES replaces: the skill and docs directories of
+# skill_runtime_rows, then the skill locks.
+skill_apply_rows() {
+    local candidates="$1"
+    printf '%s|%s|%s\n' codex "${candidates}/codex" "$AGENT_SKILLS_DIR" \
+        docs "${candidates}/docs" "$AGENT_DOCS_DIR"
+    ! runtime_active claude ||
+        printf '%s|%s|%s\n' claude "${candidates}/claude" "$CLAUDE_SKILLS_DIR" \
+            docs-claude "${candidates}/docs-claude" "$CLAUDE_DOCS_DIR"
+    ! runtime_active pi ||
+        printf '%s|%s|%s\n' pi "${candidates}/pi" "$PI_SKILLS_DIR" \
+            docs-pi "${candidates}/docs-pi" "$PI_DOCS_DIR"
+    printf '%s|%s|%s\n' \
+        skill-lock "${STAGED_SKILLS_ROOT}/live-lock.json" "$SKILL_LOCK_LIVE" \
+        applied-lock "${STAGED_SKILLS_ROOT}/applied-lock.json" "$APPLIED_SKILL_LOCK"
 }
 
 link_file() {
@@ -486,16 +544,18 @@ collect_pi_mcp() {
 }
 
 available_mcp_runtimes() {
-    { [ -n "${codex_plan:-}" ] || command -v codex >/dev/null 2>&1; } && echo codex
-    [ -f "$CLAUDE_USER_CONFIG" ] && echo claude
-    [ -f "$PI_MCP_CONFIG" ] && echo pi
+    runtime_active codex &&
+        { [ -n "${codex_plan:-}" ] || command -v codex >/dev/null 2>&1; } &&
+        echo codex
+    runtime_active claude && [ -f "$CLAUDE_USER_CONFIG" ] && echo claude
+    runtime_active pi && [ -f "$PI_MCP_CONFIG" ] && echo pi
     return 0
 }
 
 collect_mcp_rows() {
-    collect_codex_mcp || return 1
-    collect_claude_mcp || return 1
-    collect_pi_mcp || return 1
+    ! runtime_active codex || collect_codex_mcp || return 1
+    ! runtime_active claude || collect_claude_mcp || return 1
+    ! runtime_active pi || collect_pi_mcp || return 1
 }
 
 mcp_rows_to_inventory() {
@@ -689,6 +749,13 @@ cmd_pull_mcp() {
     esac
 }
 
+# Print runtime|config for the MCP config of each active runtime.
+mcp_config_rows() {
+    ! runtime_active codex || printf 'codex|%s\n' "$CODEX_CONFIG"
+    ! runtime_active claude || printf 'claude|%s\n' "$CLAUDE_USER_CONFIG"
+    ! runtime_active pi || printf 'pi|%s\n' "$PI_MCP_CONFIG"
+}
+
 cmd_mcp_check() {
     local rows wanted actual runtime config failed=false
     while IFS='|' read -r runtime config; do
@@ -698,11 +765,7 @@ cmd_mcp_check() {
         elif [ "$runtime" != codex ]; then
             validate_json_config "$config" push-mcp || failed=true
         fi
-    done <<EOF
-codex|$CODEX_CONFIG
-claude|$CLAUDE_USER_CONFIG
-pi|$PI_MCP_CONFIG
-EOF
+    done < <(mcp_config_rows)
     if [ "$failed" = true ]; then
         echo "Run: ./sync-agents.sh push-mcp" >&2
         return 1
@@ -716,8 +779,7 @@ EOF
     }
     normalize_mcp_inventory "$MCP_SERVERS" >"$wanted"
 
-    while IFS= read -r runtime; do
-        [ -n "$runtime" ] || continue
+    for runtime in $AGENT_RUNTIMES; do
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
         if [ "$runtime" = "codex" ]; then
@@ -736,7 +798,7 @@ EOF
             failed=true
         fi
         rm -f "$actual"
-    done < <(printf '%s\n' codex claude pi)
+    done
 
     rm -f "$rows" "$wanted"
     [ "$failed" = false ] || echo "Run: ./sync-agents.sh push-mcp" >&2
@@ -1977,10 +2039,16 @@ sync_claude_mcp_config() {
 
 cmd_push_mcp() {
     log_skipped_agent_elements mcp
-    sync_codex_mcp_config
-    sync_claude_mcp_config
-    sync_claude_mcp_permissions
-    sync_pi_mcp_config
+    if runtime_active codex; then
+        sync_codex_mcp_config
+    fi
+    if runtime_active claude; then
+        sync_claude_mcp_config
+        sync_claude_mcp_permissions
+    fi
+    if runtime_active pi; then
+        sync_pi_mcp_config
+    fi
 }
 
 render_claude_settings() {
@@ -2789,34 +2857,29 @@ pi_skills_link_current() {
     [ -L "$PI_SKILLS_DIR" ] && [ "$(readlink "$PI_SKILLS_DIR")" = "$AGENT_SKILLS_DIR" ]
 }
 
+# Succeed when each target of skill_apply_rows already matches its
+# candidate. The applied lock only records a result, so it never differs.
 staged_skills_match_live() {
-    local candidates_root="$1" target
-    pi_skills_link_current || return 1
-    local -a targets=(
-        "$AGENT_SKILLS_DIR"
-        "$CLAUDE_SKILLS_DIR"
-    )
-    local -a candidates=(
-        "${candidates_root}/codex"
-        "${candidates_root}/claude"
-    )
-    local index
-
-    for index in "${!targets[@]}"; do
-        [ -d "${targets[$index]}" ] || return 1
-        diff -qr "${candidates[$index]}" "${targets[$index]}" \
-            >/dev/null 2>&1 ||
-            return 1
-    done
-    [ -d "$AGENT_DOCS_DIR" ] && [ ! -L "$AGENT_DOCS_DIR" ] &&
-        diff -qr "${candidates_root}/docs" "$AGENT_DOCS_DIR" >/dev/null 2>&1 ||
-        return 1
-    for target in "$CLAUDE_DOCS_DIR" "$PI_DOCS_DIR"; do
-        [ -L "$target" ] && [ "$(readlink "$target")" = "$AGENT_DOCS_DIR" ] ||
-            return 1
-    done
-    [ -f "$SKILL_LOCK_LIVE" ] &&
-        cmp -s "${STAGED_SKILLS_ROOT}/live-lock.json" "$SKILL_LOCK_LIVE"
+    local candidates_root="$1" label candidate target
+    while IFS='|' read -r label candidate target; do
+        case "$label" in
+        codex | claude)
+            [ -d "$target" ] &&
+                diff -qr "$candidate" "$target" >/dev/null 2>&1
+            ;;
+        docs)
+            [ -d "$target" ] && [ ! -L "$target" ] &&
+                diff -qr "$candidate" "$target" >/dev/null 2>&1
+            ;;
+        pi | docs-claude | docs-pi)
+            [ -L "$target" ] &&
+                [ "$(readlink "$target")" = "$(readlink "$candidate")" ]
+            ;;
+        skill-lock)
+            [ -f "$target" ] && cmp -s "$candidate" "$target"
+            ;;
+        esac || return 1
+    done < <(skill_apply_rows "$candidates_root")
 }
 
 apply_staged_skills() {
@@ -2855,44 +2918,24 @@ apply_staged_skills() {
         return 1
     }
 
-    local -a targets=(
-        "$AGENT_SKILLS_DIR"
-        "$CLAUDE_SKILLS_DIR"
-        "$PI_SKILLS_DIR"
-        "$AGENT_DOCS_DIR"
-        "$CLAUDE_DOCS_DIR"
-        "$PI_DOCS_DIR"
-        "$SKILL_LOCK_LIVE"
-        "$APPLIED_SKILL_LOCK"
-    )
-    local -a source_candidates=(
-        "${candidates_root}/codex"
-        "${candidates_root}/claude"
-        "${candidates_root}/pi"
-        "${candidates_root}/docs"
-        "${candidates_root}/docs-claude"
-        "${candidates_root}/docs-pi"
-        "${STAGED_SKILLS_ROOT}/live-lock.json"
-        "${STAGED_SKILLS_ROOT}/applied-lock.json"
-    )
-    local -a labels=(codex claude pi docs docs-claude docs-pi skill-lock
-        applied-lock)
-    local -a candidates=()
-    local index prepared
-    for index in "${!source_candidates[@]}"; do
-        prepared="${backup_root}/next-${labels[$index]}"
-        cp -a "${source_candidates[$index]}" "$prepared" || {
+    local -a labels=() targets=() candidates=()
+    local label source_candidate target prepared
+    while IFS='|' read -r label source_candidate target; do
+        prepared="${backup_root}/next-${label}"
+        cp -a "$source_candidate" "$prepared" || {
             echo "[ERROR] Failed to prepare atomic skill replacement" >&2
             rm -rf "$backup_root"
             return 1
         }
+        labels+=("$label")
+        targets+=("$target")
         candidates+=("$prepared")
-    done
+    done < <(skill_apply_rows "$candidates_root")
 
     SKILL_TX_TARGETS=()
     SKILL_TX_BACKUPS=()
     SKILL_TX_HAD_ORIGINAL=()
-    local target candidate backup had_original
+    local index candidate backup had_original
 
     for index in "${!targets[@]}"; do
         target="${targets[$index]}"
@@ -2942,73 +2985,6 @@ rollback_skill_transaction() {
             }
         fi
     done
-    [ "$failed" = false ]
-}
-
-cmd_lock_skills_install() {
-    [ -f "$SKILL_LOCK_LIVE" ] || {
-        log_info "No skill-lock found; skipping skill install"
-        return 0
-    }
-
-    local runtime root
-    while IFS='|' read -r runtime root; do
-        mkdir -p "$root"
-        find "$root" -maxdepth 1 -lname '*claude-skill-repos*' \
-            -delete 2>/dev/null || true
-    done < <(skill_runtime_rows)
-
-    local entries
-    entries=$(jq -r '.skills | to_entries[] | [.key, .value.source, (.value.installName // .key)] | @tsv' "$SKILL_LOCK_LIVE")
-    [ -n "$entries" ] || {
-        log_info "No skills in lock"
-        return 0
-    }
-
-    local name source install_name failed=false
-    while IFS=$'\t' read -r name source install_name; do
-        [ -n "$name" ] || continue
-
-        if [ ! -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ] && [ ! -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
-            local install_ok=false
-            log_info "Installing skill: $name (from $source)"
-            operation_run "skill $name" "install from $source" fetch -- \
-                "$SKILLS_CLI" add -g "$source" --skill "$install_name" \
-                --agent codex -y && install_ok=true
-
-            if [ "$install_ok" != true ]; then
-                echo "[ERROR] Failed to install skill: $name (from $source)" >&2
-                failed=true
-            fi
-        fi
-
-        local source_dir=""
-        if [ -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ]; then
-            source_dir="${AGENT_SKILLS_DIR}/${name}"
-        elif [ -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ]; then
-            source_dir="${CLAUDE_SKILLS_DIR}/${name}"
-        elif [ -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
-            source_dir="${PI_SKILLS_DIR}/${name}"
-        fi
-
-        if [ -n "$source_dir" ]; then
-            # Keep the real source intact on repeated runs through runtime links.
-            source_dir="$(cd "$source_dir" && pwd -P)"
-            local target_dir target_path
-            while IFS='|' read -r runtime target_dir; do
-                target_path="${target_dir}/${name}"
-                [ "$source_dir" -ef "$target_path" ] ||
-                    link_file "$source_dir" "$target_path" || failed=true
-            done < <(skill_runtime_rows)
-        fi
-
-        if [ ! -e "${AGENT_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${CLAUDE_SKILLS_DIR}/${name}/SKILL.md" ] || [ ! -e "${PI_SKILLS_DIR}/${name}/SKILL.md" ]; then
-            echo "[ERROR] Skill not available in all runtimes after install: $name" >&2
-            failed=true
-        fi
-    done <<<"$entries"
-    # The CLI rewrites entries under upstream names and drops installName.
-    ensure_live_skill_lock || return 1
     [ "$failed" = false ]
 }
 
@@ -3063,9 +3039,11 @@ repair_claude_plugin_providers() {
 
 cmd_plugin_provider_preflight() {
     validate_plugin_manifest "$PLUGIN_MANIFEST" || return 1
-    check_claude_plugin_providers || return 1
-    read_codex_plugin_state >/dev/null || return 1
-    read_codex_marketplace_state >/dev/null || return 1
+    ! runtime_active claude || check_claude_plugin_providers || return 1
+    if runtime_active codex; then
+        read_codex_plugin_state >/dev/null || return 1
+        read_codex_marketplace_state >/dev/null || return 1
+    fi
     log_info "Plugin provider ownership preflight passed"
 }
 
@@ -3507,23 +3485,24 @@ cmd_skills_update() {
     return "$status"
 }
 
+# Plugin commands act on Codex and Claude when their harness is active.
 cmd_plugins_check() {
     local failed=false
-    cmd_codex_plugins_check || failed=true
-    cmd_claude_plugins_export --check || failed=true
+    ! runtime_active codex || cmd_codex_plugins_check || failed=true
+    ! runtime_active claude || cmd_claude_plugins_export --check || failed=true
     [ "$failed" = false ]
 }
 
 cmd_plugins_export() {
-    cmd_codex_plugins_export || return 1
-    cmd_claude_plugins_export || return 1
+    ! runtime_active codex || cmd_codex_plugins_export || return 1
+    ! runtime_active claude || cmd_claude_plugins_export || return 1
 }
 
 cmd_plugins_update() {
     log_skipped_agent_elements plugin
     local failed=false
-    cmd_codex_plugins_update || failed=true
-    cmd_claude_plugins_update || failed=true
+    ! runtime_active codex || cmd_codex_plugins_update || failed=true
+    ! runtime_active claude || cmd_claude_plugins_update || failed=true
     [ "$failed" = false ]
 }
 
@@ -3988,7 +3967,7 @@ cmd_skills_check() {
         failed=true
     fi
     report_unmanaged_skills "$unmanaged" || failed=true
-    if ! pi_skills_link_current; then
+    if runtime_active pi && ! pi_skills_link_current; then
         echo "[ERROR] Pi skill directory must link to $AGENT_SKILLS_DIR: $PI_SKILLS_DIR" >&2
         failed=true
     fi
@@ -4158,8 +4137,8 @@ cmd_claude_plugins_push() {
 cmd_push_plugins() {
     log_skipped_agent_elements plugin
     local failed=false
-    cmd_codex_plugins_push || failed=true
-    cmd_claude_plugins_push || failed=true
+    ! runtime_active codex || cmd_codex_plugins_push || failed=true
+    ! runtime_active claude || cmd_claude_plugins_push || failed=true
     [ "$failed" = false ]
 }
 
@@ -4671,25 +4650,31 @@ plan_herdr_hook() {
     fi
 }
 
+# Plan the MCP servers of each active runtime against the inventory.
 cmd_mcp_plan() {
-    local claude_json pi_json
+    local claude_json="" pi_json=""
     local rows filtered wanted conflicts actual runtime names
     local missing_configs="" filter_err non_portable mcp_err drifted=""
     local excluded unselected unselected_runtimes
     local status=PASS
-    if ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
+    if runtime_active claude &&
+        ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
         { [ -e "$CLAUDE_USER_CONFIG" ] || [ -L "$CLAUDE_USER_CONFIG" ]; }; then
         emit_state_plan FAIL mcp none 'Claude MCP config is unreadable or invalid'
         return 0
     fi
-    if ! pi_json="$(read_json_config "$PI_MCP_CONFIG")" &&
+    if runtime_active pi &&
+        ! pi_json="$(read_json_config "$PI_MCP_CONFIG")" &&
         { [ -e "$PI_MCP_CONFIG" ] || [ -L "$PI_MCP_CONFIG" ]; }; then
         emit_state_plan FAIL mcp none 'Pi MCP config is unreadable or invalid'
         return 0
     fi
-    [ -f "$CODEX_CONFIG" ] || missing_configs="${missing_configs:+${missing_configs}$'\n'}codex"
-    [ -n "$claude_json" ] || missing_configs="${missing_configs:+${missing_configs}$'\n'}claude"
-    [ -n "$pi_json" ] || missing_configs="${missing_configs:+${missing_configs}$'\n'}pi"
+    ! runtime_active codex || [ -f "$CODEX_CONFIG" ] ||
+        missing_configs="${missing_configs:+${missing_configs}$'\n'}codex"
+    ! runtime_active claude || [ -n "$claude_json" ] ||
+        missing_configs="${missing_configs:+${missing_configs}$'\n'}claude"
+    ! runtime_active pi || [ -n "$pi_json" ] ||
+        missing_configs="${missing_configs:+${missing_configs}$'\n'}pi"
     if [ -n "$missing_configs" ]; then
         emit_category_plan FAIL mcp MCP "" \
             "missing config: $(format_plan_list "$missing_configs")"
@@ -4704,9 +4689,9 @@ cmd_mcp_plan() {
         return 0
     fi
     if ! {
-        collect_codex_mcp &&
-            collect_claude_mcp - <<<"$claude_json" &&
-            collect_pi_mcp - <<<"$pi_json"
+        { ! runtime_active codex || collect_codex_mcp; } &&
+            { ! runtime_active claude || collect_claude_mcp - <<<"$claude_json"; } &&
+            { ! runtime_active pi || collect_pi_mcp - <<<"$pi_json"; }
     } >"$rows"; then
         rm -f "$rows" "$wanted"
         mcp_err="$(jq -r '.mcpError // empty' <<<"$codex_plan" 2>/dev/null || true)"
@@ -4774,7 +4759,7 @@ cmd_mcp_plan() {
     }
     [ -z "$names" ] || status=EXPORT
 
-    for runtime in codex claude pi; do
+    for runtime in $AGENT_RUNTIMES; do
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
         if ! cmp -s "$wanted" "$actual"; then
@@ -4894,7 +4879,7 @@ cmd_skills_plan() {
     fi
     unselected_names="$(awk -F '\t' '$1 == "unselected" {print $2}' "$changes")"
     [ -z "$unselected_names" ] || status="$(merge_plan_status "$status" UPDATE)"
-    if ! pi_skills_link_current; then
+    if runtime_active pi && ! pi_skills_link_current; then
         status="$(merge_plan_status "$status" UPDATE)"
         update_reasons+=("Pi skills directory is not linked")
     elif [ "$status" = PASS ] && ! cmp -s "$repo_lock" "$live_lock"; then
@@ -5043,9 +5028,11 @@ cmd_plugins_plan() {
         emit_category_plan FAIL plugins Plugins "" "invalid plugin manifest"
         return 0
     fi
-    if ! codex_remote_plugin_state_available &&
-        ! codex_marketplace_plugin_state_available &&
-        ! claude_plugin_state_available "$claude_plugins"; then
+    if ! { runtime_active codex &&
+        { codex_remote_plugin_state_available ||
+            codex_marketplace_plugin_state_available; }; } &&
+        ! { runtime_active claude &&
+            claude_plugin_state_available "$claude_plugins"; }; then
         rm -f "$candidate" "$wanted" "$actual"
         emit_category_plan FAIL plugins Plugins "" "no local plugin provider state"
         return 0
@@ -5098,16 +5085,17 @@ cmd_state_plan() {
     local want_herdr=false want_mcp=false want_skills=false want_plugins=false
 
     paths_load || return 1
-    ! path_selected agents/config/codex || want_codex=true
-    ! path_selected agents/config/claude || want_claude=true
-    ! path_selected agents/config/pi-packages || want_pi=true
-    ! path_selected agents/tools/herdr || want_herdr=true
-    ! path_selected agents/mcp || want_mcp=true
-    ! path_selected agents/skills || want_skills=true
-    ! path_selected agents/plugins || want_plugins=true
+    ! path_active agents/config/codex || want_codex=true
+    ! path_active agents/config/claude || want_claude=true
+    ! path_active agents/config/pi-packages || want_pi=true
+    ! path_active agents/tools/herdr || want_herdr=true
+    ! path_active agents/mcp || want_mcp=true
+    ! path_active agents/skills || want_skills=true
+    ! path_active agents/plugins || want_plugins=true
 
-    if [ "$want_codex" = true ] || [ "$want_mcp" = true ] ||
-        [ "$want_plugins" = true ]; then
+    if runtime_active codex &&
+        { [ "$want_codex" = true ] || [ "$want_mcp" = true ] ||
+            [ "$want_plugins" = true ]; }; then
         if [ -f "$CODEX_CONFIG" ]; then
             if python="$(codex_check_python)"; then
                 if codex_plan="$("$python" -IB "${DOTFILES_DIR}/scripts/codex-toml.py" \
@@ -5168,8 +5156,13 @@ cmd_state_plan() {
         plan_herdr_hook "$claude_settings" || return 1
     fi
 
+    # A category plans the runtimes whose harness is active and reports the
+    # others. The shared skill store needs no harness.
     if [ "$want_mcp" = true ]; then
-        cmd_mcp_plan || return 1
+        if runtime_active codex || runtime_active claude || runtime_active pi; then
+            cmd_mcp_plan || return 1
+        fi
+        skipped_runtime_rows mcp MCP codex claude pi
         skipped_agent_elements mcp mcp
     else
         path_skip_row mcp "MCP" agents/mcp
@@ -5177,13 +5170,17 @@ cmd_state_plan() {
 
     if [ "$want_skills" = true ]; then
         cmd_skills_plan || return 1
+        skipped_runtime_rows skills skills claude pi
         skipped_agent_elements skill skills
     else
         path_skip_row skills "Skills" agents/skills
     fi
 
     if [ "$want_plugins" = true ]; then
-        cmd_plugins_plan || return 1
+        if runtime_active codex || runtime_active claude; then
+            cmd_plugins_plan || return 1
+        fi
+        skipped_runtime_rows plugins plugins codex claude
         skipped_agent_elements plugin plugins
     else
         path_skip_row plugins "Plugins" agents/plugins
@@ -5232,6 +5229,7 @@ cmd_claude_install() {
     log_info "Claude sync complete"
 }
 
+# Sync shared agent config into each runtime whose harness is active.
 cmd_install() {
     cmd_plugin_provider_preflight || return 1
     if cmd_skills_check >/dev/null 2>&1; then
@@ -5239,11 +5237,13 @@ cmd_install() {
     else
         cmd_push_skills || return 1
     fi
-    cmd_codex_install || return 1
-    cmd_pi_install || return 1
-    cmd_claude_install || return 1
-    cmd_codex_marketplace_plugins_push || return 1
-    cmd_codex_plugins_check || return 1
+    ! runtime_active codex || cmd_codex_install || return 1
+    ! runtime_active pi || cmd_pi_install || return 1
+    ! runtime_active claude || cmd_claude_install || return 1
+    if runtime_active codex; then
+        cmd_codex_marketplace_plugins_push || return 1
+        cmd_codex_plugins_check || return 1
+    fi
 
     log_info "Agent config sync complete"
 }
@@ -5389,7 +5389,7 @@ claude-settings-check)
     echo "  skills-check     Compare runtime skills with shared inventory"
     echo "  pull-plugins     Preview and confirm live plugin import"
     echo "  push-plugins     Apply membership without version updates"
-    echo "  install          Sync shared agent config into Codex, Claude, and Pi"
+    echo "  install          Sync shared agent config into selected harnesses"
     echo "  plugins-check    Check Codex and Claude against shared plugin manifest"
     echo "  plugins-export   Export Codex and Claude into shared plugin manifest"
     echo "  plugins-update   Update Codex marketplaces and installed Claude plugins"

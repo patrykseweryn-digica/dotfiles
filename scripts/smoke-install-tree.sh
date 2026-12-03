@@ -173,12 +173,12 @@ new_fixture() {
     cp -a "$base" "$fixture"
 }
 
-# Run check on the fixture; it must fail and print the expected error.
+# Run check on the fixture; it must exit 1 and print the expected error.
 expect_error() {
-    local expected="$1" output
-    if output="$(install_tree check --root "$fixture" 2>&1)"; then
-        fail "check must fail with: ${expected}"
-    fi
+    local expected="$1" output status=0
+    output="$(install_tree check --root "$fixture" 2>&1)" || status=$?
+    [ "$status" -eq 1 ] ||
+        fail "check must exit 1 (got ${status}) with: ${expected}"
     grep -qF -- "$expected" <<<"$output" ||
         fail "check must print: ${expected}"$'\n'"Output:"$'\n'"${output}"
 }
@@ -304,6 +304,7 @@ label = "Ghost"
 derive = "mcp"'
 expect_error 'derive "mcp" has more than one branch: agents/mcp, dev/mcp'
 
+# test_missing_dependency_path_in_tree_fails_check
 new_fixture dependency-without-node
 add_tree '["cli/utils/ghost"]
 label = "Ghost"

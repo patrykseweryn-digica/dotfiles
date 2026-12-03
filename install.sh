@@ -224,13 +224,13 @@ run_required_step() {
     return 0
 }
 
-# Run a step only when its install tree path is selected; otherwise record the skip.
+# Run a step only when its install tree path is active; otherwise record the skip.
 run_path_step() {
     local path="$1" kind="$2" label="$3"
     shift 3
 
     LAST_RUN_STEP_STATUS=0
-    if ! path_selected "$path"; then
+    if ! path_active "$path"; then
         echo "[SKIP] ${label} (${path}): $(path_reason "$path")"
         record_step_result "$label" "skipped (${path})"
         return 0
@@ -313,10 +313,10 @@ install_developer_tools() {
 
 # Merge local agent app settings after tool installation.
 configure_agent_apps() {
-    if path_selected agents/tools/no-mistakes; then
+    if path_active agents/tools/no-mistakes; then
         uv run --no-project --script "$DOTFILES_DIR/scripts/no-mistakes-config.py"
     fi
-    if path_selected agents/tools/herdr; then
+    if path_active agents/tools/herdr; then
         uv run --no-project --script "$DOTFILES_DIR/scripts/herdr-config.py"
     fi
 }
@@ -332,41 +332,42 @@ setup_dotfiles() {
 
     echo "[INFO] Setting up dotfile configurations..."
     paths_load || return 1
-    if path_selected agents/config || path_selected agents/skills ||
-        path_selected agents/plugins || path_selected agents/mcp; then
+    if path_active agents/config || path_active agents/skills ||
+        path_active agents/plugins || path_active agents/mcp; then
         has_agent_sync=true
     else
         echo "[SKIP] agent config (agents): not selected"
     fi
 
     # Fail on dispatch conflicts before changing unrelated configuration.
-    if path_selected agents/firstmate; then
+    if path_active agents/firstmate; then
         setup_firstmate || return $?
     else
         echo "[SKIP] Firstmate setup (agents/firstmate): $(path_reason agents/firstmate)"
     fi
     ensure_install_dirs
-    if path_selected agents/tools/no-mistakes || path_selected agents/tools/herdr; then
+    if path_active agents/tools/no-mistakes || path_active agents/tools/herdr; then
         # The update workflow also merges these settings.
         configure_agent_apps || return 1
     fi
-    if path_selected agents/config/claude || path_selected agents/skills ||
-        path_selected agents/plugins; then
+    if path_active agents/harness/claude-code &&
+        { path_active agents/config/claude || path_active agents/skills ||
+            path_active agents/plugins; }; then
         mkdir -p "${HOME}/.claude/plugins" "${HOME}/.claude/output-styles" \
             "${HOME}/.claude/skills"
     fi
-    if path_selected agents/skills; then
+    if path_active agents/skills; then
         mkdir -p "${HOME}/.agents/skills"
     fi
-    if path_selected agents/config/codex; then
+    if path_active agents/config/codex; then
         mkdir -p "${HOME}/.codex"
     fi
-    if path_selected agents/config/summarize; then
+    if path_active agents/config/summarize; then
         mkdir -p "${HOME}/.summarize"
     fi
     update_managed_links
     configure_mise_env_profile || return 1
-    if path_selected agents/config/claude; then
+    if path_active agents/config/claude; then
         deploy_plain_absent_target "$HOME/.claude/settings.json"
     fi
 
@@ -458,7 +459,7 @@ main() {
         print_step_summary
         return "$LAST_RUN_STEP_STATUS"
     fi
-    if path_selected dev/runtimes/node; then
+    if path_active dev/runtimes/node; then
         # Step helpers use subshells; activate Node here for all CLIs.
         activate_node || {
             local status=$?
@@ -481,7 +482,7 @@ main() {
     fi
     run_path_step shell/tmux/plugins optional "tmux plugins" install_tmux_plugins
 
-    if ! path_selected dev/hooks/repository; then
+    if ! path_active dev/hooks/repository; then
         run_path_step dev/hooks/repository optional "prek Git hooks" install_git_hooks
     elif prek --version >/dev/null 2>&1; then
         echo "[INFO] Installing prek Git hooks..."
