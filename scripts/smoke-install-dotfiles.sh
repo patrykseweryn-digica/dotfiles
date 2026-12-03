@@ -564,6 +564,11 @@ YAML
     )
 
     [ -L "${home_dir}/.zshrc" ] || fail "$os_name: missing .zshrc symlink"
+    [ -L "${home_dir}/.config/git/config" ] || fail "$os_name: missing git config symlink"
+    [ -L "${home_dir}/.config/git/config-personal" ] || fail "$os_name: missing personal git config symlink"
+    [ -L "${home_dir}/.config/git/ignore" ] || fail "$os_name: missing git ignore symlink"
+    [ -f "${home_dir}/.config/git/config-work" ] || fail "$os_name: missing generated work git config"
+    [ -f "${home_dir}/.config/git/includes" ] || fail "$os_name: missing generated work git includes"
     zsh_backup="$(find "${home_dir}/.dotfiles-backup" -type f \
         -name .zshrc -print -quit)"
     [ -n "$zsh_backup" ] || fail "$os_name: missing .zshrc backup"
@@ -641,7 +646,7 @@ smoke_node_activation_before_tools() {
 printf 'installed\n' >"$TOOLS_INSTALLED"
 STUB
     chmod +x "${task_dir}/node/bin/node" "${task_dir}/fixture/scripts/agent-tools.sh"
-    printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"${task_dir}/all-groups.env"
+    printf 'WORK_EMAIL=work@example.com\nDOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"${task_dir}/all-groups.env"
 
     for outcome in success failure; do
         rm -f "${task_dir}/installed"

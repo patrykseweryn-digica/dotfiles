@@ -99,6 +99,9 @@ apply_category() {
     links)
         update_managed_links
         ;;
+    work)
+        work_identity_apply_all
+        ;;
     shell)
         configure_mise_env_profile
         ;;

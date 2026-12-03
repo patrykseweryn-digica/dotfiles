@@ -28,7 +28,7 @@ GROUPS = """scripts/groups.sh scripts/install-tree.py config/install-tree.toml
     .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json"""
 INSTALL_TREE_PACKAGE = "scripts/install_tree/*.py"
 NODE = f"{OPERATION} bootstrap.d/07-node.sh config/mise/config.toml"
-INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh {GROUPS}"
+INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh scripts/work-identity.sh {GROUPS}"
 AGENT_TOOLS = (
     f"{OPERATION} scripts/agent-tools.sh bootstrap.d/05-tools.sh {GROUPS}"
 )
@@ -44,7 +44,7 @@ SYNC_TEMPLATES = (
 )
 LINKS = "config/managed-links.tsv .agents/AGENTS.md"
 MANAGED_LINK_HOOKS = {"install-dotfiles-smoke", "doctor-smoke", "install-groups-smoke"}
-PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh {GROUPS}"
+PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh {GROUPS}"
 
 INPUTS = {
     "tool-plan-smoke": f"""{HOST} {NODE} scripts/smoke-tool-plan.sh scripts/core-tools.sh
@@ -66,7 +66,7 @@ INPUTS = {
     "node-smoke": f"{HOST} {NODE} scripts/smoke-node.sh",
     "herdr-hook-smoke": f"""{HOST} scripts/smoke-herdr-hook.sh bootstrap.d/05-tools.sh
         config/claude/settings.json scripts/claude-herdr-hook.jq""",
-    "ssh-config-smoke": f"{HOST} scripts/smoke-ssh-config.sh ssh.sh config/ssh/config",
+    "ssh-config-smoke": f"{HOST} {GROUPS} scripts/smoke-ssh-config.sh ssh.sh config/ssh/config config/ssh/work.conf",
     "macos-apps-smoke": "scripts/smoke-macos-apps.sh bootstrap.d/10-macos-apps.sh Brewfile config/Code/extensions.txt",
     "codex-plugin-sync-smoke": f"""{HOST} {SYNC} {SYNC_TEMPLATES} scripts/smoke-codex-plugin-sync.sh
         .agents/mcp-servers.json .agents/plugin-manifest.json""",
@@ -90,7 +90,8 @@ INPUTS = {
     "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
         {GROUPS} scripts/sync-local.sh scripts/update-local.sh""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
-        Makefile scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
+        Makefile ssh.sh config/ssh/config config/ssh/work.conf
+        scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
         {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
     "transactional-export-smoke": f"""{HOST} {SYNC} {AGENT_TOOLS} {AGENT_DATA}
         scripts/smoke-export.sh scripts/codex-toml.py scripts/claude-herdr-hook.jq

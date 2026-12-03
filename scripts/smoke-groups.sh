@@ -462,6 +462,7 @@ run_doctor() {
         PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
         CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
         DOTFILES_ENV_FILE="${tmp_dir}/${case_name}.env" \
+        DOTFILES_SKIP_SSH=true \
         DOTFILES_VERBOSE=1 \
         CORE_TOOLS="${stub_dir}/core-tools" \
         SYNC_AGENTS="${stub_dir}/sync-agents" \
@@ -590,6 +591,7 @@ run_sync() {
         CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
         DOTFILES_DIR="$checkout" \
         DOTFILES_ENV_FILE="${tmp_dir}/${case_name}.env" \
+        DOTFILES_SKIP_SSH=true \
         UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
         INSTALL_SCRIPT="${repo_dir}/install.sh" \
         STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
@@ -2167,5 +2169,272 @@ author_expect_skill author-new-upgrade-fixture upgrade
 cmp -s "${tmp_dir}/author-before.env" "$author_env" ||
     fail "sync or upgrade edited DOTFILES_SELECTION to install a new author skill"
 echo "[INFO] elements: new skill under selected author installs on next sync and upgrade"
+
+# Employer identity isolation under work/identity.
+work_fixture="${tmp_dir}/work-fixture"
+work_stubs="${tmp_dir}/work-stubs"
+mkdir -p "$work_fixture" "$work_stubs"
+cp "${DOTFILES_DIR}/Makefile" "${DOTFILES_DIR}/justfile" "$work_fixture/"
+cat >"${work_fixture}/install.sh" <<'STUB'
+#!/bin/bash
+set -eu
+source "$GROUPS_TEST_REPO/install.sh"
+setup_repo_git() { :; }
+ensure_jq() { :; }
+install_uv() { :; }
+install_zsh() { :; }
+install_oh_my_zsh() { :; }
+install_tools() { :; }
+install_fonts() { :; }
+install_node() { :; }
+activate_node() { :; }
+install_developer_tools() { :; }
+install_terminal_colors() { :; }
+install_macos_apps() { :; }
+install_tmux_plugins() { :; }
+setup_firstmate() { :; }
+configure_agent_apps() { :; }
+sync_agent_config() { :; }
+main
+STUB
+chmod +x "${work_fixture}/install.sh"
+cat >"${work_stubs}/ssh-keygen" <<'STUB'
+#!/bin/sh
+key_path=""
+comment=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    -f) shift; key_path="$1" ;;
+    -C) shift; comment="$1" ;;
+    esac
+    shift
+done
+[ -n "$key_path" ] || exit 1
+printf 'private key\n' >"$key_path"
+printf 'ssh-ed25519 stub %s\n' "$comment" >"${key_path}.pub"
+STUB
+chmod +x "${work_stubs}/ssh-keygen"
+public_recipe_command "$work_fixture"
+
+run_work_install() {
+    local home="$1" env_file="$2" log_name="$3"
+    env -u WORK_EMAIL -u XDG_CONFIG_HOME \
+        HOME="$home" \
+        PATH="${work_stubs}:${SMOKE_BASE_PATH}" \
+        GROUPS_TEST_REPO="$DOTFILES_DIR" \
+        DOTFILES_ENV_FILE="$env_file" \
+        DOTFILES_SCREEN=yes \
+        DOTFILES_SKIP_SSH=false \
+        "${PUBLIC_RECIPE[@]}" install \
+        >"${tmp_dir}/${log_name}.log" 2>&1
+}
+
+run_work_status() {
+    local home="$1" env_file="$2" log_name="$3"
+    mkdir -p "${home}/.local/bin"
+    ln -sf "${tool_stubs}/mise" "${home}/.local/bin/mise"
+    printf '#!/bin/sh\necho "v24.0.0"\n' >"${home}/.local/bin/node"
+    chmod +x "${home}/.local/bin/node"
+    env -u WORK_EMAIL -u XDG_CONFIG_HOME \
+        HOME="$home" \
+        PATH="${home}/.local/bin:${work_stubs}:${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" GROUPS_CASE=work \
+        DOTFILES_ENV_FILE="$env_file" \
+        DOTFILES_VERBOSE=1 \
+        DOTFILES_SKIP_SSH=false \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${stub_dir}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" status \
+        >"${tmp_dir}/${log_name}.log" 2>&1
+}
+
+run_work_sync() {
+    local home="$1" env_file="$2" log_name="$3"
+    env -u WORK_EMAIL -u XDG_CONFIG_HOME \
+        HOME="$home" \
+        PATH="${home}/.local/bin:${work_stubs}:${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" GROUPS_CASE=work \
+        DOTFILES_DIR="$checkout" \
+        DOTFILES_ENV_FILE="$env_file" \
+        DOTFILES_SKIP_SSH=false \
+        UPDATE_SCRIPT="${DOTFILES_DIR}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${DOTFILES_DIR}/install.sh" \
+        STATE_PLAN="${DOTFILES_DIR}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${stub_dir}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" sync \
+        >"${tmp_dir}/${log_name}.log" 2>&1
+}
+
+test_work_identity_selected_sets_employer_git_and_ssh() {
+    local home="${tmp_dir}/work-selected-home"
+    local env_file="${tmp_dir}/work-selected.env"
+    local work_repo="${home}/apps/digica/project"
+    local personal_repo="${home}/apps/personal/project"
+    local migrated_home="${tmp_dir}/work-migrated-home"
+
+    mkdir -p "$home" "$migrated_home/.config"
+    printf '%s\n' \
+        'EMAIL=personal@example.com' \
+        'WORK_EMAIL=work.alice@digica.test' \
+        'EDITOR=vim' \
+        'DOTFILES_SELECTION="work/identity"' >"$env_file"
+
+    run_work_install "$home" "$env_file" work-selected-install || {
+        cat "${tmp_dir}/work-selected-install.log" >&2
+        fail "install with work/identity selected failed"
+    }
+
+    mkdir -p "$work_repo" "$personal_repo"
+    env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$work_repo" init -q
+    env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$personal_repo" init -q
+
+    [ "$(env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$work_repo" config user.email)" = 'work.alice@digica.test' ] ||
+        fail "git config user.email in employer directory did not print WORK_EMAIL"
+    [ "$(env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$work_repo" config core.sshCommand)" = \
+        'ssh -i ~/.ssh/id_ed25519_work -o IdentitiesOnly=yes' ] ||
+        fail "git config core.sshCommand in employer directory did not use work key"
+    [ "$(env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$personal_repo" config user.email)" != 'work.alice@digica.test' ] ||
+        fail "personal directory unexpectedly inherited WORK_EMAIL"
+
+    [ -f "${home}/.ssh/id_ed25519" ] || fail "missing personal SSH key"
+    [ -f "${home}/.ssh/id_ed25519_work" ] || fail "missing employer SSH key"
+    grep -Fq 'work.alice@digica.test' "${home}/.ssh/id_ed25519_work.pub" ||
+        fail "employer SSH public key missing WORK_EMAIL comment"
+    [ -L "${home}/.ssh/config.d/work.conf" ] || fail "missing employer SSH host link"
+    [ "$(readlink "${home}/.ssh/config.d/work.conf")" = "${DOTFILES_DIR}/config/ssh/work.conf" ] ||
+        fail "employer SSH host link points elsewhere"
+    grep -Fq 'Host github-work' "${home}/.ssh/config.d/work.conf" ||
+        fail "employer SSH host config missing Host github-work"
+    grep -Fq 'Include config.d/*.conf' "${home}/.ssh/config" ||
+        fail "main SSH config missing config.d include"
+
+    run_work_status "$home" "$env_file" work-selected-status || {
+        cat "${tmp_dir}/work-selected-status.log" >&2
+        fail "status failed for configured work/identity"
+    }
+    expect_log work-selected-status '[PASS] work: Employer identity matches repository intent' \
+        "status did not pass configured work/identity"
+
+    rm -f "${home}/.config/git/config-work" "${home}/.ssh/config.d/work.conf"
+    run_work_status "$home" "$env_file" work-drift-status || {
+        cat "${tmp_dir}/work-drift-status.log" >&2
+        fail "status failed on work/identity drift"
+    }
+    expect_log work-drift-status '[UPDATE] work: Employer identity needs repository state: employer Git identity, employer SSH host' \
+        "status did not report missing employer Git and SSH host"
+
+    run_work_sync "$home" "$env_file" work-drift-sync || {
+        cat "${tmp_dir}/work-drift-sync.log" >&2
+        fail "sync failed to restore drifted work/identity"
+    }
+    expect_log work-drift-sync '[RESULT] PASS' "sync did not pass after restoring work/identity"
+    [ -f "${home}/.config/git/config-work" ] || fail "sync did not restore employer Git config"
+    [ -L "${home}/.ssh/config.d/work.conf" ] || fail "sync did not restore employer SSH host link"
+
+    # Existing machines with the retired ~/.config/git directory symlink migrate cleanly.
+    ln -s "${DOTFILES_DIR}/config/git" "${migrated_home}/.config/git"
+    run_work_install "$migrated_home" "$env_file" work-migrated-install || {
+        cat "${tmp_dir}/work-migrated-install.log" >&2
+        fail "install failed migrating retired ~/.config/git symlink"
+    }
+    [ -d "${migrated_home}/.config/git" ] && [ ! -L "${migrated_home}/.config/git" ] ||
+        fail "retired ~/.config/git directory symlink was not replaced with a real directory"
+    [ -L "${migrated_home}/.config/git/config" ] ||
+        fail "migrated ~/.config/git/config symlink missing"
+    [ -f "${migrated_home}/.config/git/includes" ] ||
+        fail "migrated ~/.config/git/includes missing"
+    [ ! -e "${DOTFILES_DIR}/config/git/includes" ] ||
+        fail "migration wrote includes into the dotfiles checkout"
+    echo "[INFO] work/identity: selected sets employer Git identity and SSH key/host"
+}
+
+test_work_identity_excluded_allows_missing_work_email() {
+    local home="${tmp_dir}/work-excluded-home"
+    local env_file="${tmp_dir}/work-excluded.env"
+    local work_repo="${home}/apps/digica/project"
+
+    mkdir -p "$home"
+    printf '%s\n' \
+        'EMAIL=personal@example.com' \
+        'EDITOR=vim' \
+        'DOTFILES_SELECTION=""' >"$env_file"
+
+    run_work_install "$home" "$env_file" work-excluded-install || {
+        cat "${tmp_dir}/work-excluded-install.log" >&2
+        fail "install failed when work/identity was excluded and WORK_EMAIL unset"
+    }
+
+    [ -L "${home}/.config/git/config" ] || fail "personal git config missing"
+    [ -f "${home}/.ssh/id_ed25519" ] || fail "personal SSH key missing"
+    [ -L "${home}/.ssh/config.d/dotfiles.conf" ] || fail "personal SSH config missing"
+
+    [ ! -e "${home}/.ssh/id_ed25519_work" ] || fail "unexpected employer SSH key"
+    [ ! -e "${home}/.ssh/id_ed25519_work.pub" ] || fail "unexpected employer SSH public key"
+    [ ! -e "${home}/.ssh/config.d/work.conf" ] && [ ! -L "${home}/.ssh/config.d/work.conf" ] ||
+        fail "unexpected employer SSH host link"
+    if grep -Rq 'github-work\|id_ed25519_work' "${home}/.ssh"; then
+        fail "employer SSH host or key reference present when work/identity excluded"
+    fi
+
+    [ ! -e "${home}/.config/git/config-work" ] || fail "unexpected employer Git config-work"
+    [ ! -e "${home}/.config/git/includes" ] || fail "unexpected employer Git includes"
+    if grep -Rq 'config-work\|digica' "${home}/.config/git"; then
+        fail "employer Git work include present when work/identity excluded"
+    fi
+
+    mkdir -p "$work_repo"
+    env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$work_repo" init -q
+    [ "$(env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$work_repo" config user.email)" = 'patryk.seweryn@gmail.com' ] ||
+        fail "employer directory did not fall back to personal email when work/identity excluded"
+
+    run_work_status "$home" "$env_file" work-excluded-status || {
+        cat "${tmp_dir}/work-excluded-status.log" >&2
+        fail "status failed when work/identity was excluded and WORK_EMAIL unset"
+    }
+    expect_log work-excluded-status \
+        '[SKIP] work: Employer Git identity, SSH key and host (work/identity): not selected' \
+        "status did not report unselected work/identity as SKIP"
+    echo "[INFO] work/identity: excluded allows missing WORK_EMAIL and omits employer Git/SSH"
+}
+
+test_work_identity_selected_without_work_email_fails_clearly() {
+    local home="${tmp_dir}/work-missing-email-home"
+    local env_file="${tmp_dir}/work-missing-email.env"
+
+    mkdir -p "$home"
+    printf '%s\n' \
+        'EMAIL=personal@example.com' \
+        'EDITOR=vim' \
+        'DOTFILES_SELECTION="work/identity"' >"$env_file"
+
+    if run_work_install "$home" "$env_file" work-missing-email-install; then
+        fail "install succeeded with work/identity selected and WORK_EMAIL unset"
+    fi
+    expect_log work-missing-email-install 'WORK_EMAIL is required for work/identity' \
+        "install did not explain that WORK_EMAIL is required for work/identity"
+    [ -z "$(ls -A "$home")" ] ||
+        fail "install modified HOME despite missing WORK_EMAIL for work/identity"
+
+    if run_work_status "$home" "$env_file" work-missing-email-status; then
+        fail "status passed with work/identity selected and WORK_EMAIL unset"
+    fi
+    expect_log work-missing-email-status '[FAIL] work: WORK_EMAIL is required for work/identity' \
+        "status did not fail clearly when WORK_EMAIL is missing for work/identity"
+    echo "[INFO] work/identity: selected without WORK_EMAIL fails clearly"
+}
+
+test_work_identity_selected_sets_employer_git_and_ssh
+test_work_identity_excluded_allows_missing_work_email
+test_work_identity_selected_without_work_email_fails_clearly
 
 echo "[INFO] Install group smoke test passed (external installers simulated)"

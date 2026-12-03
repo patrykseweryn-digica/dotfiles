@@ -93,7 +93,11 @@ required = true
 
 ["git/config"]
 label = "Git config and ignore"
-links = ["config/git"]
+links = [
+    "config/git/config",
+    "config/git/config-personal",
+    "config/git/ignore",
+]
 
 ["git/gh-config"]
 label = "GitHub CLI config"
@@ -618,7 +622,7 @@ label = "Employer"
 
 ["work/identity"]
 label = "Employer Git identity, SSH key and host"
-files = ["config/git/config-work"]
+files = ["config/git/config-work", "config/ssh/work.conf"]
 
 ["work/tools"]
 label = "Employer tools"

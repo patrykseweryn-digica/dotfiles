@@ -43,10 +43,3 @@ Host github-personal
     User git
     IdentityFile ~/.ssh/id_ed25519
     IdentitiesOnly yes
-
-# Work GitHub account
-Host github-work
-    HostName github.com
-    User git
-    IdentityFile ~/.ssh/id_ed25519_work
-    IdentitiesOnly yes

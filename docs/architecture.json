@@ -45,6 +45,10 @@
     },
     {
       "from": "install.sh",
+      "to": "scripts/work-identity.sh"
+    },
+    {
+      "from": "install.sh",
       "to": "ssh.sh"
     },
     {
@@ -141,6 +145,10 @@
     },
     {
       "from": "scripts/state-plan.sh",
+      "to": "scripts/work-identity.sh"
+    },
+    {
+      "from": "scripts/state-plan.sh",
       "to": "sync-agents.sh"
     },
     {
@@ -182,6 +190,18 @@
     {
       "from": "scripts/update-local.sh",
       "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/work-identity.sh",
+      "to": "scripts/state-plan.sh"
+    },
+    {
+      "from": "scripts/work-identity.sh",
+      "to": "ssh.sh"
+    },
+    {
+      "from": "ssh.sh",
+      "to": "scripts/groups.sh"
     },
     {
       "from": "sync-agents.sh",

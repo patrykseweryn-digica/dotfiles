@@ -1,22 +1,56 @@
 #!/bin/bash
 set -euo pipefail
 
-# Usage: ssh.sh <personal-email> <work-email>
+# Usage:
+#   ssh.sh <personal-email> [work-email]
+#   ssh.sh --work-only <work-email>
 
-if [ -z "${1:-}" ] || [ -z "${2:-}" ]; then
-    echo "[ERROR] Usage: ssh.sh <personal-email> <work-email>" >&2
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+DOTFILES_DIR="${DOTFILES_DIR:-$SCRIPT_DIR}"
+# shellcheck source=scripts/groups.sh
+source "${SCRIPT_DIR}/scripts/groups.sh"
+
+WORK_ONLY=false
+if [ "${1:-}" = "--work-only" ]; then
+    WORK_ONLY=true
+    shift
+fi
+
+if [ "$WORK_ONLY" = true ]; then
+    PERSONAL_EMAIL=""
+    WORK_EMAIL="${1:-${WORK_EMAIL:-}}"
+else
+    if [ -z "${1:-}" ]; then
+        echo "[ERROR] Usage: ssh.sh <personal-email> [work-email]" >&2
+        exit 1
+    fi
+    PERSONAL_EMAIL="$1"
+    WORK_EMAIL="${2:-${WORK_EMAIL:-}}"
+fi
+
+paths_load || exit 1
+WORK_IDENTITY_ACTIVE=false
+if path_active work/identity; then
+    WORK_IDENTITY_ACTIVE=true
+fi
+
+if [ "$WORK_ONLY" = true ] && [ "$WORK_IDENTITY_ACTIVE" != true ]; then
+    echo "[SKIP] Employer SSH key and host (work/identity): $(path_reason work/identity)"
+    exit 0
+fi
+
+if [ "$WORK_IDENTITY_ACTIVE" = true ] && [ -z "$WORK_EMAIL" ]; then
+    echo "[ERROR] WORK_EMAIL is required for work/identity" >&2
     exit 1
 fi
 
-PERSONAL_EMAIL="$1"
-WORK_EMAIL="$2"
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SSH_SRC="$SCRIPT_DIR/config/ssh/config"
+SSH_WORK_SRC="$SCRIPT_DIR/config/ssh/work.conf"
 
 SSH_DIR="$HOME/.ssh"
 CONFIG_D="$SSH_DIR/config.d"
 DOTFILES_LINK="$CONFIG_D/dotfiles.conf"
+WORK_LINK="$CONFIG_D/work.conf"
 MAIN_CONFIG="$SSH_DIR/config"
 STUB_CONTENT='Include config.d/*.conf'
 SSH_CONFIG_MODE="${DOTFILES_SSH_CONFIG_MODE:-prepend}"
@@ -49,9 +83,6 @@ generate_key() {
     fi
 }
 
-generate_key "$SSH_DIR/id_ed25519" "$PERSONAL_EMAIL" "personal"
-generate_key "$SSH_DIR/id_ed25519_work" "$WORK_EMAIL" "work"
-
 backup_path() {
     local base="$1"
     local ts
@@ -63,6 +94,28 @@ backup_path() {
         i=$((i + 1))
     done
     printf '%s' "$candidate"
+}
+
+link_ssh_conf() {
+    local src="$1"
+    local dest="$2"
+    local bk
+
+    chmod 600 "$src"
+    if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then
+        echo "[INFO] $dest already linked to $src"
+        return
+    fi
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        if [ ! -L "$dest" ]; then
+            bk="$(backup_path "$dest")"
+            mv "$dest" "$bk"
+            echo "[INFO] Backed up $dest to $bk"
+        fi
+        rm -f "$dest"
+    fi
+    ln -s "$src" "$dest"
+    echo "[INFO] Linked $dest -> $src"
 }
 
 write_main_config_stub() {
@@ -144,22 +197,16 @@ verify_main_ssh_config() {
     return 1
 }
 
-chmod 600 "$SSH_SRC"
+if [ "$WORK_ONLY" != true ]; then
+    generate_key "$SSH_DIR/id_ed25519" "$PERSONAL_EMAIL" "personal"
+    link_ssh_conf "$SSH_SRC" "$DOTFILES_LINK"
+fi
 
-# Link config.d/dotfiles.conf -> repo
-if [ -L "$DOTFILES_LINK" ] && [ "$(readlink "$DOTFILES_LINK")" = "$SSH_SRC" ]; then
-    echo "[INFO] $DOTFILES_LINK already linked to $SSH_SRC"
+if [ "$WORK_IDENTITY_ACTIVE" = true ]; then
+    generate_key "$SSH_DIR/id_ed25519_work" "$WORK_EMAIL" "work"
+    link_ssh_conf "$SSH_WORK_SRC" "$WORK_LINK"
 else
-    if [ -e "$DOTFILES_LINK" ] || [ -L "$DOTFILES_LINK" ]; then
-        if [ ! -L "$DOTFILES_LINK" ]; then
-            bk="$(backup_path "$DOTFILES_LINK")"
-            mv "$DOTFILES_LINK" "$bk"
-            echo "[INFO] Backed up $DOTFILES_LINK to $bk"
-        fi
-        rm -f "$DOTFILES_LINK"
-    fi
-    ln -s "$SSH_SRC" "$DOTFILES_LINK"
-    echo "[INFO] Linked $DOTFILES_LINK -> $SSH_SRC"
+    echo "[SKIP] Employer SSH key and host (work/identity): $(path_reason work/identity)"
 fi
 
 ensure_main_ssh_config
@@ -174,8 +221,12 @@ fi
 
 echo ""
 echo "[INFO] Add these public keys to your GitHub accounts:"
-echo "  Personal: $(cat "$SSH_DIR/id_ed25519.pub")"
-echo "  Work:     $(cat "$SSH_DIR/id_ed25519_work.pub")"
+if [ "$WORK_ONLY" != true ] && [ -f "$SSH_DIR/id_ed25519.pub" ]; then
+    echo "  Personal: $(cat "$SSH_DIR/id_ed25519.pub")"
+fi
+if [ "$WORK_IDENTITY_ACTIVE" = true ] && [ -f "$SSH_DIR/id_ed25519_work.pub" ]; then
+    echo "  Work:     $(cat "$SSH_DIR/id_ed25519_work.pub")"
+fi
 echo ""
 echo "[INFO] SSH keys are loaded by ~/.zshrc on shell startup."
 echo "[INFO] To load them in this terminal now, run: exec zsh -l"

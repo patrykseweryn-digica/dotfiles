@@ -83,9 +83,19 @@ report skipped elements with `<path>` and their reason.
   `SKIP <category>: <Runtime> <category> (agents/harness/<name>): <reason>`
   for `mcp`, `skills`, and `plugins`.
 - `retired links`: `config/retired-links.tsv` lists links that an earlier
-  setup created, such as the Linux Ghostty link. Applying managed links
-  removes each one that still points into the checkout. `status` reports
-  it as `UPDATE` until then. A link that points elsewhere stays.
+  setup created, such as the Linux Ghostty link and the old `~/.config/git`
+  directory link. Applying managed links removes each one that still points
+  into the checkout before deploying current symlinks. `status` reports it
+  as `UPDATE` until then. A link that points elsewhere stays.
+- `work/identity`: employer Git identity (`~/.config/git/config-work` rendered
+  with `WORK_EMAIL` and `~/.config/git/includes`), employer SSH key
+  (`~/.ssh/id_ed25519_work`), employer SSH host (`~/.ssh/config.d/work.conf`
+  -> `config/ssh/work.conf`), and the `WORK_EMAIL` requirement apply only when
+  `work/identity` is active. Personal Git (`git/config`) and SSH (`ssh/setup`)
+  always install without `WORK_EMAIL`. `status` reports unselected
+  `work/identity` as `SKIP work`, missing `WORK_EMAIL` as `FAIL work`, and
+  missing/drifted employer Git or SSH state as `UPDATE work` (repaired by
+  `sync`). `work/tools` stays an empty branch.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
   installs `uv` first on a machine with neither. Smoke tests link a host
   Python 3.11 or newer into `SMOKE_BASE_PATH`.
@@ -188,6 +198,17 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   Invalid settings (`agents/nonexistent`, `gaming`, excluded required nodes)
   must exit 1 with stderr naming the invalid path and leave HOME (including
   operation logs), the checkout, the env file and the call log unchanged.
+  Employer identity (`test_work_identity_selected_sets_employer_git_and_ssh`,
+  `test_work_identity_excluded_allows_missing_work_email`,
+  `test_work_identity_selected_without_work_email_fails_clearly`): with
+  `work/identity` selected and `WORK_EMAIL` set, public install configures
+  `git config user.email` in `~/apps/digica/` to `WORK_EMAIL`, creates
+  `id_ed25519_work` and `config.d/work.conf`, passes `status`, repairs drift
+  on `sync`, and migrates a retired `~/.config/git` symlink; with
+  `DOTFILES_SELECTION=""` and `WORK_EMAIL` unset, install exits 0 with no
+  employer key, host, or Git work include and `status` reports `SKIP work`;
+  with `work/identity` selected and `WORK_EMAIL` unset, install and `status`
+  fail clearly naming `WORK_EMAIL` and `work/identity` before modifying HOME.
   The real planners run; external installers and core tools are simulated.
 - **Menu.** Run `bash scripts/smoke-menu.sh`. It checks the nine
   top-level rows, "n of m" alignment, the 80-column limit, colors, an

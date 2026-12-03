@@ -3,3 +3,4 @@
 # Apply removes each one that still points into this checkout; status
 # reports it until then. A link that points elsewhere stays.
 linux|config/ghostty/config.ghostty|.config/ghostty/config
+all|config/git|.config/git

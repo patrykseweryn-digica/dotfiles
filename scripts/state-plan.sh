@@ -10,6 +10,8 @@ NODE_CHECK="${NODE_CHECK:-${DOTFILES_DIR}/bootstrap.d/07-node.sh}"
 
 # shellcheck source=managed-links.sh
 source "${DOTFILES_DIR}/scripts/managed-links.sh"
+# shellcheck source=work-identity.sh
+source "${DOTFILES_DIR}/scripts/work-identity.sh"
 # shellcheck source=bootstrap.d/02-zsh.sh
 source "${DOTFILES_DIR}/bootstrap.d/02-zsh.sh"
 
@@ -249,6 +251,10 @@ plan_node_skips() {
     ' <<<"$DOTFILES_RESOLVED_JSON"
 }
 
+plan_work_identity() {
+    work_identity_plan
+}
+
 plan_platform() {
     local os arch
     os="$(uname -s)"
@@ -313,6 +319,7 @@ plan_all() {
     fi
     rm -rf "$tmp_dir"
     plan_groups || return
+    plan_work_identity || return
     plan_shell || return
     plan_node || return
     plan_platform

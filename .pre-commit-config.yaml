@@ -108,7 +108,7 @@ repos:
           codex-toml\.py|committer|groups\.sh|install-tree\.py|herdr-config\.py|
           host-tools\.sh|
           managed-links\.sh|no-mistakes-config\.py|operation\.sh|
-          smoke-install-dotfiles\.sh))$
+          smoke-install-dotfiles\.sh|work-identity\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Install dotfiles smoke test
         description: >-
@@ -127,7 +127,7 @@ repos:
           config/firstmate/crew-dispatch\.json|scripts/(?:groups\.sh|
           install-tree\.py|
           host-tools\.sh|managed-links\.sh|operation\.sh|
-          smoke-firstmate-config\.sh))$
+          smoke-firstmate-config\.sh|work-identity\.sh))$
         name: Firstmate dispatch setup smoke test
         entry: bash scripts/smoke-firstmate-config.sh
         language: system
@@ -140,7 +140,8 @@ repos:
           plugin-manifest|skill-lock)\.json|
           install\.sh|bootstrap\.d/[^/]*\.sh|scripts/(?:groups\.sh|
           install-tree\.py|
-          host-tools\.sh|managed-links\.sh|operation\.sh|smoke-git-sync\.sh))$
+          host-tools\.sh|managed-links\.sh|operation\.sh|smoke-git-sync\.sh|
+          work-identity\.sh))$
         name: Dotfiles dual-remote Git sync smoke test
         entry: bash scripts/smoke-git-sync.sh
         language: system
@@ -170,8 +171,10 @@ repos:
         priority: 0
       - id: ssh-config-smoke
         files: >-
-          (?x)^(?:ssh\.sh|config/ssh/config|scripts/(?:host-tools\.sh|
-          smoke-ssh-config\.sh))$
+          (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
+          plugin-manifest|skill-lock)\.json|
+          ssh\.sh|config/ssh/(?:config|work\.conf)|scripts/(?:groups\.sh|
+          host-tools\.sh|install-tree\.py|smoke-ssh-config\.sh))$
         name: SSH config smoke test
         description: >-
           Ensure ssh setup preserves existing config unless replacement
@@ -227,7 +230,7 @@ repos:
           scripts/(?:claude-herdr-hook\.jq|codex-toml\.py|groups\.sh|
           install-tree\.py|
           host-tools\.sh|managed-links\.sh|operation\.sh|
-          smoke-plugin-install\.sh))$
+          smoke-plugin-install\.sh|work-identity\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Public install lifecycle smoke test
         description: >-
@@ -357,7 +360,7 @@ repos:
           codex-toml\.py|doctor\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
           managed-links\.sh|
           operation\.sh|smoke-doctor\.sh|state-plan\.sh|sync-local\.sh|
-          update-local\.sh))$
+          update-local\.sh|work-identity\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Live machine doctor smoke test
         description: Ensure live drift checks stay outside commit-time hooks
@@ -396,7 +399,7 @@ repos:
           (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           (?:\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|
-          Makefile|install\.sh|justfile|pythonrc\.py|sync-agents\.sh)|
+          Makefile|install\.sh|justfile|pythonrc\.py|ssh\.sh|sync-agents\.sh)|
           \.agents/(?:AGENTS\.md|tool-versions\.json)|bootstrap\.d/[^/]*\.sh|
           config/managed-links\.tsv|
           config/Code/(?:keybindings\.json|settings\.json)|
@@ -405,12 +408,13 @@ repos:
           config/claude/output-styles/.+|config/codex/AGENTS\.md|
           config/gh/config\.yml|config/ghostty/config\.ghostty|config/git/.+|
           config/mise/.+|config/nvim/.+|
-          config/pi/AGENTS\.md|config/ruff/.+|config/summarize/config\.json|
+          config/pi/AGENTS\.md|config/ruff/.+|config/ssh/(?:config|work\.conf)|
+          config/summarize/config\.json|
           scripts/install_tree/.+\.py|
           scripts/(?:agent-tools\.sh|core-tools\.sh|doctor\.sh|groups\.sh|
           install-tree\.py|host-tools\.sh|
           managed-links\.sh|operation\.sh|smoke-groups\.sh|state-plan\.sh|
-          sync-local\.sh|update-local\.sh))$
+          sync-local\.sh|update-local\.sh|work-identity\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Install groups smoke test
         description: >-
@@ -528,7 +532,7 @@ repos:
           \.agents/(?:mcp-servers\.json|plugin-manifest\.json|
           skill-lock\.json|tool-versions\.json)|bootstrap\.d/[^/]*\.sh|
           config/(?:install-tree\.toml|managed-links\.tsv|mise/config\.toml|
-          ssh/config|Code/extensions\.txt|git/config-work|
+          ssh/(?:config|work\.conf)|Code/extensions\.txt|git/config-work|
           claude/settings\.json|codex/settings\.toml|
           pi/settings\.json|firstmate/crew-dispatch\.json)|
           scripts/(?:install-tree\.py|install_tree/.+\.py|

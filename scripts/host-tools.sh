@@ -70,7 +70,7 @@ set_smoke_base_path() {
 use_full_selection() {
     DOTFILES_ENV_FILE="$1/all.env"
     export DOTFILES_ENV_FILE
-    printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
+    printf 'WORK_EMAIL=work@example.com\nDOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
 }
 
 # Print the absolute path of a host Python that reads the install tree.

@@ -105,6 +105,11 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   completions ahead of zsh's own (`delta` maps to `_delta`, not `_sccs`).
   The test runs without carapace on PATH. With carapace, `.zshrc` gives
   carapace the commands it completes, so this test does not cover them.
+- **SSH config and work identity.** Run `bash scripts/smoke-ssh-config.sh`.
+  It checks SSH config modes (`prepend`, `preserve`, `replace`) and verifies
+  `ssh.sh` configures `id_ed25519_work` and `config.d/work.conf` only when
+  `work/identity` is active, skips them without `WORK_EMAIL` when unselected,
+  and fails clearly when `work/identity` is active without `WORK_EMAIL`.
 - **SSH startup.** Run `bash scripts/smoke-ssh-zsh.sh`. Require generated
   startup files to execute noninteractive Bash commands and start Zsh only
   for interactive sessions. This does not cover migration of old blocks.

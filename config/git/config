@@ -3,11 +3,11 @@
 	name = Patryk Seweryn
 	email = patryk.seweryn@gmail.com
 
-[includeIf "gitdir:~/apps/digica/"]
-	path = ~/.config/git/config-work
-
 [includeIf "gitdir:~/apps/personal/"]
 	path = ~/.config/git/config-personal
+
+[include]
+	path = ~/.config/git/includes
 [core]
 	excludesFile = ~/.config/git/ignore
 	editor = vim

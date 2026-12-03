@@ -20,7 +20,7 @@ trap 'rm -rf "$tmp_dir"' EXIT
 set_smoke_base_path "$tmp_dir"
 # The machine group setting must not change fixture results.
 export DOTFILES_ENV_FILE="${tmp_dir}/all-groups.env"
-printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
+printf 'WORK_EMAIL=work@example.com\nDOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
 home_dir="${tmp_dir}/home with spaces"
 stub_dir="${tmp_dir}/stubs"
 check_log="${tmp_dir}/checks.log"
@@ -73,6 +73,7 @@ repair_managed_links() {
         # shellcheck source=/dev/null
         source "${DOTFILES_DIR}/install.sh"
         update_managed_links >/dev/null
+        work_identity_apply_git >/dev/null
         configure_mise_env_profile >/dev/null
     )
 }
@@ -178,6 +179,7 @@ run_doctor() {
         PLAN_MODE="${PLAN_MODE:-normal}" \
         NODE_TEST_VERSION="${NODE_TEST_VERSION:-}" \
         TOOL_DRIFT="${TOOL_DRIFT:-false}" \
+        DOTFILES_SKIP_SSH=true \
         env -u CODEX_HOME DOTFILES_DIR="$DOTFILES_DIR" \
         "${PUBLIC_RECIPE[@]}" status \
         >"${tmp_dir}/doctor.log" 2>&1
@@ -574,6 +576,7 @@ fi
         SYNC_AGENTS="${DOTFILES_DIR}/sync-agents.sh" \
         AGENT_TOOLS="${stub_dir}/agent-tools" CORE_TOOLS="${stub_dir}/core-tools" \
         DOCTOR_NODE_BIN="${stub_dir}/node" \
+        DOTFILES_SKIP_SSH=true \
         "${PUBLIC_RECIPE[@]}" sync \
         >"${tmp_dir}/blocked-sync.log" 2>&1; then
         fail "sync accepted an unexported Codex plugin"

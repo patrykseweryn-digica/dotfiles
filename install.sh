@@ -43,6 +43,8 @@ ENV_FILE="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
 
 # shellcheck source=scripts/managed-links.sh
 source "${DOTFILES_DIR}/scripts/managed-links.sh"
+# shellcheck source=scripts/work-identity.sh
+source "${DOTFILES_DIR}/scripts/work-identity.sh"
 
 ensure_install_dirs() {
     mkdir -p "${BIN_DIR}" "${OPT_DIR}"
@@ -82,17 +84,14 @@ load_env() {
         exit 1
     fi
 
-    if [ -z "${WORK_EMAIL:-}" ]; then
-        echo "[ERROR] WORK_EMAIL is not set in $ENV_FILE" >&2
-        exit 1
-    fi
-
     if [ -z "${EDITOR:-}" ]; then
         EDITOR="vim"
     fi
 
     export EMAIL
-    export WORK_EMAIL
+    if [ -n "${WORK_EMAIL:-}" ]; then
+        export WORK_EMAIL
+    fi
     export EDITOR
     echo "[INFO] Loaded environment from $ENV_FILE"
 }
@@ -295,16 +294,16 @@ update_managed_links() {
     local rows retired source_path target_path
 
     ensure_install_dirs
-    rows="$(managed_link_rows)" || return 1
-    while IFS='|' read -r source_path target_path; do
-        deploy_symlink_target "$source_path" "$target_path"
-    done <<<"$rows"
     retired="$(retired_link_targets)" || return 1
     while IFS= read -r target_path; do
         [ -n "$target_path" ] || continue
         rm "$target_path" || return 1
         echo "[INFO] Removed retired link: $target_path"
     done <<<"$retired"
+    rows="$(managed_link_rows)" || return 1
+    while IFS='|' read -r source_path target_path; do
+        deploy_symlink_target "$source_path" "$target_path"
+    done <<<"$rows"
 }
 
 install_developer_tools() {
@@ -366,6 +365,7 @@ setup_dotfiles() {
         mkdir -p "${HOME}/.summarize"
     fi
     update_managed_links
+    work_identity_apply_git || return 1
     configure_mise_env_profile || return 1
     if path_active agents/config/claude; then
         deploy_plain_absent_target "$HOME/.claude/settings.json"
@@ -397,7 +397,11 @@ setup_dotfiles() {
         echo "[INFO] Skipping SSH setup"
     elif [ -f "$DOTFILES_DIR/ssh.sh" ]; then
         echo "[INFO] Setting up SSH key..."
-        "$DOTFILES_DIR/ssh.sh" "$EMAIL" "$WORK_EMAIL"
+        if path_active work/identity; then
+            "$DOTFILES_DIR/ssh.sh" "$EMAIL" "$WORK_EMAIL"
+        else
+            "$DOTFILES_DIR/ssh.sh" "$EMAIL"
+        fi
     else
         echo "[WARN] ssh.sh script not found"
     fi
@@ -426,6 +430,7 @@ main() {
     trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
     paths_load || return 1
     groups_export_cache
+    work_identity_require_email || return 1
     ensure_install_dirs
     setup_repo_git
 
