@@ -346,7 +346,7 @@ repos:
           (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           (?:\.aliases|\.p10k\.zsh|\.pre-commit-config\.yaml|
-          \.gitignore|\.tmux\.conf|\.vimrc|\.zshrc|install\.sh|justfile|
+          \.gitignore|\.tmux\.conf|\.vimrc|\.zshrc|Makefile|install\.sh|justfile|
           pythonrc\.py|
           sync-agents\.sh)|\.agents/(?:AGENTS\.md|skill-lock\.json|
           tool-versions\.json)|

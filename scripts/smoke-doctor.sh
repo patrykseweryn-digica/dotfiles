@@ -221,12 +221,38 @@ fi
 : >"$network_log"
 snapshot_state "${tmp_dir}/before"
 run_doctor || fail "doctor rejected a healthy plan"
+cp "${tmp_dir}/doctor.log" "${tmp_dir}/clean-doctor.log"
 grep -Fxq '[INFO] Live machine matches repository intent' "${tmp_dir}/doctor.log" ||
     fail "doctor did not confirm a healthy machine"
 grep -Fq '[PASS] tools: 2 checks passed' "${tmp_dir}/doctor.log" ||
     fail "doctor did not collapse multi-row PASS tools"
 grep -Fq 'Summary: ' "${tmp_dir}/doctor.log" ||
     fail "doctor omitted the summary line"
+cat >"${tmp_dir}/bash.bashrc" <<'RC'
+# Mirrors Ubuntu /etc/bash.bashrc line 7 under set -u, plus a marker for
+# runners that start bash without CLI -u.
+[ -z "$PS1" ] && printf '%s\n' 'startup-file-sourced' >&2 && return
+RC
+(
+    unset PS1 SSH_CLIENT SSH_CONNECTION
+    export BASH_ENV="${tmp_dir}/bash.bashrc"
+    export ENV="${tmp_dir}/bash.bashrc"
+    run_doctor
+) || fail "doctor failed with BASH_ENV reading PS1"
+cmp "${tmp_dir}/clean-doctor.log" "${tmp_dir}/doctor.log" || {
+    cat "${tmp_dir}/doctor.log" >&2
+    fail "doctor output included bash startup-file noise under BASH_ENV"
+}
+(
+    unset PS1 BASH_ENV ENV
+    export SHLVL=0
+    export SSH_CLIENT='127.0.0.1 12345 22'
+    run_doctor
+) || fail "doctor failed under SSH startup conditions"
+cmp "${tmp_dir}/clean-doctor.log" "${tmp_dir}/doctor.log" || {
+    cat "${tmp_dir}/doctor.log" >&2
+    fail "doctor output included bash startup-file noise under SSH_CLIENT"
+}
 DOTFILES_VERBOSE=1 run_doctor || fail "verbose doctor rejected a healthy plan"
 grep -Fq '[PASS] tools: Core tool is available' "${tmp_dir}/doctor.log" ||
     fail "verbose doctor did not expand PASS tools"

@@ -44,7 +44,7 @@ SYNC_TEMPLATES = (
 )
 LINKS = "config/managed-links.tsv .agents/AGENTS.md"
 MANAGED_LINK_HOOKS = {"install-dotfiles-smoke", "doctor-smoke", "install-groups-smoke"}
-PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
+PLANNERS = f"{NODE} Makefile justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
 
 INPUTS = {
     "tool-plan-smoke": f"""{HOST} {NODE} scripts/smoke-tool-plan.sh scripts/core-tools.sh

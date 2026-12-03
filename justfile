@@ -1,4 +1,6 @@
-set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+# Drop inherited startup-file hooks before -u enables nounset (e.g. Ubuntu
+# /etc/bash.bashrc reading $PS1 under BASH_ENV or SSH_SOURCE_BASHRC).
+set shell := ["env", "-u", "BASH_ENV", "-u", "ENV", "bash", "--noprofile", "--norc", "-eu", "-o", "pipefail", "-c"]
 # Do not echo recipe lines; the scripts print their own progress.
 set quiet
 

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -uo pipefail
+unset BASH_ENV ENV
 
 default_dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"

@@ -10,6 +10,7 @@
 export DOTFILES_RUNNER := make
 export path
 export SYNC_AGENTS ?= ./sync-agents.sh
+unexport BASH_ENV ENV
 
 help:
 	@printf '%s\n' \

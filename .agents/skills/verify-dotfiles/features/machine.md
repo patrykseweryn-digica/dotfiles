@@ -42,7 +42,10 @@ Preconditions: repository dependencies; retain before/after evidence.
   `SKIP` reasons, broken links, missing tools, invalid Node, and disabled hooks.
   The real adapters name MCP, skill, and plugin additions without printing
   marketplace URLs. An invalid skill lock must fail the plan. A secret sentinel
-  in a raw planner failure must not appear.
+  in a raw planner failure must not appear. The test also runs status with
+  `BASH_ENV`/`ENV` pointing to a startup file that reads `$PS1` and with
+  `SHLVL=0` + `SSH_CLIENT` set (Ubuntu `SSH_SOURCE_BASHRC`), requiring output
+  identical to a clean run with zero `PS1: unbound variable` noise.
 - **Single reads.** The same smoke script counts file arguments to `jq`, `cmp`
   and `cat` during one real plan. Require one read per watched Claude, Pi,
   and skill inventory file. This counts command inputs, not system calls.
