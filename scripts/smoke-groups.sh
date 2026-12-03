@@ -76,6 +76,7 @@ esac
 
 # Install: the real main flow with external installers replaced by loggers.
 cp "${DOTFILES_DIR}/Makefile" "${tmp_dir}/fixture/Makefile"
+cp "${DOTFILES_DIR}/justfile" "${tmp_dir}/fixture/justfile"
 cat >"${tmp_dir}/fixture/install.sh" <<'STUB'
 #!/bin/bash
 set -eu
@@ -984,23 +985,98 @@ run_group_command() {
         </dev/null >"${tmp_dir}/group.log" 2>&1
 }
 
-# Run a group command with a terminal on stdin that already holds the input.
-cat >"${tmp_dir}/tty.py" <<'PY'
+# Run a group command inside a real pseudo-terminal, driving the curses picker.
+cat >"${tmp_dir}/pty-picker.py" <<'PY'
+import fcntl
 import os
+import pty
+import re
+import select
+import struct
 import subprocess
 import sys
+import termios
+import time
 
-controller, terminal = os.openpty()
-os.write(controller, sys.argv[1].encode())
-sys.exit(subprocess.call(sys.argv[2:], stdin=terminal))
+ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Za-z0-9]|[@-Z\\-_])")
+KEYS = {
+    "UP": b"\x1b[A",
+    "DOWN": b"\x1b[B",
+    "RIGHT": b"\x1b[C",
+    "LEFT": b"\x1b[D",
+    "SPACE": b" ",
+    "ENTER": b"\r",
+    "Q": b"q",
+    "CTRL_C": b"\x03",
+}
+
+log_path = sys.argv[1]
+steps = [KEYS[name] for name in sys.argv[2].split(",") if name]
+cmd = sys.argv[3:]
+
+master, slave = pty.openpty()
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
+env = dict(os.environ, TERM="xterm-256color")
+proc = subprocess.Popen(
+    cmd, stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True
+)
+os.close(slave)
+buf = bytearray()
+
+
+def drain(wait_s: float) -> None:
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.02)
+        if ready:
+            try:
+                chunk = os.read(master, 8192)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf.extend(chunk)
+        elif proc.poll() is not None:
+            break
+
+
+deadline = time.monotonic() + 10.0
+while time.monotonic() < deadline and b"Install tree -" not in buf:
+    drain(0.05)
+for key in steps:
+    os.write(master, key)
+    drain(0.08)
+deadline = time.monotonic() + 10.0
+while proc.poll() is None and time.monotonic() < deadline:
+    drain(0.05)
+drain(0.05)
+os.close(master)
+rc = proc.wait(timeout=5)
+text = ANSI_RE.sub("", buf.decode("utf-8", errors="replace")).replace("\r", "")
+with open(log_path, "w", encoding="utf-8") as fh:
+    fh.write(text)
+sys.exit(rc)
 PY
-run_group_tty() {
-    local input="$1" status=0
-    shift
-    group_launcher=("$PYTHON_BIN" "${tmp_dir}/tty.py" "$input")
-    run_group_command "$@" || status=$?
-    group_launcher=(env)
-    return "$status"
+run_group_pty() {
+    local keys="$1" runner="$2"
+    shift 2
+    local -a cmd
+    if [ "$runner" = public ]; then
+        public_recipe_command "${tmp_dir}/fixture"
+        cmd=("${PUBLIC_RECIPE[@]}" "$@")
+    else
+        cmd=("$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" "$@")
+    fi
+    HOME="${tmp_dir}/core-home" \
+        PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" GROUPS_CASE=command \
+        GROUPS_TEST_REPO="$DOTFILES_DIR" \
+        DOTFILES_ENV_FILE="$group_env" \
+        DOTFILES_PLATFORM="${DOTFILES_PLATFORM:-linux}" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
+        HAS_SUDO="${HAS_SUDO:-false}" \
+        DOTFILES_SKIP_SSH=true \
+        "$PYTHON_BIN" "${tmp_dir}/pty-picker.py" "${tmp_dir}/group.log" "$keys" "${cmd[@]}"
 }
 
 # Print the selection lines of the command fixture.
@@ -1125,60 +1201,92 @@ run_group_command disable path=apps || fail "disable with duplicate lines failed
     fail "disable did not keep the first setting position"
 echo "[INFO] disable: excludes a path and keeps installed elements"
 
-# Without a path, enable and disable ask for a top-level group on a
-# terminal. Without one, or with a wrong answer, they fail. A cancel, or
-# nothing to choose, changes nothing and passes without a make error.
+# Without a path, enable and disable open the full-screen curses tree picker.
+# Without a terminal they fail with PickerUnavailable. Cancelling with q or
+# Ctrl-C leaves .env byte-identical, skips install, and exits 0.
 write_env "$group_env" 'DOTFILES_SELECTION='
-expect_setting() {
-    [ "$(group_lines)" = "$1" ] && [ ! -s "$calls" ] ||
-        fail "$2 changed the machine"
-}
 expect_quiet_pass() {
     reject_log group 'make: ***' "$1 printed a make error"
     reject_log group '[ERROR]' "$1 printed an error"
 }
+
+# test_picker_without_tty_fails_with_picker_unavailable
 : >"$calls"
-if run_group_command enable; then fail "make enable without a path passed"; fi
-expect_log group 'Usage: make enable path=PATH, where PATH is a group (editors, dev, agents, apps, work) or a path from: make groups' \
-    "make enable without a path and terminal did not print the usage"
-expect_setting 'DOTFILES_SELECTION=' "make enable without a terminal"
-run_group_tty $'\n' enable || fail "a cancelled choice failed"
-expect_log group '[INFO] No group chosen; nothing changed' \
-    "a cancelled choice did not say that nothing changed"
-expect_quiet_pass "a cancelled choice"
-expect_setting 'DOTFILES_SELECTION=' "a cancelled choice"
-if run_group_tty $'6\n' enable; then fail "make enable accepted 6 of 5 groups"; fi
-expect_log group '[ERROR] "6" is not a group number: 1-5' \
-    "make enable did not reject a number outside the list"
-expect_setting 'DOTFILES_SELECTION=' "a wrong answer"
-run_group_tty $'4\n' enable || {
-    cat "${tmp_dir}/group.log" >&2
-    fail "make enable did not accept a chosen group"
-}
-expect_log group '    4) apps     Applications' \
-    "make enable did not offer the groups that are not fully selected"
-[ "$(group_lines)" = 'DOTFILES_SELECTION=apps' ] ||
-    fail "make enable did not select the chosen group"
-grep -Fx 'step macos-apps' "$calls" >/dev/null ||
-    fail "make enable did not install the chosen group"
-: >"$calls"
-run_group_tty $'1\n' disable || fail "make disable did not accept a chosen group"
-expect_log group 'Group number [1, Enter cancels]:' \
-    "make disable offered a required or an unselected group"
-expect_setting 'DOTFILES_SELECTION=' "make disable"
-write_env "$group_env" 'DOTFILES_SELECTION=editors,dev,agents,apps,work'
-run_group_command enable || fail "make enable failed with all groups selected"
-expect_log group '[INFO] All install groups are already selected' \
-    "make enable did not say that all groups are selected"
-expect_quiet_pass "make enable with all groups selected"
-expect_setting 'DOTFILES_SELECTION=editors,dev,agents,apps,work' "make enable with all groups"
+cp "$group_env" "${tmp_dir}/picker-before.env"
+if run_group_command enable; then fail "make enable without a TTY passed"; fi
+expect_log group '[ERROR]' "make enable without a TTY did not print [ERROR]"
+cmp -s "$group_env" "${tmp_dir}/picker-before.env" ||
+    fail "make enable without a TTY modified .env"
+[ ! -s "$calls" ] || fail "make enable without a TTY ran install"
+if run_group_command disable; then fail "make disable without a TTY passed"; fi
+expect_log group '[ERROR]' "make disable without a TTY did not print [ERROR]"
+cmp -s "$group_env" "${tmp_dir}/picker-before.env" ||
+    fail "make disable without a TTY modified .env"
+[ ! -s "$calls" ] || fail "make disable without a TTY ran install"
+
+# test_picker_pty_toggle_expand_partial_required_and_save
+# Expand shell (shows unmet screen condition on shell/terminal), collapse it,
+# move to editors, expand it, try toggling required editors/nvim (stays
+# selected), expand editors/vscode, toggle editors/vscode/extensions (shows
+# [~], n of m, unmet screen condition, and requires apps/dev/vscode), move
+# back up to editors/vscode, and save.
 write_env "$group_env" 'DOTFILES_SELECTION='
-run_group_command disable || fail "make disable failed with required nodes only"
-expect_log group '[INFO] Only required install groups are selected' \
-    "make disable did not explain that only required groups are selected"
-expect_quiet_pass "make disable with required nodes only"
-expect_setting 'DOTFILES_SELECTION=' "make disable with required nodes only"
-echo "[INFO] group commands: a missing path is chosen on a terminal"
+: >"$calls"
+DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=false \
+    run_group_pty \
+    'RIGHT,LEFT,DOWN,DOWN,DOWN,DOWN,RIGHT,DOWN,SPACE,DOWN,RIGHT,DOWN,DOWN,DOWN,SPACE,UP,UP,UP,ENTER' \
+    public enable || {
+    cat "${tmp_dir}/group.log" >&2
+    fail "${SMOKE_RUNNER} enable picker save failed"
+}
+expect_log group '[~]' "picker did not show partial branch marker [~]"
+expect_log group '1 of 3' "picker did not show branch n of m count"
+expect_log group 'editors/nvim is required' \
+    "picker did not keep required node selected with a warning"
+expect_log group 'needs a screen' \
+    "picker did not show unmet condition"
+expect_log group 'requires apps/dev/vscode' \
+    "picker did not show dependency path"
+[ "$(group_lines)" = 'DOTFILES_SELECTION=editors/vscode/extensions' ] ||
+    fail "${SMOKE_RUNNER} enable picker did not write normalized DOTFILES_SELECTION"
+[ -s "$calls" ] || fail "${SMOKE_RUNNER} enable picker did not run install on save"
+
+# Saving from disable updates .env without running install.
+write_env "$group_env" 'DOTFILES_SELECTION=editors/vscode/extensions,apps'
+: >"$calls"
+DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+    run_group_pty 'DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,SPACE,ENTER' \
+    make disable || {
+    cat "${tmp_dir}/group.log" >&2
+    fail "make disable picker save failed"
+}
+[ "$(group_lines)" = 'DOTFILES_SELECTION=editors/vscode/extensions' ] ||
+    fail "make disable picker did not write normalized DOTFILES_SELECTION"
+[ ! -s "$calls" ] || fail "make disable picker ran install"
+expect_log group 'Installed elements stay on this machine' \
+    "make disable picker did not explain that installed elements stay"
+
+# test_picker_cancel_leaves_env_unchanged_and_exits_zero
+for runner_cmd in 'enable:Q' 'disable:Q' 'enable:CTRL_C'; do
+    IFS=':' read -r subcmd cancel_key <<<"$runner_cmd"
+    write_env "$group_env" 'DOTFILES_SELECTION=apps'
+    cp "$group_env" "${tmp_dir}/picker-before.env"
+    : >"$calls"
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+        run_group_pty "DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,SPACE,${cancel_key}" \
+        public "$subcmd" || {
+        cat "${tmp_dir}/group.log" >&2
+        fail "${SMOKE_RUNNER} ${subcmd} picker cancel (${cancel_key}) did not exit 0"
+    }
+    expect_log group '[INFO] Selection cancelled' \
+        "${SMOKE_RUNNER} ${subcmd} cancel did not report cancellation"
+    expect_quiet_pass "${SMOKE_RUNNER} ${subcmd} picker cancel"
+    cmp -s "$group_env" "${tmp_dir}/picker-before.env" ||
+        fail "${SMOKE_RUNNER} ${subcmd} picker cancel modified .env"
+    [ ! -s "$calls" ] ||
+        fail "${SMOKE_RUNNER} ${subcmd} picker cancel ran install"
+done
+echo "[INFO] group commands: full-screen picker saves, cancels cleanly, and requires a TTY"
 
 # Invalid commands leave the env file and the machine unchanged, also
 # when an old setting waits for migration.

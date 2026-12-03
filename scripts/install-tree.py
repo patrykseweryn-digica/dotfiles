@@ -12,7 +12,8 @@
                            the selection, optionally after enable or disable.
   install-tree.py show     Print the tree status (tree) or the top-level
                            groups (menu).
-  install-tree.py choices  Print the groups that enable or disable offers.
+  install-tree.py pick     Open the full-screen terminal picker and print
+                           the normalized selection (exit 2 on cancel).
   install-tree.py agents   Write the agent inventories with only the
                            selected skills, plugins and MCP servers.
 
@@ -40,12 +41,14 @@ from install_tree import (
     InvalidTree,
     MachineFacts,
     NotSelected,
+    PickerUnavailable,
     Selected,
     SelectionAction,
     change_selection,
     generate_artifact,
     load_tree,
     parse_selection,
+    pick_selection,
     resolve_tree,
 )
 from install_tree.legacy import (
@@ -242,25 +245,6 @@ def show(resolver, view, styles):
     )
     print("\n".join(render_rows(resolver, tree_paths(resolver), styles)))
     print(f"\nChange: {command('enable', '<path>')}, {command('disable', '<path>')}")
-
-
-def choices(resolver, action):
-    """Return top-level groups that enable or disable can change."""
-    result = []
-    for path in resolver.order:
-        if "/" in path or resolver.required(path):
-            continue
-        optional = [
-            element
-            for element in resolver.elements[path] or [path]
-            if not resolver.required(element)
-        ]
-        chosen = sum(resolver.chosen(element) for element in optional)
-        if (action == "enable" and chosen < len(optional)) or (
-            action == "disable" and chosen
-        ):
-            result.append((path, resolver.nodes[path]["label"]))
-    return result
 
 
 def describe_state(state):
@@ -558,6 +542,9 @@ def main():
     resolve_parser = commands.add_parser("resolve", parents=[root])
     resolve_parser.add_argument("--selection", required=True)
     resolve_parser.add_argument("--env-file", default="the env file", help="for errors")
+    pick_parser = commands.add_parser("pick", parents=[root])
+    pick_parser.add_argument("--selection", required=True)
+    pick_parser.add_argument("--env-file", default="the env file", help="for errors")
     agents_parser = commands.add_parser("agents", parents=[root])
     agents_parser.add_argument("--resolved", required=True, help="resolve output")
     agents_parser.add_argument("--excluded", required=True, help="output file")
@@ -583,9 +570,22 @@ def main():
     view = commands.add_parser("show", parents=[selection])
     view.add_argument("view", choices=("tree", "menu"))
     view.add_argument("--color", action="store_true")
-    choose = commands.add_parser("choices", parents=[selection])
-    choose.add_argument("action", choices=("enable", "disable"))
     args = parser.parse_args(normalize_selection_args(sys.argv[1:]))
+
+    if args.command == "pick":
+        try:
+            tree = load_tree(args.root)
+            initial = parse_selection(tree, args.selection, args.env_file)
+            picked = pick_selection(tree, initial, MachineFacts.detect(os.environ))
+        except InvalidTree as error:
+            sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
+        except (InvalidSelection, PickerUnavailable) as error:
+            sys.exit(f"[ERROR] {error}")
+        if picked is None:
+            print("[INFO] Selection cancelled", file=sys.stderr)
+            sys.exit(2)
+        print(picked.format())
+        return
 
     if args.command == "resolve":
         try:
@@ -653,9 +653,6 @@ def main():
             print(f"selection\t{resolver.selection.format()}")
         elif args.command == "show":
             show(resolver, args.view, Styles(args.color))
-        else:
-            for path, label in choices(resolver, args.action):
-                print(f"{path}\t{label}")
     except SelectionError as error:
         sys.exit(f"[ERROR] {error}")
 

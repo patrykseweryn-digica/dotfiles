@@ -154,6 +154,161 @@ expect_resolve_error -shell/zsh shell/zsh
 install_tree select --selection -agents/tools/gnhf >/dev/null ||
     fail "select must accept a leading exclusion"
 
+# test_picker_without_tty_fails_with_picker_unavailable
+if pick_out="$(install_tree pick --selection '' </dev/null 2>&1)"; then
+    fail "pick without a TTY must fail"
+fi
+[[ "$pick_out" == "[ERROR]"* ]] ||
+    fail "pick without a TTY must print [ERROR]: ${pick_out}"
+if pick_bad="$(install_tree pick --selection ghost/path </dev/null 2>&1)"; then
+    fail "pick with an unknown path must fail"
+fi
+[[ "$pick_bad" == "[ERROR]"* ]] && grep -qF -- 'ghost/path' <<<"$pick_bad" ||
+    fail "pick error must name ghost/path: ${pick_bad}"
+
+# Picker state unit checks and PTY CLI boundary checks (exit 0 save, exit 2 cancel).
+uv run --quiet --no-project - "${DOTFILES_DIR}" <<'PY'
+import fcntl
+import os
+import pty
+import re
+import select
+import struct
+import subprocess
+import sys
+import termios
+import time
+from pathlib import Path
+
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "scripts"))
+
+from install_tree import (
+    InstallPath,
+    MachineFacts,
+    PickerUnavailable,
+    Platform,
+    load_tree,
+    parse_selection,
+)
+from install_tree.picker import PickerState
+
+tree = load_tree(root)
+facts = MachineFacts(screen=False, sudo=False, platform=Platform.LINUX)
+state = PickerState(tree, parse_selection(tree, "", "test.env"), facts)
+
+# Required node cannot be toggled off.
+state.toggle()
+assert "required" in state.status_message, state.status_message
+assert state.by_path[InstallPath("shell")].chosen_elements == state.by_path[InstallPath("shell")].total_elements
+
+# Expand shell -> shell/terminal shows unmet screen condition.
+state.expand()
+rows = {row.path: row for row in state.rendered_rows()}
+assert "needs a screen" in rows[InstallPath("shell/terminal")].note
+
+# Expand editors -> toggle editors/vscode/extensions -> partial state + dependency path.
+state.collapse()
+for _ in range(4):
+    state.move_down()
+assert state.current_path() == InstallPath("editors")
+state.expand()
+state.move_down()
+assert state.current_path() == InstallPath("editors/nvim")
+state.toggle()
+assert "required" in state.status_message
+state.move_down()
+assert state.current_path() == InstallPath("editors/vscode")
+state.expand()
+for _ in range(3):
+    state.move_down()
+assert state.current_path() == InstallPath("editors/vscode/extensions")
+state.toggle()
+assert state.selection.format() == "editors/vscode/extensions"
+rows = {row.path: row for row in state.rendered_rows()}
+assert rows[InstallPath("editors/vscode")].mark == "[~]"
+assert rows[InstallPath("editors/vscode")].count == "1 of 3"
+assert rows[InstallPath("editors")].mark == "[~]"
+assert rows[InstallPath("editors")].count == "4 of 6"
+assert "needs a screen" in rows[InstallPath("editors/vscode/extensions")].note
+assert "requires apps/dev/vscode" in rows[InstallPath("editors/vscode/extensions")].note
+
+# PTY tests against scripts/install-tree.py pick CLI contract.
+ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Za-z0-9]|[@-Z\\-_])")
+
+
+def run_pick_pty(selection: str, keys: list[bytes]) -> tuple[int, str, str]:
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
+    env = dict(
+        os.environ,
+        TERM="xterm-256color",
+        DOTFILES_PLATFORM="linux",
+        DOTFILES_SCREEN="yes",
+        HAS_SUDO="false",
+    )
+    proc = subprocess.Popen(
+        [sys.executable, str(root / "scripts" / "install-tree.py"), "pick", "--selection", selection],
+        stdin=slave,
+        stdout=subprocess.PIPE,
+        stderr=slave,
+        env=env,
+        close_fds=True,
+    )
+    os.close(slave)
+    buf = bytearray()
+
+    def drain(wait_s: float) -> None:
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.02)
+            if ready:
+                try:
+                    chunk = os.read(master, 8192)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                buf.extend(chunk)
+            elif proc.poll() is not None:
+                break
+
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and b"Install tree -" not in buf:
+        drain(0.05)
+    for key in keys:
+        os.write(master, key)
+        drain(0.08)
+    deadline = time.monotonic() + 5.0
+    while proc.poll() is None and time.monotonic() < deadline:
+        drain(0.05)
+    drain(0.05)
+    os.close(master)
+    assert proc.stdout is not None
+    stdout = proc.stdout.read().decode("utf-8", errors="replace")
+    proc.stdout.close()
+    rc = proc.wait(timeout=5)
+    return rc, stdout, ANSI_RE.sub("", buf.decode("utf-8", errors="replace"))
+
+
+DOWN, RIGHT, SPACE, ENTER = b"\x1b[B", b"\x1b[C", b" ", b"\r"
+
+rc, out, screen = run_pick_pty(
+    "", [DOWN, DOWN, DOWN, DOWN, RIGHT, DOWN, SPACE, DOWN, RIGHT, DOWN, DOWN, DOWN, SPACE, ENTER]
+)
+assert rc == 0, f"expected exit 0 on save, got {rc}: {screen}"
+assert out.strip() == "editors/vscode/extensions", f"unexpected stdout: {out!r}"
+assert "[~]" in screen and "1 of 3" in screen
+assert "editors/nvim is required" in screen
+assert "requires apps/dev/vscode" in screen
+
+for cancel_key in (b"q", b"\x03"):
+    rc, out, screen = run_pick_pty("apps", [DOWN, SPACE, cancel_key])
+    assert rc == 2, f"expected exit 2 on cancel ({cancel_key!r}), got {rc}"
+    assert out == "", f"expected empty stdout on cancel, got {out!r}"
+    assert "[INFO] Selection cancelled" in screen, screen
+PY
+
 # Copy the checkout files that Git sees once; each case gets a fresh copy.
 # Use only portable cp options: CI runs this on macOS with BSD tools.
 # Skip deleted files and directories such as submodules; keep symlinks.

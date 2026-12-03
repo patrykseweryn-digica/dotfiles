@@ -195,6 +195,9 @@ class UnknownInstallPath(InvalidSelection):
 class PickerUnavailable(Exception):  # noqa: N818 - fixed public contract
     reason: str
 
+    def __str__(self) -> str:
+        return self.reason
+
 
 def _read_json(root: Path, name: str) -> object:
     try:
@@ -842,7 +845,9 @@ _LINK_TARGETS: Mapping[str, tuple[tuple[str, str], ...]] = MappingProxyType(
 def pick_selection(
     tree: InstallTree, initial: Selection, facts: MachineFacts
 ) -> Selection | None:
-    raise NotImplementedError
+    from .picker import pick_selection as run_picker
+
+    return run_picker(tree, initial, facts)
 
 
 def generate_artifact(kind: ArtifactKind, root: Path, tree: InstallTree) -> str:

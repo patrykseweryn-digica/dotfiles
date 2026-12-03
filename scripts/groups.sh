@@ -455,64 +455,36 @@ groups_change() {
     fi
 }
 
-# Let the user pick a top-level group for `enable` or `disable` from a
-# numbered list, and store it in GROUPS_CHOICE. Enable offers groups that
-# are not fully selected; disable offers selected groups but required ones.
-# Nothing to choose, or an empty answer, leaves GROUPS_CHOICE empty and
-# succeeds. Without a terminal on stdin, or with an answer outside the
-# list, print the reason and fail.
-groups_choose() {
-    local command="$1" output group label answer range index=0 width=0 names=""
-    local -a choices=() labels=()
-    GROUPS_CHOICE=""
-    groups_load || return 1
-    output="$(install_tree choices "$command" "${SELECTION_ARGS[@]}")" || return 1
-    while IFS=$'\t' read -r group label; do
-        [ -n "$group" ] || continue
-        choices+=("$group")
-        labels+=("$label")
-        names="${names:+$names, }$group"
-        [ "${#group}" -le "$width" ] || width="${#group}"
-    done <<<"$output"
-    if [ "${#choices[@]}" -eq 0 ]; then
-        if [ "$command" = enable ]; then
-            echo "[INFO] All install groups are already selected"
-        else
-            echo "[INFO] Only required install groups are selected"
-        fi
-        return 0
-    fi
-    if [ ! -t 0 ]; then
-        printf 'Usage: %s, where PATH is a group (%s) or a path from: %s\n' \
-            "$(dotfiles_command "$command" PATH)" "$names" \
-            "$(dotfiles_command groups)" >&2
+# Open the full-screen terminal picker for `enable` or `disable` without a
+# path. Enter writes the normalized selection (and runs install for `enable`);
+# cancel (exit 2 from the picker) leaves the env file unchanged and exits 0.
+groups_pick() {
+    local command="$1" env_file picked status=0 migrate old before
+    env_file="$(groups_env_file)"
+    [ -f "$env_file" ] || {
+        echo "[ERROR] ${env_file} does not exist. Run: ${DOTFILES_RUNNER:-just} install" >&2
         return 1
-    fi
-    printf 'Install groups you can %s:\n' "$command" >&2
-    for group in "${choices[@]}"; do
-        printf '    %s) %-*s  %s\n' "$((index + 1))" "$width" "$group" \
-            "${labels[index]}" >&2
-        index=$((index + 1))
-    done
-    range=1
-    [ "$index" -eq 1 ] || range="1-${index}"
-    printf 'Group number [%s, Enter cancels]: ' "$range" >&2
-    IFS= read -r answer || echo >&2
-    case "$answer" in
-    "")
-        echo "[INFO] No group chosen; nothing changed"
+    }
+    groups_load || return 1
+    migrate="$SELECTION_MIGRATE" old="$SELECTION_OLD" before="$DOTFILES_SELECTION_VALUE"
+    picked="$(install_tree pick \
+        "--selection=${DOTFILES_SELECTION_VALUE}" \
+        "--env-file=${env_file}")" || status=$?
+    if [ "$status" -eq 2 ]; then
         return 0
-        ;;
-    *[!0-9]*) ;;
-    *)
-        if [ "$answer" -ge 1 ] && [ "$answer" -le "$index" ]; then
-            GROUPS_CHOICE="${choices[answer - 1]}"
-            return 0
-        fi
-        ;;
-    esac
-    printf '[ERROR] "%s" is not a group number: %s\n' "$answer" "$range" >&2
-    return 1
+    fi
+    if [ "$status" -ne 0 ]; then
+        return "$status"
+    fi
+    selection_write "$picked" || return 1
+    [ "$migrate" = false ] || selection_migrated_info "$old" "$before"
+    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
+    if [ "$command" = disable ]; then
+        echo "[INFO] Installed elements stay on this machine;" \
+            "dotfiles no longer install or update them"
+        return 0
+    fi
+    "$(dirname "${BASH_SOURCE[0]}")/../install.sh"
 }
 
 # Change the selection. Enable then installs the elements of the selection.
@@ -525,8 +497,7 @@ groups_main() {
     case "${1:-}:${2:-}" in
     show:) groups_show ;;
     enable: | disable:)
-        groups_choose "$1" || return 1
-        [ -z "$GROUPS_CHOICE" ] || groups_apply "$1" "$GROUPS_CHOICE"
+        groups_pick "$1"
         ;;
     enable:?* | disable:?*) groups_apply "$1" "$2" ;;
     *)

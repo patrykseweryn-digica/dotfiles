@@ -36,13 +36,18 @@ report skipped elements with `<path>` and their reason.
   path, drops exclusions below it, and runs install. `just disable <path>`
   excludes the path and keeps its installed elements. Required paths cannot
   be disabled.
-- `choice`: without a path, `enable` offers top-level groups that are not
-  fully selected, and `disable` offers top-level groups with a selected
-  optional element, as a numbered list on a terminal. An empty answer, or
-  nothing to choose, prints one `[INFO]` line, changes nothing and exits 0;
-  `enable` then skips install. A wrong number, or no terminal, fails and
-  changes nothing. `enable` of a path that is already selected prints one
-  `[INFO]` line and still runs install.
+- `picker`: without a path, `enable` and `disable` open the full-screen
+  stdlib Python `curses` tree picker (`scripts/install-tree.py pick`).
+  Keys are arrows (move), Right/Left (expand/collapse), Space (toggle),
+  Enter (save), and `q`/Ctrl-C (cancel). Rows show `[x]`/`[ ]`/`[~]`,
+  `n of m` counts, `required` nodes (which cannot be toggled off), unmet
+  conditions, and `requires <path>` dependencies. Saving writes normalized
+  `DOTFILES_SELECTION` (and `enable` then runs install; `disable` does not).
+  Cancelling exits `2` from `install-tree.py pick` with
+  `[INFO] Selection cancelled`; `enable`/`disable` convert that to exit `0`
+  without writing `.env` or running install. Without a TTY, `pick` fails
+  with exit `1` and `[ERROR]` (`PickerUnavailable`). `enable` of a path
+  that is already selected prints one `[INFO]` line and still runs install.
 - `validation` rejects an unknown path, a path both selected and excluded,
   an excluded required node, or an invalid old setting before any change:
   before install steps, the sync fetch, machine planning and env writes.
@@ -172,9 +177,14 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   conditions and dependencies, in-place writes, tree order, duplicate
   lines, and invalid commands that leave the file unchanged, also with an
   old setting waiting for migration.
-  A Python pseudo-terminal answers the group choice of `make enable` and
-  `make disable`: a cancel and nothing to choose must pass without a make
-  error; a wrong number and no terminal must fail.
+  A Python pseudo-terminal drives the full-screen curses picker for
+  `enable` and `disable` without a path: expanding branches, toggling a
+  child, keeping a required node selected on toggle, showing `[~]`,
+  `n of m`, unmet conditions, and `requires <path>`, and saving normalized
+  `DOTFILES_SELECTION` (`test_picker_pty_toggle_expand_partial_required_and_save`);
+  cancelling with `q` or Ctrl-C exits 0 with `.env` byte-identical and no
+  install (`test_picker_cancel_leaves_env_unchanged_and_exits_zero`); and
+  running without a TTY fails with `[ERROR]` (`test_picker_without_tty_fails_with_picker_unavailable`).
   Invalid settings (`agents/nonexistent`, `gaming`, excluded required nodes)
   must exit 1 with stderr naming the invalid path and leave HOME (including
   operation logs), the checkout, the env file and the call log unchanged.
@@ -193,6 +203,9 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   (with empty stdout on `--check` match). It runs `resolve` with a branch
   exclusion and checks every node, typed states, reasons, facts, and branch
   counts. Unknown paths and excluded required nodes must fail with `[ERROR]`.
+  It also checks `pick --selection` without a TTY (must exit 1 with
+  `[ERROR]`), `PickerState` unit assertions, and PTY save (exit 0) and
+  cancel (`q`/Ctrl-C -> exit 2 with `[INFO] Selection cancelled`).
   Next, it runs `check` on fixture copies with one fault each, plus a
   `generate links --check` drift fixture where one declared link is missing
   from `config/managed-links.tsv` (must exit 1 and report drift) and
