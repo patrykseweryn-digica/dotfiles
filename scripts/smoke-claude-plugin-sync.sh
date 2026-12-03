@@ -284,6 +284,174 @@ cp "$tmp_dir/provider-marketplaces.json" "${home_dir}/.claude/plugins/known_mark
 
 echo "[INFO] Claude plugin sync smoke test passed"
 
+# Parallel marketplace refresh: bounded concurrency, isolated CLAUDE_CONFIG_DIR,
+# overlapping execution in operation log, single-parent commit, and partial
+# failure preservation.
+(
+    parallel_dir="${tmp_dir}/claude-parallel"
+    p_home="${parallel_dir}/home"
+    p_stubs="${parallel_dir}/stubs"
+    p_manifest="${parallel_dir}/manifest.json"
+    p_op_log="${parallel_dir}/operations.log"
+    p_failures="${parallel_dir}/failures.tsv"
+    p_out="${parallel_dir}/run.log"
+    mkdir -p "${p_home}/.claude/plugins/marketplaces" "$p_stubs" "${parallel_dir}/active"
+    : >"$p_op_log"
+    : >"$p_failures"
+
+    for mp in mp-a mp-b mp-c; do
+        mkdir -p "${p_home}/.claude/plugins/marketplaces/${mp}"
+        printf 'v1\n' >"${p_home}/.claude/plugins/marketplaces/${mp}/version"
+    done
+    cat >"${p_home}/.claude/plugins/known_marketplaces.json" <<JSON
+{
+  "mp-a": {
+    "source": {"source": "github", "repo": "example/mp-a"},
+    "installLocation": "${p_home}/.claude/plugins/marketplaces/mp-a",
+    "lastUpdated": "2026-01-01T00:00:00.000Z"
+  },
+  "mp-b": {
+    "source": {"source": "github", "repo": "example/mp-b"},
+    "installLocation": "${p_home}/.claude/plugins/marketplaces/mp-b",
+    "lastUpdated": "2026-01-01T00:00:00.000Z"
+  },
+  "mp-c": {
+    "source": {"source": "github", "repo": "example/mp-c"},
+    "installLocation": "${p_home}/.claude/plugins/marketplaces/mp-c",
+    "lastUpdated": "2026-01-01T00:00:00.000Z"
+  }
+}
+JSON
+    cat >"$p_manifest" <<'JSON'
+{
+  "codexMarketplaces": {},
+  "codexPlugins": [],
+  "marketplaces": {
+    "mp-a": {"source": "github", "repo": "example/mp-a"},
+    "mp-b": {"source": "github", "repo": "example/mp-b"},
+    "mp-c": {"source": "github", "repo": "example/mp-c"}
+  },
+  "plugins": {}
+}
+JSON
+    printf '#!/bin/bash\nexit 0\n' >"${p_stubs}/codex"
+    cat >"${p_stubs}/claude" <<'STUB'
+#!/bin/bash
+set -eu
+if [[ "$*" != plugin\ marketplace\ update\ * ]]; then
+    exit 0
+fi
+mp="${*: -1}"
+if [ -z "${CLAUDE_CONFIG_DIR:-}" ] || [ "$CLAUDE_CONFIG_DIR" = "$HOME/.claude" ]; then
+    echo "Expected isolated CLAUDE_CONFIG_DIR, got: ${CLAUDE_CONFIG_DIR:-unset}" >&2
+    exit 91
+fi
+active_dir="${PARALLEL_DIR}/active"
+: >"${active_dir}/${mp}"
+count="$(find "$active_dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+printf '%s\n' "$count" >>"${PARALLEL_DIR}/concurrency.log"
+cleanup_active() { rm -f "${active_dir}/${mp}"; }
+trap cleanup_active EXIT
+
+if [ "$mp" = mp-a ] || [ "$mp" = mp-b ]; then
+    : >"${PARALLEL_DIR}/started.${mp}"
+    other="mp-b"
+    [ "$mp" = mp-a ] || other="mp-a"
+    i=0
+    while [ "$i" -lt 100 ]; do
+        if [ -f "${PARALLEL_DIR}/started.${other}" ]; then
+            : >"${PARALLEL_DIR}/overlap.${mp}"
+            break
+        fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+    # Cross a second boundary so started/finished timestamps strictly overlap.
+    sleep 1
+fi
+
+if [ "$mp" = mp-b ]; then
+    printf 'corrupt\n' >"${CLAUDE_CONFIG_DIR}/plugins/marketplaces/${mp}/version"
+    echo "network connection failed: simulated error for mp-b" >&2
+    exit 1
+fi
+
+printf 'v2\n' >"${CLAUDE_CONFIG_DIR}/plugins/marketplaces/${mp}/version"
+known="${CLAUDE_CONFIG_DIR}/plugins/known_marketplaces.json"
+jq --arg mp "$mp" '.[$mp].lastUpdated = "2026-12-03T12:00:00.000Z"' \
+    "$known" >"${known}.next" && mv "${known}.next" "$known"
+STUB
+    chmod +x "${p_stubs}/codex" "${p_stubs}/claude"
+
+    if HOME="$p_home" \
+        PATH="${p_stubs}:${SMOKE_BASE_PATH}" \
+        PLUGIN_MANIFEST="$p_manifest" \
+        CLAUDE_MANIFEST="$p_manifest" \
+        CODEX_PLUGIN_MANIFEST="$p_manifest" \
+        PARALLEL_DIR="$parallel_dir" \
+        MARKETPLACE_REFRESH_LANES=2 \
+        DOTFILES_OPERATION_LOG="$p_op_log" \
+        DOTFILES_OPERATION_FAILURES="$p_failures" \
+        "$DOTFILES_DIR/sync-agents.sh" plugins-update >"$p_out" 2>&1; then
+        cat "$p_out" >&2
+        fail "Parallel Claude marketplace update ignored a failed marketplace"
+    fi
+
+    [ -f "${parallel_dir}/overlap.mp-a" ] && [ -f "${parallel_dir}/overlap.mp-b" ] ||
+        fail "Claude marketplaces did not refresh concurrently"
+    max_active="$(sort -n "${parallel_dir}/concurrency.log" | tail -n 1)"
+    [ "$max_active" -eq 2 ] ||
+        fail "Claude marketplace refresh concurrency was ${max_active}, expected 2"
+
+    for mp in mp-a mp-c; do
+        [ "$(cat "${p_home}/.claude/plugins/marketplaces/${mp}/version")" = v2 ] ||
+            fail "Succeeded Claude marketplace was not committed: $mp"
+        jq -e --arg mp "$mp" --arg loc "${p_home}/.claude/plugins/marketplaces/${mp}" '
+            .[$mp].lastUpdated == "2026-12-03T12:00:00.000Z" and
+            .[$mp].installLocation == $loc
+        ' "${p_home}/.claude/plugins/known_marketplaces.json" >/dev/null ||
+            fail "Succeeded Claude marketplace metadata not merged: $mp"
+    done
+    [ "$(cat "${p_home}/.claude/plugins/marketplaces/mp-b/version")" = v1 ] ||
+        fail "Failed Claude marketplace mutated live checkout"
+    jq -e '.["mp-b"].lastUpdated == "2026-01-01T00:00:00.000Z"' \
+        "${p_home}/.claude/plugins/known_marketplaces.json" >/dev/null ||
+        fail "Failed Claude marketplace mutated known_marketplaces.json"
+
+    grep -F '[ERROR] Claude marketplace mp-b: update failed' "$p_out" >/dev/null ||
+        fail "Parallel Claude refresh lost error header"
+    grep -F 'simulated error for mp-b' "$p_out" >/dev/null ||
+        fail "Parallel Claude refresh lost tool error output"
+    grep -F 'Claude marketplace mp-b' "$p_failures" >/dev/null ||
+        fail "Parallel Claude refresh omitted operation failure record"
+    grep -F 'Refreshed 3 Claude plugin marketplace(s) in ' "$p_out" >/dev/null ||
+        fail "Parallel Claude refresh omitted phase timing in stdout"
+    grep -F 'Claude plugin marketplaces refresh: 3 marketplace(s) (' "$p_op_log" >/dev/null ||
+        fail "Parallel Claude refresh omitted phase timing in operation log"
+
+    awk '
+        /^==> .* Claude marketplace mp-a: update \(started / {
+            end_a = $2
+            if (match($0, /started [^,]+/)) start_a = substr($0, RSTART + 8, RLENGTH - 8)
+        }
+        /^==> .* Claude marketplace mp-b: update \(started / {
+            end_b = $2
+            if (match($0, /started [^,]+/)) start_b = substr($0, RSTART + 8, RLENGTH - 8)
+        }
+        END {
+            exit (start_a != "" && end_a != "" && start_b != "" && end_b != "" &&
+                  start_a < end_b && start_b < end_a) ? 0 : 1
+        }
+    ' "$p_op_log" || {
+        cat "$p_op_log" >&2
+        fail "Claude operation log did not record overlapping marketplace refreshes"
+    }
+    if find "${p_home}/.claude/plugins" -maxdepth 1 -name '.marketplace-refresh.*' | grep .; then
+        fail "Claude marketplace refresh left staging directory behind"
+    fi
+)
+echo "[INFO] Claude parallel marketplace refresh smoke test passed"
+
 # Compare settings by JSON values, preserving ordered arrays.
 (
     export CLAUDE_MANIFEST="${tmp_dir}/empty-manifest.json"

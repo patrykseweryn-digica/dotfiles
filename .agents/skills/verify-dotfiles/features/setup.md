@@ -98,6 +98,13 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   Staging must fail and name both paths. Upstream repositories can hold two
   copies of one skill, for example `cursor/plugins` pstack.
   `./sync-agents.sh skills-preflight` checks every real entry.
+- **Plugin marketplace refresh.** Run `bash scripts/smoke-claude-plugin-sync.sh`
+  and `bash scripts/smoke-codex-plugin-sync.sh`. Both verify bounded parallel
+  marketplace refreshes under `plugins-update` with isolated per-marketplace
+  staging (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`), single-parent state commits,
+  overlapping timestamps and phase timing in the operation log, and preservation
+  of succeeded marketplace results and failure diagnostics when one marketplace
+  fails.
 - **Sync internals.** Run `bash scripts/smoke-agent-sync-interface.sh`.
   Pull previews, cancellation/conflicts and direct adapter entries are
   exercised without importing or replacing live user preferences.

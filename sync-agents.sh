@@ -50,9 +50,12 @@ source "${DOTFILES_DIR}/scripts/operation.sh"
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
 QUIET=false
+MARKETPLACE_REFRESH_LANES="${MARKETPLACE_REFRESH_LANES:-4}"
 # Set by prepare_selected_agent_inventories.
 AGENT_FILTER_TMPDIR=""
 AGENT_EXCLUDED_FILE=""
+# Set during parallel marketplace refreshes.
+MARKETPLACE_REFRESH_TMPDIR=""
 # Agent runtimes that shared steps (MCP, skills, plugins) write to: name,
 # label, and the install tree harness each needs. Codex, Cursor CLI and
 # Grok Build read skills from ~/.agents/skills, which belongs to
@@ -64,7 +67,7 @@ pi Pi agents/harness/pi'
 # this in prepare_selected_agent_inventories; export, pull and preflight
 # commands see all runtimes.
 AGENT_RUNTIMES="codex claude pi"
-trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"}' EXIT
+trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"}' EXIT
 STAGED_SKILLS_ROOT=""
 STAGED_SKILLS_HOME=""
 STAGED_SKILL_LOCK=""
@@ -1686,29 +1689,130 @@ cmd_codex_plugins_export() {
     cmd_codex_remote_plugins_export
 }
 
-run_codex_marketplace_upgrade() {
-    local marketplace="$1" staging before after result=0 path
-    shift
-    staging="${CODEX_HOME}/.tmp/marketplaces/.staging"
-    before="$(mktemp)"
-    after="$(mktemp)"
-    if [ -d "$staging" ]; then
-        find "$staging" -mindepth 1 -maxdepth 1 -type d \
-            -name 'marketplace-upgrade-*' -print | sort >"$before"
+marketplace_refresh_lanes() {
+    local lanes="${MARKETPLACE_REFRESH_LANES:-4}"
+    case "$lanes" in
+    '' | *[!0-9]* | 0*) lanes=4 ;;
+    esac
+    printf '%s\n' "$lanes"
+}
+
+# Run WORKER <work_root>/<index> for indices 1..COUNT across at most LANES
+# concurrent subshells. Every item runs even when an earlier item fails.
+run_marketplace_lanes() {
+    local work_root="$1" count="$2" worker="$3"
+    local lanes lane pid lane_pids="" status=0
+    lanes="$(marketplace_refresh_lanes)"
+    [ "$count" -gt 0 ] || return 0
+    lane=1
+    while [ "$lane" -le "$lanes" ] && [ "$lane" -le "$count" ]; do
+        (
+            local index=1 claim
+            while [ "$index" -le "$count" ]; do
+                claim="${work_root}/${index}/claimed"
+                if (set -C && : >"$claim") 2>/dev/null; then
+                    "$worker" "${work_root}/${index}" || true
+                fi
+                index=$((index + 1))
+            done
+        ) &
+        lane_pids="${lane_pids} $!"
+        lane=$((lane + 1))
+    done
+    for pid in $lane_pids; do
+        wait "$pid" || status=1
+    done
+    return "$status"
+}
+
+# Replace TARGET directory with SOURCE directory safely. If moving SOURCE into
+# TARGET fails, restore the previous TARGET from BACKUP.
+replace_directory_from_stage() {
+    local source_dir="$1" target_dir="$2" backup_dir="$3"
+    local had_target=false
+
+    mkdir -p "$(dirname "$target_dir")" || return 1
+    if [ -e "$target_dir" ] || [ -L "$target_dir" ]; then
+        mv "$target_dir" "$backup_dir" || return 1
+        had_target=true
+    fi
+    if ! mv "$source_dir" "$target_dir"; then
+        if [ "$had_target" = true ]; then
+            mv "$backup_dir" "$target_dir" || true
+        fi
+        return 1
+    fi
+    if [ "$had_target" = true ]; then
+        rm -rf "$backup_dir" || true
+    fi
+}
+
+# Replay one finished marketplace worker's buffered logs and diagnostics in the
+# parent process so no two workers write shared logs or failure records at once.
+replay_marketplace_item_logs() {
+    local item_dir="$1" log log_dir
+    if [ -s "${item_dir}/operation.log" ]; then
+        log="$(operation_log_path)"
+        case "$log" in
+        */*) log_dir="${log%/*}/" ;;
+        *) log_dir=./ ;;
+        esac
+        if [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null; then
+            cat "${item_dir}/operation.log" >>"$log" 2>/dev/null || true
+        fi
+    fi
+    if [ -n "${DOTFILES_OPERATION_FAILURES:-}" ] &&
+        [ -s "${item_dir}/failures.tsv" ]; then
+        cat "${item_dir}/failures.tsv" >>"$DOTFILES_OPERATION_FAILURES" 2>/dev/null || true
+    fi
+    [ ! -s "${item_dir}/stdout" ] || cat "${item_dir}/stdout"
+    [ ! -s "${item_dir}/stderr" ] || cat "${item_dir}/stderr" >&2
+}
+
+stage_codex_marketplace_refresh_item() {
+    local item_dir="$1" marketplace sparse_paths copy_from="" staged_mp
+    local result=0
+    local -a upgrade_args
+
+    marketplace="$(cat "${item_dir}/name")" || {
+        printf '1\n' >"${item_dir}/status"
+        return 1
+    }
+    sparse_paths="$(cat "${item_dir}/sparse_paths")" || {
+        printf '1\n' >"${item_dir}/status"
+        return 1
+    }
+    if [ -f "${item_dir}/copy_from" ]; then
+        copy_from="$(cat "${item_dir}/copy_from")"
+    fi
+    if [ -n "$copy_from" ] && [ -d "$copy_from" ]; then
+        staged_mp="${item_dir}/codex_home/.tmp/marketplaces/${marketplace}"
+        mkdir -p "$(dirname "$staged_mp")" || {
+            printf '[ERROR] Failed to stage Codex marketplace: %s\n' \
+                "$marketplace" >"${item_dir}/stderr"
+            printf '1\n' >"${item_dir}/status"
+            return 1
+        }
+        cp -a "$copy_from" "$staged_mp" || {
+            printf '[ERROR] Failed to copy Codex marketplace for staging: %s\n' \
+                "$marketplace" >"${item_dir}/stderr"
+            printf '1\n' >"${item_dir}/status"
+            return 1
+        }
     fi
 
-    operation_run "Codex marketplace $marketplace" upgrade install -- \
-        codex "$@" || result=$?
-    if [ "$result" -ne 0 ] && [ -d "$staging" ]; then
-        find "$staging" -mindepth 1 -maxdepth 1 -type d \
-            -name 'marketplace-upgrade-*' -print | sort >"$after"
-        while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            rm -rf -- "$path" ||
-                echo "[WARN] Could not remove failed marketplace staging: $path" >&2
-        done < <(comm -13 "$before" "$after")
+    upgrade_args=(plugin marketplace upgrade "$marketplace")
+    if [ "$sparse_paths" != '[]' ]; then
+        upgrade_args+=(--config \
+            "marketplaces.${marketplace}.sparse_paths=${sparse_paths}")
     fi
-    rm -f "$before" "$after"
+
+    DOTFILES_OPERATION_LOG_SINK="${item_dir}/operation.log" \
+    DOTFILES_OPERATION_FAILURES="${item_dir}/failures.tsv" \
+    operation_run "Codex marketplace $marketplace" upgrade install -- \
+        env CODEX_HOME="${item_dir}/codex_home" codex "${upgrade_args[@]}" \
+        >"${item_dir}/stdout" 2>"${item_dir}/stderr" || result=$?
+    printf '%s\n' "$result" >"${item_dir}/status"
     return "$result"
 }
 
@@ -1867,27 +1971,97 @@ cmd_codex_plugins_update() {
     read_codex_plugin_state >/dev/null || return 1
     read_codex_marketplace_state >/dev/null || return 1
 
-    local marketplace sparse_paths failed=false
-    local -a upgrade_args
+    local refresh_root marketplace sparse_paths item_dir
+    local count=0 index item_status phase_started phase_elapsed
+    local live_mp staged_mp staged_cache failed=false
+
+    if [ -d "${CODEX_HOME}/.tmp" ]; then
+        refresh_root="$(mktemp -d "${CODEX_HOME}/.tmp/marketplace-refresh.XXXXXX")" || return 1
+    elif [ -d "$CODEX_HOME" ]; then
+        refresh_root="$(mktemp -d "${CODEX_HOME}/.marketplace-refresh.XXXXXX")" || return 1
+    else
+        refresh_root="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-codex-marketplaces.XXXXXX")" || return 1
+    fi
+    MARKETPLACE_REFRESH_TMPDIR="$refresh_root"
+
     while IFS= read -r marketplace; do
         [ -n "$marketplace" ] || continue
-        log_info "Updating Codex plugin marketplace: $marketplace"
         sparse_paths="$(jq -c --arg name "$marketplace" \
             '.codexMarketplaceSparsePaths[$name] // []' \
             "$CODEX_PLUGIN_MANIFEST")" || {
             failed=true
             continue
         }
-        upgrade_args=(plugin marketplace upgrade "$marketplace")
-        if [ "$sparse_paths" != '[]' ]; then
-            upgrade_args+=(--config \
-                "marketplaces.${marketplace}.sparse_paths=${sparse_paths}")
+        count=$((count + 1))
+        item_dir="${refresh_root}/${count}"
+        mkdir -p "${item_dir}/codex_home" || {
+            rm -rf "$refresh_root"
+            MARKETPLACE_REFRESH_TMPDIR=""
+            return 1
+        }
+        printf '%s\n' "$marketplace" >"${item_dir}/name"
+        printf '%s\n' "$sparse_paths" >"${item_dir}/sparse_paths"
+        if [ -f "${CODEX_HOME}/config.toml" ]; then
+            cp "${CODEX_HOME}/config.toml" "${item_dir}/codex_home/config.toml" || {
+                rm -rf "$refresh_root"
+                MARKETPLACE_REFRESH_TMPDIR=""
+                return 1
+            }
         fi
-        run_codex_marketplace_upgrade "$marketplace" "${upgrade_args[@]}" ||
-            failed=true
+        live_mp="${CODEX_HOME}/.tmp/marketplaces/${marketplace}"
+        if [ -d "$live_mp" ]; then
+            printf '%s\n' "$live_mp" >"${item_dir}/copy_from"
+        fi
     done < <(jq -r '.codexMarketplaces // {} | keys[]' \
         "$CODEX_PLUGIN_MANIFEST")
 
+    if [ "$count" -gt 0 ]; then
+        phase_started=$SECONDS
+        run_marketplace_lanes "$refresh_root" "$count" \
+            stage_codex_marketplace_refresh_item || failed=true
+
+        # One parent process commits logs and staged Codex state after all lanes finish.
+        index=1
+        while [ "$index" -le "$count" ]; do
+            item_dir="${refresh_root}/${index}"
+            marketplace="$(cat "${item_dir}/name")"
+            log_info "Updating Codex plugin marketplace: $marketplace"
+            replay_marketplace_item_logs "$item_dir"
+            item_status=1
+            [ ! -f "${item_dir}/status" ] || item_status="$(cat "${item_dir}/status")"
+            if [ "$item_status" -ne 0 ]; then
+                failed=true
+            else
+                staged_mp="${item_dir}/codex_home/.tmp/marketplaces/${marketplace}"
+                if [ -d "$staged_mp" ]; then
+                    replace_directory_from_stage "$staged_mp" \
+                        "${CODEX_HOME}/.tmp/marketplaces/${marketplace}" \
+                        "${item_dir}/backup-marketplace" || {
+                        echo "[ERROR] Failed to commit Codex marketplace: $marketplace" >&2
+                        failed=true
+                    }
+                fi
+                staged_cache="${item_dir}/codex_home/plugins/cache/${marketplace}"
+                if [ -d "$staged_cache" ]; then
+                    replace_directory_from_stage "$staged_cache" \
+                        "${CODEX_HOME}/plugins/cache/${marketplace}" \
+                        "${item_dir}/backup-cache" || {
+                        echo "[ERROR] Failed to commit Codex plugin cache: $marketplace" >&2
+                        failed=true
+                    }
+                fi
+            fi
+            index=$((index + 1))
+        done
+
+        phase_elapsed=$((SECONDS - phase_started))
+        log_info "Refreshed ${count} Codex plugin marketplace(s) in ${phase_elapsed} s"
+        operation_log_note \
+            "Codex plugin marketplaces refresh: ${count} marketplace(s) (${phase_elapsed} s)"
+    fi
+
+    rm -rf "$refresh_root"
+    MARKETPLACE_REFRESH_TMPDIR=""
     [ "$failed" = false ]
 }
 
@@ -3167,6 +3341,43 @@ try_claude_plugin_update() {
     fi
 }
 
+stage_claude_marketplace_refresh_item() {
+    local item_dir="$1" marketplace copy_from="" staged_loc
+    local result=0
+
+    marketplace="$(cat "${item_dir}/name")" || {
+        printf '1\n' >"${item_dir}/status"
+        return 1
+    }
+    staged_loc="${item_dir}/claude_dir/plugins/marketplaces/${marketplace}"
+    if [ -f "${item_dir}/copy_from" ]; then
+        copy_from="$(cat "${item_dir}/copy_from")"
+    fi
+    if [ -n "$copy_from" ] && [ -d "$copy_from" ]; then
+        mkdir -p "$(dirname "$staged_loc")" || {
+            printf '[ERROR] Failed to stage Claude marketplace: %s\n' \
+                "$marketplace" >"${item_dir}/stderr"
+            printf '1\n' >"${item_dir}/status"
+            return 1
+        }
+        cp -a "$copy_from" "$staged_loc" || {
+            printf '[ERROR] Failed to copy Claude marketplace for staging: %s\n' \
+                "$marketplace" >"${item_dir}/stderr"
+            printf '1\n' >"${item_dir}/status"
+            return 1
+        }
+    fi
+
+    DOTFILES_OPERATION_LOG_SINK="${item_dir}/operation.log" \
+    DOTFILES_OPERATION_FAILURES="${item_dir}/failures.tsv" \
+    operation_run "Claude marketplace $marketplace" update fetch -- \
+        env CLAUDECODE='' CLAUDE_CONFIG_DIR="${item_dir}/claude_dir" \
+        claude plugin marketplace update "$marketplace" \
+        >"${item_dir}/stdout" 2>"${item_dir}/stderr" || result=$?
+    printf '%s\n' "$result" >"${item_dir}/status"
+    return "$result"
+}
+
 cmd_claude_plugins_update() {
     validate_plugin_manifest "$CLAUDE_MANIFEST" || return 1
     command -v claude >/dev/null 2>&1 || {
@@ -3177,14 +3388,173 @@ cmd_claude_plugins_update() {
     repair_claude_plugin_providers || return 1
     check_claude_plugin_providers || return 1
 
-    local marketplace failed=false
+    local known_mp="${HOME}/.claude/plugins/known_marketplaces.json"
+    local live_mp_root="${HOME}/.claude/plugins/marketplaces"
+    local refresh_root marketplace item_dir live_loc staged_loc target_loc
+    local staged_known merged_known merged_updates
+    local count=0 index item_status phase_started phase_elapsed
+    local failed=false
+
+    if [ -d "${HOME}/.claude/plugins" ]; then
+        refresh_root="$(mktemp -d "${HOME}/.claude/plugins/.marketplace-refresh.XXXXXX")" || return 1
+    else
+        refresh_root="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-claude-marketplaces.XXXXXX")" || return 1
+    fi
+    MARKETPLACE_REFRESH_TMPDIR="$refresh_root"
+
     while IFS= read -r marketplace; do
         [ -n "$marketplace" ] || continue
-        log_info "Updating Claude plugin marketplace: $marketplace"
-        operation_run "Claude marketplace $marketplace" update fetch -- \
-            env CLAUDECODE='' claude plugin marketplace update "$marketplace" ||
-            failed=true
+        count=$((count + 1))
+        item_dir="${refresh_root}/${count}"
+        mkdir -p "${item_dir}/claude_dir/plugins/marketplaces" || {
+            rm -rf "$refresh_root"
+            MARKETPLACE_REFRESH_TMPDIR=""
+            return 1
+        }
+        printf '%s\n' "$marketplace" >"${item_dir}/name"
+        staged_loc="${item_dir}/claude_dir/plugins/marketplaces/${marketplace}"
+        staged_known="${item_dir}/claude_dir/plugins/known_marketplaces.json"
+        if [ -f "$known_mp" ] &&
+            jq -e --arg mp "$marketplace" 'has($mp)' "$known_mp" >/dev/null; then
+            live_loc="$(jq -r --arg mp "$marketplace" \
+                '.[$mp].installLocation // empty' "$known_mp")"
+            printf '%s\n' "$live_loc" >"${item_dir}/live_install_location"
+            jq --arg mp "$marketplace" --arg loc "$staged_loc" '
+                {
+                    ($mp): (
+                        .[$mp] |
+                        if has("installLocation") then
+                            .installLocation = $loc
+                        else
+                            .
+                        end
+                    )
+                }
+            ' "$known_mp" >"$staged_known" || {
+                rm -rf "$refresh_root"
+                MARKETPLACE_REFRESH_TMPDIR=""
+                return 1
+            }
+            if [ -n "$live_loc" ] && [ -d "$live_loc" ]; then
+                printf '%s\n' "$live_loc" >"${item_dir}/copy_from"
+            fi
+        else
+            printf '{}\n' >"$staged_known"
+        fi
     done < <(jq -r '.marketplaces // {} | keys[]' "$CLAUDE_MANIFEST")
+
+    if [ "$count" -gt 0 ]; then
+        phase_started=$SECONDS
+        run_marketplace_lanes "$refresh_root" "$count" \
+            stage_claude_marketplace_refresh_item || failed=true
+
+        # One parent process commits logs, marketplace directories, and
+        # known_marketplaces.json after all lanes finish.
+        merged_updates="${refresh_root}/merged-updates.jsonl"
+        : >"$merged_updates"
+        index=1
+        while [ "$index" -le "$count" ]; do
+            item_dir="${refresh_root}/${index}"
+            marketplace="$(cat "${item_dir}/name")"
+            log_info "Updating Claude plugin marketplace: $marketplace"
+            replay_marketplace_item_logs "$item_dir"
+            item_status=1
+            [ ! -f "${item_dir}/status" ] || item_status="$(cat "${item_dir}/status")"
+            if [ "$item_status" -ne 0 ]; then
+                failed=true
+            else
+                live_loc=""
+                [ ! -f "${item_dir}/live_install_location" ] ||
+                    live_loc="$(cat "${item_dir}/live_install_location")"
+                staged_loc="${item_dir}/claude_dir/plugins/marketplaces/${marketplace}"
+                target_loc="${live_loc:-${live_mp_root}/${marketplace}}"
+                if [ -d "$staged_loc" ]; then
+                    if ! replace_directory_from_stage "$staged_loc" "$target_loc" \
+                        "${item_dir}/backup-marketplace"; then
+                        echo "[ERROR] Failed to commit Claude marketplace: $marketplace" >&2
+                        failed=true
+                        index=$((index + 1))
+                        continue
+                    fi
+                fi
+                staged_known="${item_dir}/claude_dir/plugins/known_marketplaces.json"
+                if [ -f "$staged_known" ] &&
+                    jq -e --arg mp "$marketplace" 'has($mp)' "$staged_known" >/dev/null; then
+                    jq -c --arg mp "$marketplace" --arg live "$live_loc" \
+                        --arg staged "$staged_loc" --arg target "$target_loc" '
+                        {
+                            ($mp): (
+                                .[$mp] |
+                                if has("installLocation") and
+                                   ($live != "" or .installLocation == $staged) then
+                                    .installLocation = $target
+                                else
+                                    .
+                                end
+                            )
+                        }
+                    ' "$staged_known" >>"$merged_updates" || {
+                        echo "[ERROR] Failed to read refreshed Claude marketplace metadata: $marketplace" >&2
+                        failed=true
+                    }
+                fi
+            fi
+            index=$((index + 1))
+        done
+
+        if [ -s "$merged_updates" ]; then
+            mkdir -p "$(dirname "$known_mp")" || {
+                rm -rf "$refresh_root"
+                MARKETPLACE_REFRESH_TMPDIR=""
+                return 1
+            }
+            merged_known="$(mktemp "${known_mp}.XXXXXX")" || {
+                rm -rf "$refresh_root"
+                MARKETPLACE_REFRESH_TMPDIR=""
+                return 1
+            }
+            if [ -f "$known_mp" ]; then
+                if jq -s '.[0] + (.[1:] | add // {})' \
+                    "$known_mp" "$merged_updates" >"$merged_known"; then
+                    if ! jq -ne --slurpfile current "$known_mp" \
+                        --slurpfile next "$merged_known" \
+                        '$current[0] == $next[0]' >/dev/null; then
+                        mv "$merged_known" "$known_mp" || {
+                            rm -f "$merged_known"
+                            echo "[ERROR] Failed to update $known_mp" >&2
+                            failed=true
+                        }
+                    else
+                        rm -f "$merged_known"
+                    fi
+                else
+                    rm -f "$merged_known"
+                    echo "[ERROR] Failed to merge $known_mp" >&2
+                    failed=true
+                fi
+            else
+                if jq -s 'add // {}' "$merged_updates" >"$merged_known"; then
+                    mv "$merged_known" "$known_mp" || {
+                        rm -f "$merged_known"
+                        echo "[ERROR] Failed to write $known_mp" >&2
+                        failed=true
+                    }
+                else
+                    rm -f "$merged_known"
+                    echo "[ERROR] Failed to render $known_mp" >&2
+                    failed=true
+                fi
+            fi
+        fi
+
+        phase_elapsed=$((SECONDS - phase_started))
+        log_info "Refreshed ${count} Claude plugin marketplace(s) in ${phase_elapsed} s"
+        operation_log_note \
+            "Claude plugin marketplaces refresh: ${count} marketplace(s) (${phase_elapsed} s)"
+    fi
+
+    rm -rf "$refresh_root"
+    MARKETPLACE_REFRESH_TMPDIR=""
 
     local installed_json="${HOME}/.claude/plugins/installed_plugins.json"
     if [ ! -f "$installed_json" ]; then

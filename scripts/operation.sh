@@ -192,9 +192,23 @@ operation_record_failure() {
         >>"$DOTFILES_OPERATION_FAILURES" 2>/dev/null || true
 }
 
+# Append one timestamped summary line to the shared operation log.
+operation_log_note() {
+    local log log_dir
+    log="$(operation_log_path)"
+    case "$log" in
+    */*) log_dir="${log%/*}/" ;;
+    *) log_dir=./ ;;
+    esac
+    if [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null; then
+        printf '==> %s %s\n' "$(operation_timestamp)" "$*" >>"$log" 2>/dev/null || true
+    fi
+}
+
 operation_run() {
     local element="$1" operation="$2" class="$3" keep_stdout=false
-    local optional=false limit log log_dir work output cleaned marker started
+    local optional=false limit log log_sink log_dir work output cleaned marker
+    local started started_at
     local status=0 command_pid watchdog_pid stopped="" diagnosis cause next
     local report=false
 
@@ -217,6 +231,7 @@ operation_run() {
         return 2
     }
     log="$(operation_log_path)"
+    log_sink="${DOTFILES_OPERATION_LOG_SINK:-$log}"
     work="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-operation.XXXXXX")" || {
         echo "[ERROR] ${element}: failed to create an operation directory" >&2
         return 1
@@ -230,6 +245,7 @@ operation_run() {
     cleaned="${work}/cleaned"
     marker="${work}/timed-out"
     started=$SECONDS
+    started_at="$(operation_timestamp)"
 
     {
         if [ "$keep_stdout" = true ]; then
@@ -272,21 +288,21 @@ operation_run() {
             : >"$cleaned"
     fi
     # Expansion instead of dirname saves a process per operation.
-    case "$log" in
-    */*) log_dir="${log%/*}/" ;;
+    case "$log_sink" in
+    */*) log_dir="${log_sink%/*}/" ;;
     *) log_dir=./ ;;
     esac
     if [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null; then
         {
-            printf '==> %s %s: %s (exit %s, %s s)\n' \
+            printf '==> %s %s: %s (started %s, exit %s, %s s)\n' \
                 "$(operation_timestamp)" "$element" "$operation" \
-                "$status" "$((SECONDS - started))"
+                "$started_at" "$status" "$((SECONDS - started))"
             if [ "$report" = true ]; then
                 cat "$cleaned"
             else
                 operation_clean_output "$output"
             fi
-        } >>"$log" 2>/dev/null || true
+        } >>"$log_sink" 2>/dev/null || true
     fi
 
     if [ "$report" = true ]; then

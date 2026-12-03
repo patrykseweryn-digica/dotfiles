@@ -488,3 +488,172 @@ done
 cp "$tmp_dir/provider-manifest.json" "$manifest"
 
 echo "[INFO] Codex plugin sync smoke test passed"
+
+# Parallel marketplace refresh: bounded concurrency, isolated CODEX_HOME,
+# overlapping execution in operation log, single-parent commit, and partial
+# failure preservation.
+(
+    parallel_dir="${tmp_dir}/codex-parallel"
+    p_home="${parallel_dir}/home"
+    p_codex_home="${p_home}/.codex"
+    p_stubs="${parallel_dir}/stubs"
+    p_manifest="${parallel_dir}/manifest.json"
+    p_plugins="${parallel_dir}/plugins.json"
+    p_markets="${parallel_dir}/marketplaces.json"
+    p_op_log="${parallel_dir}/operations.log"
+    p_failures="${parallel_dir}/failures.tsv"
+    p_out="${parallel_dir}/run.log"
+    mkdir -p "${p_codex_home}/.tmp/marketplaces" "${p_codex_home}/plugins/cache" \
+        "$p_stubs" "${parallel_dir}/active"
+    : >"$p_op_log"
+    : >"$p_failures"
+    printf '[marketplaces.mp-a]\nsource_type = "git"\n' >"${p_codex_home}/config.toml"
+
+    for mp in mp-a mp-b mp-c; do
+        mkdir -p "${p_codex_home}/.tmp/marketplaces/${mp}" \
+            "${p_codex_home}/plugins/cache/${mp}"
+        printf 'v1\n' >"${p_codex_home}/.tmp/marketplaces/${mp}/version"
+        printf 'v1\n' >"${p_codex_home}/plugins/cache/${mp}/ver"
+    done
+    printf '{"installed":[]}\n' >"$p_plugins"
+    cat >"$p_markets" <<'JSON'
+{
+  "marketplaces": [
+    {"name": "mp-a", "marketplaceSource": {"sourceType": "git", "source": "https://example.test/mp-a.git"}},
+    {"name": "mp-b", "marketplaceSource": {"sourceType": "git", "source": "https://example.test/mp-b.git"}},
+    {"name": "mp-c", "marketplaceSource": {"sourceType": "git", "source": "https://example.test/mp-c.git"}}
+  ]
+}
+JSON
+    cat >"$p_manifest" <<'JSON'
+{
+  "codexMarketplaces": {
+    "mp-a": "https://example.test/mp-a.git",
+    "mp-b": "https://example.test/mp-b.git",
+    "mp-c": "https://example.test/mp-c.git"
+  },
+  "codexPlugins": [],
+  "marketplaces": {},
+  "plugins": {}
+}
+JSON
+    printf '#!/bin/bash\nexit 0\n' >"${p_stubs}/claude"
+    cat >"${p_stubs}/codex" <<'STUB'
+#!/bin/bash
+set -eu
+if [[ "$*" != plugin\ marketplace\ upgrade\ * ]]; then
+    exit 0
+fi
+mp="$4"
+if [ -z "${CODEX_HOME:-}" ] || [ "$CODEX_HOME" = "$LIVE_CODEX_HOME" ]; then
+    echo "Expected isolated CODEX_HOME, got: ${CODEX_HOME:-unset}" >&2
+    exit 91
+fi
+[ -f "${CODEX_HOME}/config.toml" ] || {
+    echo "Isolated CODEX_HOME missing config.toml" >&2
+    exit 92
+}
+active_dir="${PARALLEL_DIR}/active"
+: >"${active_dir}/${mp}"
+count="$(find "$active_dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+printf '%s\n' "$count" >>"${PARALLEL_DIR}/concurrency.log"
+cleanup_active() { rm -f "${active_dir}/${mp}"; }
+trap cleanup_active EXIT
+
+if [ "$mp" = mp-a ] || [ "$mp" = mp-b ]; then
+    : >"${PARALLEL_DIR}/started.${mp}"
+    other="mp-b"
+    [ "$mp" = mp-a ] || other="mp-a"
+    i=0
+    while [ "$i" -lt 100 ]; do
+        if [ -f "${PARALLEL_DIR}/started.${other}" ]; then
+            : >"${PARALLEL_DIR}/overlap.${mp}"
+            break
+        fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+    # Cross a second boundary so started/finished timestamps strictly overlap.
+    sleep 1
+fi
+
+if [ "$mp" = mp-b ]; then
+    printf 'corrupt\n' >"${CODEX_HOME}/.tmp/marketplaces/${mp}/version"
+    echo "network connection failed: simulated codex error for mp-b" >&2
+    exit 1
+fi
+
+mkdir -p "${CODEX_HOME}/.tmp/marketplaces/${mp}" "${CODEX_HOME}/plugins/cache/${mp}"
+printf 'v2\n' >"${CODEX_HOME}/.tmp/marketplaces/${mp}/version"
+printf 'v2\n' >"${CODEX_HOME}/plugins/cache/${mp}/ver"
+STUB
+    chmod +x "${p_stubs}/codex" "${p_stubs}/claude"
+
+    if HOME="$p_home" \
+        CODEX_HOME="$p_codex_home" \
+        LIVE_CODEX_HOME="$p_codex_home" \
+        PATH="${p_stubs}:${SMOKE_BASE_PATH}" \
+        PLUGIN_MANIFEST="$p_manifest" \
+        CLAUDE_MANIFEST="$p_manifest" \
+        CODEX_PLUGIN_MANIFEST="$p_manifest" \
+        CODEX_PLUGIN_LIST_FILE="$p_plugins" \
+        CODEX_MARKETPLACE_LIST_FILE="$p_markets" \
+        PARALLEL_DIR="$parallel_dir" \
+        MARKETPLACE_REFRESH_LANES=2 \
+        DOTFILES_OPERATION_LOG="$p_op_log" \
+        DOTFILES_OPERATION_FAILURES="$p_failures" \
+        "$DOTFILES_DIR/sync-agents.sh" plugins-update >"$p_out" 2>&1; then
+        cat "$p_out" >&2
+        fail "Parallel Codex marketplace update ignored a failed marketplace"
+    fi
+
+    [ -f "${parallel_dir}/overlap.mp-a" ] && [ -f "${parallel_dir}/overlap.mp-b" ] ||
+        fail "Codex marketplaces did not refresh concurrently"
+    max_active="$(sort -n "${parallel_dir}/concurrency.log" | tail -n 1)"
+    [ "$max_active" -eq 2 ] ||
+        fail "Codex marketplace refresh concurrency was ${max_active}, expected 2"
+
+    for mp in mp-a mp-c; do
+        [ "$(cat "${p_codex_home}/.tmp/marketplaces/${mp}/version")" = v2 ] ||
+            fail "Succeeded Codex marketplace was not committed: $mp"
+        [ "$(cat "${p_codex_home}/plugins/cache/${mp}/ver")" = v2 ] ||
+            fail "Succeeded Codex plugin cache was not committed: $mp"
+    done
+    [ "$(cat "${p_codex_home}/.tmp/marketplaces/mp-b/version")" = v1 ] ||
+        fail "Failed Codex marketplace mutated live checkout"
+    [ "$(cat "${p_codex_home}/plugins/cache/mp-b/ver")" = v1 ] ||
+        fail "Failed Codex marketplace mutated live plugin cache"
+
+    grep -F '[ERROR] Codex marketplace mp-b: upgrade failed' "$p_out" >/dev/null ||
+        fail "Parallel Codex refresh lost error header"
+    grep -F 'simulated codex error for mp-b' "$p_out" >/dev/null ||
+        fail "Parallel Codex refresh lost tool error output"
+    grep -F 'Codex marketplace mp-b' "$p_failures" >/dev/null ||
+        fail "Parallel Codex refresh omitted operation failure record"
+    grep -F 'Refreshed 3 Codex plugin marketplace(s) in ' "$p_out" >/dev/null ||
+        fail "Parallel Codex refresh omitted phase timing in stdout"
+    grep -F 'Codex plugin marketplaces refresh: 3 marketplace(s) (' "$p_op_log" >/dev/null ||
+        fail "Parallel Codex refresh omitted phase timing in operation log"
+
+    awk '
+        /^==> .* Codex marketplace mp-a: upgrade \(started / {
+            end_a = $2
+            if (match($0, /started [^,]+/)) start_a = substr($0, RSTART + 8, RLENGTH - 8)
+        }
+        /^==> .* Codex marketplace mp-b: upgrade \(started / {
+            end_b = $2
+            if (match($0, /started [^,]+/)) start_b = substr($0, RSTART + 8, RLENGTH - 8)
+        }
+        END {
+            exit (start_a != "" && end_a != "" && start_b != "" && end_b != "" &&
+                  start_a < end_b && start_b < end_a) ? 0 : 1
+        }
+    ' "$p_op_log" || {
+        cat "$p_op_log" >&2
+        fail "Codex operation log did not record overlapping marketplace refreshes"
+    }
+    if find "${p_codex_home}/.tmp" -maxdepth 1 -name 'marketplace-refresh.*' | grep .; then
+        fail "Codex marketplace refresh left staging directory behind"
+    fi
+)
+echo "[INFO] Codex parallel marketplace refresh smoke test passed"
