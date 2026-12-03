@@ -28,7 +28,7 @@ GROUPS = """scripts/groups.sh scripts/install-tree.py config/install-tree.toml
     .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json"""
 INSTALL_TREE_PACKAGE = "scripts/install_tree/*.py"
 NODE = f"{OPERATION} bootstrap.d/07-node.sh config/mise/config.toml"
-INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh scripts/work-identity.sh {GROUPS}"
+INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
 AGENT_TOOLS = (
     f"{OPERATION} scripts/agent-tools.sh bootstrap.d/05-tools.sh {GROUPS}"
 )
@@ -44,7 +44,7 @@ SYNC_TEMPLATES = (
 )
 LINKS = "config/managed-links.tsv .agents/AGENTS.md"
 MANAGED_LINK_HOOKS = {"install-dotfiles-smoke", "doctor-smoke", "install-groups-smoke"}
-PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh {GROUPS}"
+PLANNERS = f"{NODE} justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
 
 INPUTS = {
     "tool-plan-smoke": f"""{HOST} {NODE} scripts/smoke-tool-plan.sh scripts/core-tools.sh
@@ -67,7 +67,9 @@ INPUTS = {
     "herdr-hook-smoke": f"""{HOST} scripts/smoke-herdr-hook.sh bootstrap.d/05-tools.sh
         config/claude/settings.json scripts/claude-herdr-hook.jq""",
     "ssh-config-smoke": f"{HOST} {GROUPS} scripts/smoke-ssh-config.sh ssh.sh config/ssh/config config/ssh/work.conf",
-    "macos-apps-smoke": "scripts/smoke-macos-apps.sh bootstrap.d/10-macos-apps.sh Brewfile config/Code/extensions.txt",
+    "macos-apps-smoke": f"""{HOST} {OPERATION} {GROUPS} {INSTALL_TREE_PACKAGE}
+        scripts/smoke-macos-apps.sh scripts/apps.sh bootstrap.d/10-macos-apps.sh
+        Brewfile config/linux-apps.json config/Code/extensions.txt""",
     "codex-plugin-sync-smoke": f"""{HOST} {SYNC} {SYNC_TEMPLATES} scripts/smoke-codex-plugin-sync.sh
         .agents/mcp-servers.json .agents/plugin-manifest.json""",
     "plugin-install-smoke": f"""{HOST} {INSTALL} {SYNC} {AGENT_DATA} {PI_RESOURCES}
@@ -88,7 +90,7 @@ INPUTS = {
         config/codex/settings.toml config/pi/*.json""",
     "operation-smoke": f"{OPERATION} scripts/smoke-operation.sh",
     "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
-        {GROUPS} scripts/sync-local.sh scripts/update-local.sh""",
+        {GROUPS} scripts/apps.sh config/linux-apps.json scripts/sync-local.sh scripts/update-local.sh""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
         Makefile ssh.sh config/ssh/config config/ssh/work.conf
         scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
@@ -106,7 +108,8 @@ INPUTS = {
         {INSTALL_TREE_PACKAGE} justfile Makefile""",
     "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py
         scripts/install_tree/*.py
-        config/install-tree.toml config/managed-links.tsv Brewfile .agents/tool-versions.json
+        config/install-tree.toml config/managed-links.tsv Brewfile config/linux-apps.json
+        .agents/tool-versions.json
         .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json""",
     "picker-boundary-check": """scripts/check-install-tree-contract.py
         scripts/install_tree/*.py""",

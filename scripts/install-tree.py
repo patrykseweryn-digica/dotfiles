@@ -284,6 +284,8 @@ def resolved_payload(resolved):
             entry["tools"] = list(resolution.node.tools)
         if resolution.node.links:
             entry["links"] = list(resolution.node.links)
+        if resolution.node.casks:
+            entry["casks"] = list(resolution.node.casks)
         if resolution.node.skill is not None:
             entry["skill"] = resolution.node.skill
         if resolution.node.plugin is not None:

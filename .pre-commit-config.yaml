@@ -92,7 +92,7 @@ repos:
           install\.sh|justfile|pythonrc\.py|sync-agents\.sh)|
           \.agents/(?:AGENTS\.md|mcp-servers\.json|plugin-manifest\.json|
           skill-lock\.json)|bin/[^/]*|bootstrap\.d/[^/]*\.sh|
-          config/managed-links\.tsv|config/Code/(?:keybindings\.json|
+          config/managed-links\.tsv|config/linux-apps\.json|config/Code/(?:keybindings\.json|
           settings\.json)|config/claude/(?:CLAUDE\.md|settings\.json|
           settings\.local\.json|statusline-command\.sh)|
           config/claude/agents/.+|config/claude/output-styles/.+|
@@ -104,7 +104,7 @@ repos:
           config/pi/(?:AGENTS\.md|
           billion-context\.json|models\.json|settings\.json)|
           config/pi/extensions/[^/]*|config/pi/themes/[^/]*|config/ruff/.+|
-          config/summarize/config\.json|scripts/(?:claude-herdr-hook\.jq|
+          config/summarize/config\.json|scripts/(?:apps\.sh|claude-herdr-hook\.jq|
           codex-toml\.py|committer|groups\.sh|install-tree\.py|herdr-config\.py|
           host-tools\.sh|
           managed-links\.sh|no-mistakes-config\.py|operation\.sh|
@@ -121,10 +121,10 @@ repos:
         priority: 0
       - id: firstmate-config-smoke
         files: >-
-          (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
+          (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           install\.sh|bootstrap\.d/[^/]*\.sh|
-          config/firstmate/crew-dispatch\.json|scripts/(?:groups\.sh|
+          config/firstmate/crew-dispatch\.json|scripts/(?:apps\.sh|groups\.sh|
           install-tree\.py|
           host-tools\.sh|managed-links\.sh|operation\.sh|
           smoke-firstmate-config\.sh|work-identity\.sh))$
@@ -136,9 +136,9 @@ repos:
         priority: 0
       - id: git-sync-smoke
         files: >-
-          (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
+          (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
-          install\.sh|bootstrap\.d/[^/]*\.sh|scripts/(?:groups\.sh|
+          install\.sh|bootstrap\.d/[^/]*\.sh|scripts/(?:apps\.sh|groups\.sh|
           install-tree\.py|
           host-tools\.sh|managed-links\.sh|operation\.sh|smoke-git-sync\.sh|
           work-identity\.sh))$
@@ -187,11 +187,15 @@ repos:
       - id: macos-apps-smoke
         files: >-
           (?x)^(?:Brewfile|bootstrap\.d/10-macos-apps\.sh|
-          config/Code/extensions\.txt|scripts/smoke-macos-apps\.sh)$
-        name: macOS apps smoke test
+          config/(?:install-tree\.toml|linux-apps\.json|Code/extensions\.txt)|
+          \.agents/(?:mcp-servers|plugin-manifest|skill-lock)\.json|
+          scripts/install_tree/.+\.py|
+          scripts/(?:apps\.sh|groups\.sh|host-tools\.sh|install-tree\.py|
+          operation\.sh|smoke-macos-apps\.sh))$
+        name: GUI apps smoke test
         description: >-
-          Ensure macOS Brewfile, VS Code extensions, and Rectangle defaults
-          are wired safely
+          Ensure macOS Brewfile filtering, Linux apt/snap installs, VS Code
+          extensions, and Rectangle defaults are wired safely
         entry: ./scripts/smoke-macos-apps.sh
         language: system
         pass_filenames: false
@@ -218,7 +222,7 @@ repos:
         priority: 0
       - id: plugin-install-smoke
         files: >-
-          (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
+          (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           (?:install\.sh|justfile|sync-agents\.sh)|
           \.agents/(?:AGENTS\.md|mcp-servers\.json|plugin-manifest\.json)|
@@ -227,7 +231,7 @@ repos:
           config/pi/(?:AGENTS\.md|
           billion-context\.json|models\.json|settings\.json)|
           config/pi/extensions/[^/]*|config/pi/themes/[^/]*|
-          scripts/(?:claude-herdr-hook\.jq|codex-toml\.py|groups\.sh|
+          scripts/(?:apps\.sh|claude-herdr-hook\.jq|codex-toml\.py|groups\.sh|
           install-tree\.py|
           host-tools\.sh|managed-links\.sh|operation\.sh|
           smoke-plugin-install\.sh|work-identity\.sh))$
@@ -346,7 +350,7 @@ repos:
           pythonrc\.py|
           sync-agents\.sh)|\.agents/(?:AGENTS\.md|skill-lock\.json|
           tool-versions\.json)|
-          bootstrap\.d/[^/]*\.sh|config/managed-links\.tsv|
+          bootstrap\.d/[^/]*\.sh|config/managed-links\.tsv|config/linux-apps\.json|
           config/Code/(?:keybindings\.json|settings\.json)|
           config/claude/(?:CLAUDE\.md|settings\.json|settings\.local\.json|
           statusline-command\.sh)|config/claude/agents/.+|
@@ -355,7 +359,7 @@ repos:
           config/git/.+|config/mise/.+|config/nvim/.+|
           config/pi/(?:[^/]*\.json|AGENTS\.md)|config/pi/extensions/[^/]*|
           config/pi/themes/[^/]*|config/ruff/.+|
-          config/summarize/config\.json|scripts/(?:agent-tools\.sh|
+          config/summarize/config\.json|scripts/(?:agent-tools\.sh|apps\.sh|
           claude-herdr-hook\.jq|
           codex-toml\.py|doctor\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
           managed-links\.sh|
@@ -381,10 +385,10 @@ repos:
         priority: 0
       - id: local-update-smoke
         files: >-
-          (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
+          (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           justfile|bootstrap\.d/07-node\.sh|config/mise/.+|
-          scripts/(?:groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
+          scripts/(?:apps\.sh|groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
           smoke-update-local\.sh|
           sync-local\.sh|update-local\.sh))$
         name: Local state update smoke test
@@ -396,7 +400,7 @@ repos:
         priority: 0
       - id: install-groups-smoke
         files: >-
-          (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
+          (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           (?:\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|
           Makefile|install\.sh|justfile|pythonrc\.py|ssh\.sh|sync-agents\.sh)|
@@ -411,7 +415,7 @@ repos:
           config/pi/AGENTS\.md|config/ruff/.+|config/ssh/(?:config|work\.conf)|
           config/summarize/config\.json|
           scripts/install_tree/.+\.py|
-          scripts/(?:agent-tools\.sh|core-tools\.sh|doctor\.sh|groups\.sh|
+          scripts/(?:agent-tools\.sh|apps\.sh|core-tools\.sh|doctor\.sh|groups\.sh|
           install-tree\.py|host-tools\.sh|
           managed-links\.sh|operation\.sh|smoke-groups\.sh|state-plan\.sh|
           sync-local\.sh|update-local\.sh|work-identity\.sh))$
@@ -531,7 +535,7 @@ repos:
           (?x)^(?:(?:\.pre-commit-config\.yaml|Brewfile|ssh\.sh)|
           \.agents/(?:mcp-servers\.json|plugin-manifest\.json|
           skill-lock\.json|tool-versions\.json)|bootstrap\.d/[^/]*\.sh|
-          config/(?:install-tree\.toml|managed-links\.tsv|mise/config\.toml|
+          config/(?:install-tree\.toml|linux-apps\.json|managed-links\.tsv|mise/config\.toml|
           ssh/(?:config|work\.conf)|Code/extensions\.txt|git/config-work|
           claude/settings\.json|codex/settings\.toml|
           pi/settings\.json|firstmate/crew-dispatch\.json)|

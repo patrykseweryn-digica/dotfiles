@@ -8,6 +8,13 @@ SYNC_AGENTS="${SYNC_AGENTS:-${DOTFILES_DIR}/sync-agents.sh}"
 INSTALL_SCRIPT="${INSTALL_SCRIPT:-${DOTFILES_DIR}/install.sh}"
 AGENT_TOOLS="${AGENT_TOOLS:-${DOTFILES_DIR}/scripts/agent-tools.sh}"
 CORE_TOOLS="${CORE_TOOLS:-${DOTFILES_DIR}/scripts/core-tools.sh}"
+if [ -z "${GUI_APPS:-}" ]; then
+    if [ -x "${DOTFILES_DIR}/scripts/apps.sh" ]; then
+        GUI_APPS="${DOTFILES_DIR}/scripts/apps.sh"
+    else
+        GUI_APPS="${default_dotfiles_dir}/scripts/apps.sh"
+    fi
+fi
 
 mode=sync
 verbose=false
@@ -247,7 +254,7 @@ while IFS=$'\t' read -r status category action message; do
         ;;
     UPDATE:update | FAIL:update)
         case "$category" in
-        tools | node | skills | plugins)
+        tools | node | skills | plugins | apps)
             # Handled in the dedicated phases below.
             continue
             ;;
@@ -321,16 +328,24 @@ if [ "$mode" = upgrade ]; then
             not_run_phase "plugin versions" "requires plugin membership, which failed"
         fi
     fi
+
+    if ! path_active apps; then
+        skip_phase apps "apps"
+    else
+        refresh_phase "apps" "$GUI_APPS" update
+    fi
 else
     # Fast sync mode: converge only missing or drifted repository items.
     need_tools=false
     node_status="$(plan_status node)"
     need_skills=false
     need_plugins=false
+    need_apps=false
     node_activated=false
     ! plan_needs_update tools || need_tools=true
     ! plan_needs_update skills || need_skills=true
     ! plan_needs_update plugins || need_plugins=true
+    ! plan_needs_update apps || need_apps=true
 
     if [ "$need_tools" = true ]; then
         refresh_phase "core tools" "$CORE_TOOLS" install
@@ -360,6 +375,9 @@ else
     fi
     if [ "$need_plugins" = true ] && path_active agents/plugins; then
         refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins
+    fi
+    if [ "$need_apps" = true ] && path_active apps; then
+        refresh_phase "apps" "$GUI_APPS" install
     fi
 fi
 

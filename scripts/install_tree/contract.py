@@ -19,6 +19,7 @@ _MCP = ".agents/mcp-servers.json"
 _TOOLS = ".agents/tool-versions.json"
 _LINKS = "config/managed-links.tsv"
 _BREWFILE = "Brewfile"
+_LINUX_APPS = "config/linux-apps.json"
 
 _REFERENCES = ("tools", "links", "casks", "files")
 _LISTS = ("conditions", "requires", *_REFERENCES)
@@ -77,15 +78,22 @@ class InstallTree:
 
 @dataclass(frozen=True)
 class _LoadedTree(InstallTree):
-    """A tree loaded from a checkout, with the system packages of its tools."""
+    """A tree loaded from a checkout, with package metadata of its tools and apps."""
 
     system_packages: Mapping[str, Mapping[str, str]] = field(
+        default_factory=dict, compare=False
+    )
+    linux_apps: Mapping[str, Mapping[str, object]] = field(
         default_factory=dict, compare=False
     )
 
 
 def _system_packages(tree: InstallTree) -> Mapping[str, Mapping[str, str]]:
     return tree.system_packages if isinstance(tree, _LoadedTree) else {}
+
+
+def _linux_apps(tree: InstallTree) -> Mapping[str, Mapping[str, object]]:
+    return tree.linux_apps if isinstance(tree, _LoadedTree) else {}
 
 
 @dataclass(frozen=True)
@@ -448,6 +456,93 @@ def _read_system_packages(root: Path) -> dict[str, dict[str, str]]:
     return packages
 
 
+def _read_linux_apps(root: Path) -> dict[str, dict[str, object]]:
+    """Map each Linux-supported cask to its apt/snap metadata.
+
+    The inventory check reports an invalid inventory; this reader skips it.
+    """
+    try:
+        apps = json.loads((root / _LINUX_APPS).read_text()).get("apps")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    if not isinstance(apps, dict):
+        return {}
+    result: dict[str, dict[str, object]] = {}
+    for cask, spec in apps.items():
+        if isinstance(cask, str) and isinstance(spec, dict):
+            result[cask] = dict(spec)
+    return result
+
+
+def _validate_linux_apps(
+    root: Path, nodes: list[_RawNode], brew_casks: set[str]
+) -> list[str]:
+    apps_json = _json_object(root, _LINUX_APPS)
+    apps_value = apps_json.get("apps")
+    if not isinstance(apps_value, dict):
+        raise _invalid_json(_LINUX_APPS)
+    apps: dict[str, dict[str, object]] = {}
+    errors: list[str] = []
+    for cask, spec in apps_value.items():
+        if not isinstance(cask, str) or not isinstance(spec, dict):
+            raise _invalid_json(_LINUX_APPS)
+        apt_pkg = spec.get("apt")
+        snap_pkg = spec.get("snap")
+        snap_classic = spec.get("snapClassic", False)
+        commands = spec.get("commands")
+        if (apt_pkg is not None and (not isinstance(apt_pkg, str) or not apt_pkg)) or (
+            snap_pkg is not None and (not isinstance(snap_pkg, str) or not snap_pkg)
+        ):
+            raise _invalid_json(_LINUX_APPS)
+        if not isinstance(snap_classic, bool):
+            raise _invalid_json(_LINUX_APPS)
+        if (
+            not isinstance(commands, list)
+            or not commands
+            or not all(isinstance(cmd, str) and cmd for cmd in commands)
+        ):
+            raise _invalid_json(_LINUX_APPS)
+        if not apt_pkg and not snap_pkg:
+            errors.append(
+                f'{_LINUX_APPS}: "{cask}" must declare an "apt" or "snap" package'
+            )
+        apps[cask] = dict(spec)
+
+    by_path = {built["path"]: built for built in nodes}
+
+    def is_darwin_only(path: str) -> bool:
+        current = path
+        while current:
+            if "darwin" in by_path[current]["conditions"]:
+                return True
+            current = current.rpartition("/")[0]
+        return False
+
+    linux_casks: set[str] = set()
+    for built in nodes:
+        if not built["casks"]:
+            continue
+        darwin_only = is_darwin_only(built["path"])
+        for cask in built["casks"]:
+            if cask not in brew_casks:
+                continue
+            if darwin_only:
+                if cask in apps:
+                    errors.append(
+                        f'{built["path"]}: darwin-only app "{cask}" must not appear in {_LINUX_APPS}'
+                    )
+            else:
+                linux_casks.add(cask)
+                if cask not in apps:
+                    errors.append(
+                        f'{built["path"]}: Linux app "{cask}" has no entry in {_LINUX_APPS} (or declare conditions = ["darwin"])'
+                    )
+    for cask in apps:
+        if cask not in linux_casks:
+            errors.append(f'{_LINUX_APPS}: Linux app "{cask}" has no non-darwin tree node')
+    return errors
+
+
 def _inventories(root: Path) -> dict[str, tuple[str, list[str]]]:
     tools_json = _json_object(root, _TOOLS)
     tools_value = tools_json.get("tools")
@@ -486,7 +581,8 @@ def _check_tree(root: Path, nodes: list[_RawNode]) -> list[str]:
                 errors.append(f'{path}: file "{name}" does not exist')
         if not built["branch"] and not any(built[key] for key in references):
             errors.append(f"{path}: element has no inventory entry")
-    for key, (noun, names) in _inventories(root).items():
+    inventories = _inventories(root)
+    for key, (noun, names) in inventories.items():
         claimed: dict[str, list[str]] = {}
         for built in nodes:
             for name in built[key]:
@@ -504,6 +600,7 @@ def _check_tree(root: Path, nodes: list[_RawNode]) -> list[str]:
                 errors.append(
                     f'{noun} "{name}" has more than one tree node: {", ".join(owners)}'
                 )
+    errors.extend(_validate_linux_apps(root, nodes, set(inventories["casks"][1])))
     return errors
 
 
@@ -539,6 +636,7 @@ def load_tree_parts(
         nodes=nodes,
         by_path=MappingProxyType({node.path: node for node in nodes}),
         system_packages=MappingProxyType(_read_system_packages(root)),
+        linux_apps=MappingProxyType(_read_linux_apps(root)),
     )
 
 
@@ -698,7 +796,9 @@ def _condition_met(condition: Condition, facts: MachineFacts) -> bool:
     }[condition]
 
 
-def _darwin_no_sudo_tools(tree: InstallTree, node: InstallNode) -> bool:
+def _darwin_no_sudo(tree: InstallTree, node: InstallNode) -> bool:
+    if node.casks:
+        return True
     packages = _system_packages(tree)
     return bool(node.tools) and all(
         bool(packages.get(tool, {}).get("brew")) for tool in node.tools
@@ -717,7 +817,7 @@ def _unmet_conditions(
             condition is Condition.SUDO
             and facts.platform is Platform.DARWIN
             and Condition.DARWIN not in conditions
-            and _darwin_no_sudo_tools(tree, node)
+            and _darwin_no_sudo(tree, node)
         ):
             continue
         if not _condition_met(condition, facts):
@@ -727,23 +827,47 @@ def _unmet_conditions(
     return tuple(unmet)
 
 
+def _linux_app_admin_command(spec: Mapping[str, object]) -> str | None:
+    apt_pkg = spec.get("apt") if isinstance(spec.get("apt"), str) else None
+    snap_pkg = spec.get("snap") if isinstance(spec.get("snap"), str) else None
+    snap_flag = " --classic" if spec.get("snapClassic") is True else ""
+    if apt_pkg and shutil.which("apt-get"):
+        return f"sudo apt-get install -y {apt_pkg}"
+    if snap_pkg and shutil.which("snap"):
+        return f"sudo snap install{snap_flag} {snap_pkg}"
+    if apt_pkg:
+        return f"sudo apt-get install -y {apt_pkg}"
+    if snap_pkg:
+        return f"sudo snap install{snap_flag} {snap_pkg}"
+    return None
+
+
 def _linux_admin_command(tree: InstallTree, node: InstallNode) -> str | None:
-    if not node.tools:
-        return None
-    manager = "apt-get"
-    for candidate in ("apt-get", "dnf", "pacman"):
-        if shutil.which(candidate):
-            manager = candidate
-            break
-    pkg_key = "apt" if manager == "apt-get" else manager
-    names = _system_packages(tree)
-    packages = [names.get(tool, {}).get(pkg_key, tool) for tool in node.tools]
-    joined = " ".join(packages)
-    if manager == "dnf":
-        return f"sudo dnf install -y {joined}"
-    if manager == "pacman":
-        return f"sudo pacman -S --noconfirm {joined}"
-    return f"sudo apt-get install -y {joined}"
+    if node.tools:
+        manager = "apt-get"
+        for candidate in ("apt-get", "dnf", "pacman"):
+            if shutil.which(candidate):
+                manager = candidate
+                break
+        pkg_key = "apt" if manager == "apt-get" else manager
+        names = _system_packages(tree)
+        packages = [names.get(tool, {}).get(pkg_key, tool) for tool in node.tools]
+        joined = " ".join(packages)
+        if manager == "dnf":
+            return f"sudo dnf install -y {joined}"
+        if manager == "pacman":
+            return f"sudo pacman -S --noconfirm {joined}"
+        return f"sudo apt-get install -y {joined}"
+    if node.casks:
+        apps = _linux_apps(tree)
+        commands = [
+            cmd
+            for cask in node.casks
+            if (spec := apps.get(cask)) is not None
+            and (cmd := _linux_app_admin_command(spec)) is not None
+        ]
+        return " && ".join(commands) if commands else None
+    return None
 
 
 def _admin_command(
@@ -871,5 +995,26 @@ def generate_artifact(kind: ArtifactKind, root: Path, tree: InstallTree) -> str:
                     lines.append(f"{node.path}|{platform}|{source}|{target}")
         if errors:
             raise InvalidTree(tuple(errors))
+        return "\n".join(lines) + "\n"
+    if kind is ArtifactKind.BREWFILE:
+        lines = [
+            "# Generated by scripts/install-tree.py generate brewfile. Do not edit by hand.",
+        ]
+        seen: dict[str, InstallPath] = {}
+        errors = []
+        casks: list[str] = []
+        for node in tree.nodes:
+            for cask in node.casks:
+                if cask in seen:
+                    errors.append(
+                        f'{_TREE}: macOS application "{cask}" has more than one tree node: '
+                        f"{seen[cask]}, {node.path}"
+                    )
+                    continue
+                seen[cask] = node.path
+                casks.append(cask)
+        if errors:
+            raise InvalidTree(tuple(errors))
+        lines.extend(f'cask "{cask}"' for cask in sorted(casks))
         return "\n".join(lines) + "\n"
     raise NotImplementedError(f"{kind.value} generation is not implemented yet")

@@ -219,8 +219,14 @@ if [ ! -f "$HOME/.state/agent-tools" ]; then
     echo agent-tools >>"$MUTATION_LOG"
 fi
 STUB
+cat >"${tmp_dir}/gui-apps.sh" <<'STUB'
+#!/bin/bash
+set -eu
+printf 'gui-apps %s\n' "$*" >>"$ACTION_LOG"
+case "$1" in install | update) ;; *) exit 1 ;; esac
+STUB
 chmod +x "${tmp_dir}/state-plan.sh" "${tmp_dir}/sync-agents.sh" \
-    "${tmp_dir}/agent-tools.sh" "${tmp_dir}/core-tools.sh"
+    "${tmp_dir}/agent-tools.sh" "${tmp_dir}/core-tools.sh" "${tmp_dir}/gui-apps.sh"
 touch "${state_dir}/export" "${state_dir}/export-skills" \
     "${state_dir}/export-plugins"
 
@@ -256,6 +262,7 @@ run_recipe() {
         SYNC_AGENTS="${tmp_dir}/sync-agents.sh" \
         AGENT_TOOLS="${tmp_dir}/agent-tools.sh" \
         CORE_TOOLS="${tmp_dir}/core-tools.sh" \
+        GUI_APPS="${tmp_dir}/gui-apps.sh" \
         INSTALL_SCRIPT="${tmp_dir}/install.sh" \
         "${PUBLIC_RECIPE[@]}" "$recipe" \
         >"${tmp_dir}/update.log" 2>&1

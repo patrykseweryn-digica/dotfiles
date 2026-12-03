@@ -110,6 +110,24 @@ apply_rectangle_defaults() {
 }
 
 install_macos_apps() {
+    local platform="${DOTFILES_PLATFORM:-}"
+    if [ -z "$platform" ]; then
+        if [ "${IS_MACOS:-false}" = true ]; then
+            platform="darwin"
+        elif [ "${IS_LINUX:-false}" = true ]; then
+            platform="linux"
+        fi
+    fi
+
+    if [ -x "${DOTFILES_DIR}/scripts/apps.sh" ]; then
+        if [ -n "$platform" ]; then
+            DOTFILES_PLATFORM="$platform" "${DOTFILES_DIR}/scripts/apps.sh" install
+        else
+            "${DOTFILES_DIR}/scripts/apps.sh" install
+        fi
+        return $?
+    fi
+
     if [ "${IS_MACOS:-false}" != true ]; then
         return 0
     fi

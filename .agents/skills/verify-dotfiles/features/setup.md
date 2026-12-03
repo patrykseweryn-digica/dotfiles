@@ -14,6 +14,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   removals, and source changes without changing installed skills.
 - `portable-shell` starts Zsh on simulated macOS/Linux layouts.
 - `groups` limits install and sync to selected groups ([groups](groups.md)).
+- `apps` installs selected GUI applications via filtered `Brewfile` on
+  macOS and `apt-get`/`snap` on screened Linux with `sudo` (`scripts/apps.sh`).
 
 ## How to get to it (user POV)
 
@@ -118,6 +120,11 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   local lines, stay unchanged on repeat, move after a later Homebrew line,
   and do nothing without mise. `smoke-doctor.sh` covers the `shell` row and
   `smoke-update-local.sh` covers its sync apply.
+- **GUI applications.** Run `bash scripts/smoke-macos-apps.sh`. Verify
+  filtered `Brewfile` installs (`--no-upgrade`), VS Code CLI/extensions and
+  Rectangle defaults gating on macOS, plus Linux `apt-get`/`snap` installs
+  with `sudo`, administrator-command skips when `HAS_SUDO=false`,
+  `macOS only` skips, and headless (`DOTFILES_SCREEN=no`) skips.
 - **Clean Linux install.** Build `.github/ci/clean-install.Dockerfile` on the
   native amd64 and arm64 CI runners. The image runs `install`, two `sync`
   commands, and `machine` as a user without sudo or SSH state.

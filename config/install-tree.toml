@@ -544,10 +544,12 @@ label = "Development applications"
 
 ["apps/dev/vscode"]
 label = "VS Code"
+conditions = ["sudo"]
 casks = ["visual-studio-code"]
 
 ["apps/dev/docker"]
 label = "Docker"
+conditions = ["sudo"]
 casks = ["docker"]
 
 ["apps/dev/ghostty"]
@@ -570,10 +572,12 @@ label = "Browsers"
 
 ["apps/browsers/google-chrome"]
 label = "Google Chrome"
+conditions = ["sudo"]
 casks = ["google-chrome"]
 
 ["apps/browsers/brave"]
 label = "Brave"
+conditions = ["sudo"]
 casks = ["brave-browser"]
 
 ["apps/communication"]
@@ -581,10 +585,12 @@ label = "Communication"
 
 ["apps/communication/slack"]
 label = "Slack"
+conditions = ["sudo"]
 casks = ["slack"]
 
 ["apps/communication/telegram"]
 label = "Telegram"
+conditions = ["sudo"]
 casks = ["telegram"]
 
 ["apps/productivity"]
@@ -592,10 +598,12 @@ label = "Productivity"
 
 ["apps/productivity/todoist"]
 label = "Todoist"
+conditions = ["sudo"]
 casks = ["todoist"]
 
 ["apps/productivity/obsidian"]
 label = "Obsidian"
+conditions = ["sudo"]
 casks = ["obsidian"]
 
 ["apps/productivity/rectangle"]
@@ -608,6 +616,7 @@ label = "Media"
 
 ["apps/media/spotify"]
 label = "Spotify"
+conditions = ["sudo"]
 casks = ["spotify"]
 
 ["apps/hardware"]
@@ -615,6 +624,7 @@ label = "Hardware"
 
 ["apps/hardware/qmk-toolbox"]
 label = "QMK Toolbox"
+conditions = ["darwin"]
 casks = ["qmk-toolbox"]
 
 ["work"]

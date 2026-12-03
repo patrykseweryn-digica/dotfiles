@@ -1,0 +1,48 @@
+{
+  "apps": {
+    "visual-studio-code": {
+      "apt": "code",
+      "snap": "code",
+      "snapClassic": true,
+      "commands": ["code"]
+    },
+    "docker": {
+      "apt": "docker.io",
+      "snap": "docker",
+      "commands": ["docker"]
+    },
+    "google-chrome": {
+      "apt": "google-chrome-stable",
+      "commands": ["google-chrome", "google-chrome-stable"]
+    },
+    "brave-browser": {
+      "apt": "brave-browser",
+      "snap": "brave",
+      "commands": ["brave-browser", "brave"]
+    },
+    "slack": {
+      "snap": "slack",
+      "commands": ["slack"]
+    },
+    "telegram": {
+      "apt": "telegram-desktop",
+      "snap": "telegram-desktop",
+      "commands": ["telegram-desktop"]
+    },
+    "todoist": {
+      "snap": "todoist",
+      "commands": ["todoist"]
+    },
+    "obsidian": {
+      "apt": "obsidian",
+      "snap": "obsidian",
+      "snapClassic": true,
+      "commands": ["obsidian"]
+    },
+    "spotify": {
+      "apt": "spotify-client",
+      "snap": "spotify",
+      "commands": ["spotify"]
+    }
+  }
+}

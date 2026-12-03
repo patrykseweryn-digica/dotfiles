@@ -429,7 +429,7 @@ printf '#!/bin/sh\necho "v24.0.0"\n' >"${stub_dir}/node"
 chmod +x "${stub_dir}/node"
 # Agent adapters log every call. With all groups, plans are fixture rows.
 # Otherwise plans come from the real scripts, which must skip by install tree path.
-for adapter in sync-agents agent-tools; do
+for adapter in sync-agents agent-tools gui-apps; do
     case "$adapter" in
     sync-agents)
         real="${DOTFILES_DIR}/sync-agents.sh"
@@ -438,6 +438,10 @@ for adapter in sync-agents agent-tools; do
     agent-tools)
         real="${DOTFILES_DIR}/scripts/agent-tools.sh"
         rows='PASS\ttools\tnone\tCodex is available\n'
+        ;;
+    gui-apps)
+        real="${DOTFILES_DIR}/scripts/apps.sh"
+        rows='PASS\tapps\tnone\tApps match\n'
         ;;
     esac
     cat >"${stub_dir}/${adapter}" <<STUB
@@ -453,7 +457,7 @@ exit 0
 STUB
 done
 chmod +x "${stub_dir}/core-tools" "${stub_dir}/sync-agents" \
-    "${stub_dir}/agent-tools"
+    "${stub_dir}/agent-tools" "${stub_dir}/gui-apps"
 
 # Run doctor with a group setting, in its own HOME or in another case's HOME.
 run_doctor() {
@@ -467,6 +471,7 @@ run_doctor() {
         CORE_TOOLS="${stub_dir}/core-tools" \
         SYNC_AGENTS="${stub_dir}/sync-agents" \
         AGENT_TOOLS="${stub_dir}/agent-tools" \
+        GUI_APPS="${stub_dir}/gui-apps" \
         "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" status \
         >"${tmp_dir}/doctor.log" 2>&1
 }
@@ -598,6 +603,7 @@ run_sync() {
         CORE_TOOLS="${stub_dir}/core-tools" \
         SYNC_AGENTS="${stub_dir}/sync-agents" \
         AGENT_TOOLS="${stub_dir}/agent-tools" \
+        GUI_APPS="${stub_dir}/gui-apps" \
         "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
         >"${tmp_dir}/sync.log" 2>&1
 }
@@ -681,7 +687,7 @@ grep -Fx 'core-tools update' "$calls" >/dev/null ||
     fail "core-only upgrade did not refresh core tools"
 grep -Fx 'agent-tools update' "$calls" >/dev/null ||
     fail "core-only upgrade did not refresh required dev/runtimes/node and developer tools"
-if grep -vE '^(core-tools (plan|update)|sync-agents --quiet state-plan|agent-tools (plan|update))$' \
+if grep -vE '^(core-tools (plan|update)|sync-agents --quiet state-plan|agent-tools (plan|update)|gui-apps plan)$' \
     "$calls"; then
     fail "core-only upgrade called an unselected agent sync adapter"
 fi
@@ -689,7 +695,8 @@ for entry in \
     'Pi packages|agents/config/pi-packages' \
     'skills|agents/skills' \
     'plugin membership|agents/plugins' \
-    'plugin versions|agents/plugins'; do
+    'plugin versions|agents/plugins' \
+    'apps|apps'; do
     IFS='|' read -r phase path <<<"$entry"
     expect_log sync "[SKIP] ${phase} (${path}): not selected" \
         "core-only upgrade did not skip $phase with its install tree path"
@@ -2436,5 +2443,279 @@ test_work_identity_selected_without_work_email_fails_clearly() {
 test_work_identity_selected_sets_employer_git_and_ssh
 test_work_identity_excluded_allows_missing_work_email
 test_work_identity_selected_without_work_email_fails_clearly
+
+# GUI applications (#113): macOS Brewfile filtering, Linux apt/snap install,
+# no-sudo skip with admin command, and darwin-only skip.
+apps_narrow_bin="${tmp_dir}/apps-narrow-bin"
+mkdir -p "$apps_narrow_bin"
+for cmd in bash sh cat grep sed awk tr cut head tail paste mktemp mkfifo date tee rm mkdir mv cp ln touch chmod dirname basename uname env jq sort readlink sleep kill ps wc git make cmp diff find; do
+    resolved="$(PATH="$SMOKE_BASE_PATH" command -v "$cmd" 2>/dev/null || true)"
+    [ -n "$resolved" ] && ln -sf "$resolved" "${apps_narrow_bin}/${cmd}"
+done
+for py in python3.14 python3.13 python3.12 python3.11 python3; do
+    resolved="$(PATH="$SMOKE_BASE_PATH" command -v "$py" 2>/dev/null || true)"
+    [ -n "$resolved" ] && ln -sf "$resolved" "${apps_narrow_bin}/${py}"
+done
+cp "${stub_dir}/yt-dlp" "${stub_dir}/gh" "$apps_narrow_bin"/
+
+# test_excluding_apps_media_skips_spotify_on_macos_and_linux
+apps_env="${tmp_dir}/apps-no-media.env"
+write_env "$apps_env" 'DOTFILES_SELECTION=apps,-apps/media'
+apps_macos_home="${tmp_dir}/apps-macos-home"
+apps_linux_home="${tmp_dir}/apps-linux-home"
+apps_macos_stubs="${tmp_dir}/apps-macos-stubs"
+apps_linux_stubs="${tmp_dir}/apps-linux-stubs"
+apps_brew_log="${tmp_dir}/apps-brew.log"
+apps_brew_files="${tmp_dir}/apps-brew-files.log"
+apps_brew_state="${tmp_dir}/apps-brew.state"
+apps_linux_log="${tmp_dir}/apps-linux.log"
+apps_linux_state="${tmp_dir}/apps-linux-state"
+mkdir -p "$apps_macos_stubs" "$apps_linux_stubs" "$apps_linux_state"
+
+cat >"${apps_macos_stubs}/brew" <<'STUB'
+#!/bin/bash
+if [ "$1" = --prefix ]; then
+    printf '%s/.local\n' "$HOME"
+    exit 0
+fi
+printf 'brew %s\n' "$*" >>"$APPS_BREW_LOG"
+file="" prev=""
+for arg in "$@"; do
+    if [ "$prev" = --file ]; then
+        file="$arg"
+        break
+    fi
+    prev="$arg"
+done
+if [ -n "$file" ] && [ -f "$file" ]; then
+    cat "$file" >>"$APPS_BREW_FILES"
+    printf -- '---\n' >>"$APPS_BREW_FILES"
+fi
+if [ "$1 $2" = "bundle check" ]; then
+    [ -f "$APPS_BREW_STATE" ]
+    exit
+fi
+if [ "$1 $2" = "bundle install" ]; then
+    touch "$APPS_BREW_STATE"
+fi
+exit 0
+STUB
+cat >"${apps_macos_stubs}/defaults" <<'STUB'
+#!/bin/sh
+exit 0
+STUB
+chmod +x "${apps_macos_stubs}/brew" "${apps_macos_stubs}/defaults"
+
+cat >"${apps_linux_stubs}/sudo" <<'STUB'
+#!/bin/bash
+printf 'sudo %s\n' "$*" >>"$APPS_LINUX_LOG"
+"$@"
+STUB
+cat >"${apps_linux_stubs}/dpkg-query" <<'STUB'
+#!/bin/bash
+pkg="${@: -1}"
+if [ -f "${APPS_LINUX_STATE}/apt-${pkg}" ]; then
+    echo "install ok installed"
+    exit 0
+fi
+exit 1
+STUB
+cat >"${apps_linux_stubs}/apt-get" <<'STUB'
+#!/bin/bash
+pkg="${@: -1}"
+printf 'apt-get %s\n' "$*" >>"$APPS_LINUX_LOG"
+touch "${APPS_LINUX_STATE}/apt-${pkg}"
+STUB
+cat >"${apps_linux_stubs}/apt-cache" <<'STUB'
+#!/bin/bash
+[ "$1" = show ] || exit 1
+case "$2" in
+code | docker.io | google-chrome-stable | brave-browser | telegram-desktop | obsidian | spotify-client)
+    exit 0
+    ;;
+esac
+exit 1
+STUB
+cat >"${apps_linux_stubs}/snap" <<'STUB'
+#!/bin/bash
+if [ "$1" = list ]; then
+    [ -f "${APPS_LINUX_STATE}/snap-${2}" ]
+    exit
+fi
+pkg="${@: -1}"
+printf 'snap %s\n' "$*" >>"$APPS_LINUX_LOG"
+touch "${APPS_LINUX_STATE}/snap-${pkg}"
+STUB
+chmod +x "${apps_linux_stubs}/sudo" "${apps_linux_stubs}/dpkg-query" \
+    "${apps_linux_stubs}/apt-get" "${apps_linux_stubs}/apt-cache" \
+    "${apps_linux_stubs}/snap"
+
+prepare_apps_home() {
+    local home="$1" platform="$2"
+    mkdir -p "${home}/.local/bin"
+    ln -sf "${single_stubs}/mise" "${home}/.local/bin/mise"
+    printf '#!/bin/sh\necho "v24.0.0"\n' >"${home}/.local/bin/node"
+    chmod +x "${home}/.local/bin/node"
+    env HOME="$home" DOTFILES_ENV_FILE="$apps_env" DOTFILES_DIR="$DOTFILES_DIR" \
+        DOTFILES_PLATFORM="$platform" DOTFILES_SCREEN=yes HAS_SUDO=true \
+        PATH="${home}/.local/bin:${apps_narrow_bin}" \
+        bash -c '
+            source "$1/install.sh" &&
+                update_managed_links >/dev/null &&
+                configure_mise_env_profile >/dev/null
+        ' _ "$DOTFILES_DIR"
+}
+prepare_apps_home "$apps_macos_home" darwin
+prepare_apps_home "$apps_linux_home" linux
+
+run_apps_recipe() {
+    local platform="$1" recipe="$2" home="$3" stubs="$4" log="$5"
+    env HOME="$home" \
+        PATH="${home}/.local/bin:${stubs}:${apps_narrow_bin}" \
+        CALLS_LOG="$calls" GROUPS_CASE=apps \
+        APPS_BREW_LOG="$apps_brew_log" \
+        APPS_BREW_FILES="$apps_brew_files" \
+        APPS_BREW_STATE="$apps_brew_state" \
+        APPS_LINUX_LOG="$apps_linux_log" \
+        APPS_LINUX_STATE="$apps_linux_state" \
+        DOTFILES_PLATFORM="$platform" DOTFILES_SCREEN=yes HAS_SUDO=true \
+        DOTFILES_DIR="$checkout" DOTFILES_ENV_FILE="$apps_env" \
+        UPDATE_SCRIPT="${DOTFILES_DIR}/scripts/update-local.sh" \
+        INSTALL_SCRIPT="${DOTFILES_DIR}/install.sh" \
+        STATE_PLAN="${DOTFILES_DIR}/scripts/state-plan.sh" \
+        CORE_TOOLS="${stub_dir}/core-tools" \
+        SYNC_AGENTS="${stub_dir}/sync-agents" \
+        AGENT_TOOLS="${stub_dir}/agent-tools" \
+        GUI_APPS="${DOTFILES_DIR}/scripts/apps.sh" \
+        "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" "$recipe" \
+        >"${tmp_dir}/${log}.log" 2>&1
+}
+
+for recipe in sync upgrade; do
+    rm -f "$apps_brew_state"
+    : >"$apps_brew_log"
+    : >"$apps_brew_files"
+    run_apps_recipe darwin "$recipe" "$apps_macos_home" "$apps_macos_stubs" "apps-macos-${recipe}" || {
+        cat "${tmp_dir}/apps-macos-${recipe}.log" >&2
+        fail "macOS ${recipe} with apps,-apps/media failed"
+    }
+    expect_log "apps-macos-${recipe}" '[RESULT] PASS' "macOS ${recipe} did not pass"
+    expect_log "apps-macos-${recipe}" 'apps/media/spotify' "macOS ${recipe} did not name apps/media/spotify"
+    expect_log "apps-macos-${recipe}" 'not selected' "macOS ${recipe} did not report not selected for Spotify"
+    grep -Fx 'cask "visual-studio-code"' "$apps_brew_files" >/dev/null ||
+        fail "macOS ${recipe} omitted visual-studio-code from Brewfile"
+    if grep -Fx 'cask "spotify"' "$apps_brew_files" >/dev/null; then
+        fail "macOS ${recipe} passed excluded spotify cask to brew bundle"
+    fi
+
+    rm -f "${apps_linux_state}"/*
+    : >"$apps_linux_log"
+    run_apps_recipe linux "$recipe" "$apps_linux_home" "$apps_linux_stubs" "apps-linux-${recipe}" || {
+        cat "${tmp_dir}/apps-linux-${recipe}.log" >&2
+        fail "Linux ${recipe} with apps,-apps/media failed"
+    }
+    expect_log "apps-linux-${recipe}" '[RESULT] PASS' "Linux ${recipe} did not pass"
+    expect_log "apps-linux-${recipe}" 'apps/media/spotify' "Linux ${recipe} did not name apps/media/spotify"
+    expect_log "apps-linux-${recipe}" 'not selected' "Linux ${recipe} did not report not selected for Spotify"
+    grep -Fx 'sudo apt-get install -y code' "$apps_linux_log" >/dev/null ||
+        fail "Linux ${recipe} did not install VS Code via apt-get"
+    grep -Fx 'sudo snap install slack' "$apps_linux_log" >/dev/null ||
+        fail "Linux ${recipe} did not install Slack via snap"
+    if grep -F 'spotify' "$apps_linux_log" >/dev/null; then
+        fail "Linux ${recipe} installed excluded Spotify"
+    fi
+    expect_log "apps-linux-${recipe}" 'apps/dev/ghostty' "Linux ${recipe} did not skip darwin-only Ghostty"
+    expect_log "apps-linux-${recipe}" 'macOS only' "Linux ${recipe} did not report macOS only reason"
+done
+echo "[INFO] apps: excluding apps/media skips Spotify with apps/media/spotify and not selected on macOS and Linux"
+
+# test_linux_apps_install_via_apt_or_snap_and_skip_without_sudo
+linux_apps_env="${tmp_dir}/linux-apps-only.env"
+write_env "$linux_apps_env" 'DOTFILES_SELECTION=apps/dev/vscode,apps/dev/ghostty,apps/hardware/qmk-toolbox'
+linux_snap_only="${tmp_dir}/apps-linux-snap-only"
+mkdir -p "$linux_snap_only"
+cp "${apps_linux_stubs}/sudo" "${apps_linux_stubs}/dpkg-query" "${apps_linux_stubs}/snap" "$linux_snap_only"/
+
+rm -f "${apps_linux_state}"/*
+: >"$apps_linux_log"
+env HOME="$apps_linux_home" DOTFILES_DIR="$DOTFILES_DIR" \
+    DOTFILES_ENV_FILE="$linux_apps_env" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+    APPS_LINUX_LOG="$apps_linux_log" APPS_LINUX_STATE="$apps_linux_state" \
+    PATH="${apps_linux_stubs}:${apps_narrow_bin}" \
+    bash -c 'source "$1/bootstrap.d/10-macos-apps.sh" && IS_LINUX=true install_macos_apps' \
+    _ "$DOTFILES_DIR" >"${tmp_dir}/apps-linux-apt-install.log" 2>&1 || {
+    cat "${tmp_dir}/apps-linux-apt-install.log" >&2
+    fail "Linux apt install of apps/dev/vscode failed"
+}
+grep -Fx 'sudo apt-get install -y code' "$apps_linux_log" >/dev/null ||
+    fail "Linux apt install did not install VS Code via apt-get"
+expect_log apps-linux-apt-install '[SKIP] Ghostty (apps/dev/ghostty): macOS only' \
+    "Linux apt install did not skip darwin-only Ghostty"
+expect_log apps-linux-apt-install '[SKIP] QMK Toolbox (apps/hardware/qmk-toolbox): macOS only' \
+    "Linux apt install did not skip darwin-only QMK Toolbox"
+
+rm -f "${apps_linux_state}"/*
+: >"$apps_linux_log"
+env HOME="$apps_linux_home" DOTFILES_DIR="$DOTFILES_DIR" \
+    DOTFILES_ENV_FILE="$linux_apps_env" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
+    APPS_LINUX_LOG="$apps_linux_log" APPS_LINUX_STATE="$apps_linux_state" \
+    PATH="${linux_snap_only}:${apps_narrow_bin}" \
+    bash -c 'source "$1/bootstrap.d/10-macos-apps.sh" && IS_LINUX=true install_macos_apps' \
+    _ "$DOTFILES_DIR" >"${tmp_dir}/apps-linux-snap-install.log" 2>&1 || {
+    cat "${tmp_dir}/apps-linux-snap-install.log" >&2
+    fail "Linux snap install of apps/dev/vscode failed"
+}
+grep -Fx 'sudo snap install --classic code' "$apps_linux_log" >/dev/null ||
+    fail "Linux snap install did not install VS Code via snap --classic"
+
+rm -f "${apps_linux_state}"/*
+: >"$apps_linux_log"
+env HOME="$apps_linux_home" DOTFILES_DIR="$DOTFILES_DIR" \
+    DOTFILES_ENV_FILE="$linux_apps_env" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+    APPS_LINUX_LOG="$apps_linux_log" APPS_LINUX_STATE="$apps_linux_state" \
+    PATH="${apps_linux_stubs}:${apps_narrow_bin}" \
+    bash -c 'source "$1/bootstrap.d/10-macos-apps.sh" && IS_LINUX=true install_macos_apps' \
+    _ "$DOTFILES_DIR" >"${tmp_dir}/apps-linux-nosudo-install.log" 2>&1 || {
+    cat "${tmp_dir}/apps-linux-nosudo-install.log" >&2
+    fail "Linux no-sudo install of apps/dev/vscode failed"
+}
+[ ! -s "$apps_linux_log" ] || fail "Linux no-sudo install ran sudo: $(cat "$apps_linux_log")"
+expect_log apps-linux-nosudo-install \
+    '[SKIP] VS Code (apps/dev/vscode): needs sudo (run: sudo apt-get install -y code)' \
+    "Linux no-sudo install did not print the administrator command"
+expect_log apps-linux-nosudo-install '[SKIP] Ghostty (apps/dev/ghostty): macOS only' \
+    "Linux no-sudo install did not skip darwin-only Ghostty"
+expect_log apps-linux-nosudo-install '[SKIP] QMK Toolbox (apps/hardware/qmk-toolbox): macOS only' \
+    "Linux no-sudo install did not skip darwin-only QMK Toolbox"
+
+env HOME="$apps_linux_home" \
+    PATH="${apps_linux_home}/.local/bin:${apps_linux_stubs}:${apps_narrow_bin}" \
+    CALLS_LOG="$calls" GROUPS_CASE=apps \
+    APPS_LINUX_STATE="$apps_linux_state" \
+    DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+    DOTFILES_DIR="$DOTFILES_DIR" DOTFILES_ENV_FILE="$linux_apps_env" \
+    STATE_PLAN="${DOTFILES_DIR}/scripts/state-plan.sh" \
+    CORE_TOOLS="${stub_dir}/core-tools" \
+    SYNC_AGENTS="${stub_dir}/sync-agents" \
+    AGENT_TOOLS="${stub_dir}/agent-tools" \
+    GUI_APPS="${DOTFILES_DIR}/scripts/apps.sh" \
+    "$MAKE_BIN" --no-print-directory -C "$DOTFILES_DIR" status \
+    >"${tmp_dir}/apps-linux-nosudo-status.log" 2>&1 || {
+    cat "${tmp_dir}/apps-linux-nosudo-status.log" >&2
+    fail "Linux no-sudo status for apps failed"
+}
+expect_log apps-linux-nosudo-status \
+    '[SKIP] apps: VS Code (apps/dev/vscode): needs sudo (run: sudo apt-get install -y code)' \
+    "Linux no-sudo status did not report the VS Code administrator command"
+expect_log apps-linux-nosudo-status \
+    '[SKIP] conditions: Ghostty (apps/dev/ghostty): macOS only' \
+    "Linux no-sudo status did not skip darwin-only Ghostty"
+expect_log apps-linux-nosudo-status \
+    '[SKIP] conditions: QMK Toolbox (apps/hardware/qmk-toolbox): macOS only' \
+    "Linux no-sudo status did not skip darwin-only QMK Toolbox"
+echo "[INFO] apps: Linux apps install via apt or snap with sudo, skip with admin command without sudo, and skip darwin-only apps"
 
 echo "[INFO] Install group smoke test passed (external installers simulated)"

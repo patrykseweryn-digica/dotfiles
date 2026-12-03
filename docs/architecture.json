@@ -137,6 +137,10 @@
     },
     {
       "from": "scripts/state-plan.sh",
+      "to": "scripts/apps.sh"
+    },
+    {
+      "from": "scripts/state-plan.sh",
       "to": "scripts/core-tools.sh"
     },
     {
@@ -150,6 +154,22 @@
     {
       "from": "scripts/state-plan.sh",
       "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/apps.sh",
+      "to": "bootstrap.d/10-macos-apps.sh"
+    },
+    {
+      "from": "scripts/apps.sh",
+      "to": "scripts/groups.sh"
+    },
+    {
+      "from": "scripts/apps.sh",
+      "to": "scripts/operation.sh"
+    },
+    {
+      "from": "bootstrap.d/10-macos-apps.sh",
+      "to": "scripts/apps.sh"
     },
     {
       "from": "scripts/sync-local.sh",
@@ -170,6 +190,10 @@
     {
       "from": "scripts/update-local.sh",
       "to": "scripts/agent-tools.sh"
+    },
+    {
+      "from": "scripts/update-local.sh",
+      "to": "scripts/apps.sh"
     },
     {
       "from": "scripts/update-local.sh",
@@ -547,9 +571,11 @@
       "label": "Graphical applications",
       "sources": [
         "Brewfile",
+        "config/linux-apps.json",
         "config/Code/extensions.txt"
       ],
       "target": [
+        "Linux",
         "macOS"
       ],
       "install_group": "apps",
@@ -564,6 +590,17 @@
           "obsidian",
           "qmk-toolbox",
           "rectangle",
+          "slack",
+          "spotify",
+          "telegram",
+          "todoist",
+          "visual-studio-code"
+        ],
+        "linux_apps": [
+          "brave-browser",
+          "docker",
+          "google-chrome",
+          "obsidian",
           "slack",
           "spotify",
           "telegram",

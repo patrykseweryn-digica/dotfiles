@@ -122,6 +122,14 @@ report skipped elements with `<path>` and their reason.
 - A new skill under a selected author branch installs on the next sync or
   upgrade. `DOTFILES_SELECTION` stays unchanged.
 - Skipped branches and elements print `<path>` and their reason.
+- `apps`: `apps/*` elements generate `Brewfile` (`install-tree.py generate brewfile [--check]`)
+  for macOS and map Linux-supported apps in `config/linux-apps.json`.
+  `scripts/apps.sh` (`plan`, `install`, `update`) filters `Brewfile` to
+  selected casks on macOS, installs via `apt-get` or `snap` on screened
+  Linux with `sudo`, skips Linux apps without `sudo` using the
+  administrator command (`admin_command`), and skips `darwin`-only apps
+  (`ghostty`, `cmux`, `codexbar`, `rectangle`, `qmk-toolbox`) on Linux
+  with `macOS only`.
 - `tree`: `uv run --no-project --script scripts/install-tree.py json`
   prints the tree as JSON for jq. The same command with `check` compares
   the tree with the inventories. `--root <dir>` checks another checkout.
@@ -129,8 +137,9 @@ report skipped elements with `<path>` and their reason.
   inventory entry. The `resolve --selection <value>` command prints the
   normalized selection, machine facts, and every node's typed state, reason,
   selected element count, total element count, and node metadata as one
-  JSON payload. The `generate links [--check]` command renders
-  `config/managed-links.tsv` from the tree and fails with exit 1 on drift.
+  JSON payload. The `generate links [--check]` and `generate brewfile [--check]`
+  commands render `config/managed-links.tsv` and `Brewfile` from the tree
+  and fail with exit 1 on drift.
 - `notice`: when managed links of an unselected install tree path remain,
   the plan adds `SKIP groups: <path>: installed but not selected; dotfiles do not update it. Run: just enable <path>`
   (`make enable path=<path>` under Make). Status and sync still pass.
@@ -151,13 +160,21 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 - **Public commands.** Run `bash scripts/smoke-groups.sh`. In disposable
   HOME directories it drives `make install`, `make status`, `make sync`,
   and `make upgrade` with no setting, required nodes only, all groups,
-  single-tool exclusions (`agents,-agents/tools/gnhf`), per-category agent
-  exclusions (`agents,-agents/config/pi-packages,-agents/skills,-agents/plugins,-agents/tools/herdr`),
+  single-tool exclusions (`agents,-agents/tools/gnhf`), app exclusions
+  (`apps,-apps/media`), per-category agent exclusions
+  (`agents,-agents/config/pi-packages,-agents/skills,-agents/plugins,-agents/tools/herdr`),
   unknown paths (`gaming`, `agents/nonexistent`), and an excluded required
   node. Required nodes only must run `dev/runtimes/node`, skip unselected
   paths (`apps`, `agents/firstmate`, `agents`, optional tools, links,
   agent sync categories, and upgrade phases) with `<path>` and
   `not selected`, call `install-tree.py resolve` once per command, and pass.
+  App selection (`test_excluding_apps_media_skips_spotify_on_macos_and_linux`
+  and `test_linux_apps_install_via_apt_or_snap_and_skip_without_sudo`):
+  with `apps,-apps/media`, `make sync` and `make upgrade` skip Spotify with
+  `apps/media/spotify` and `not selected` on both macOS and screened Linux
+  with sudo; screened Linux installs selected apps (such as `apps/dev/vscode`)
+  via `apt-get` or `snap`, skips with the administrator command when
+  `HAS_SUDO=false`, and skips `darwin`-only apps with `macOS only`.
   Excluding one tool (`-agents/tools/gnhf`) must print `agents/tools/gnhf`
   and `not selected` in `install`, `status`, `sync`, and `upgrade` without
   installing or updating `gnhf`, while keeping sibling tools. Excluding
@@ -220,17 +237,19 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   requires `gh` in core.
 - **Install tree.** Run `bash scripts/smoke-install-tree.sh`. It converts
   the real tree to JSON and checks the pstack skill paths. Then it runs
-  `check` and `generate links --check` on this checkout, which must pass
-  (with empty stdout on `--check` match). It runs `resolve` with a branch
-  exclusion and checks every node, typed states, reasons, facts, and branch
-  counts. Unknown paths and excluded required nodes must fail with `[ERROR]`.
+  `check`, `generate links --check`, and `generate brewfile --check` on
+  this checkout, which must pass (with empty stdout on `--check` match). It
+  runs `resolve` with a branch exclusion and checks every node, typed
+  states, reasons, facts, and branch counts. Unknown paths and excluded
+  required nodes must fail with `[ERROR]`.
   It also checks `pick --selection` without a TTY (must exit 1 with
   `[ERROR]`), `PickerState` unit assertions, and PTY save (exit 0) and
   cancel (`q`/Ctrl-C -> exit 2 with `[INFO] Selection cancelled`).
-  Next, it runs `check` on fixture copies with one fault each, plus a
-  `generate links --check` drift fixture where one declared link is missing
-  from `config/managed-links.tsv` (must exit 1 and report drift) and
-  regenerates it back to green.
+  Next, it runs `check` on fixture copies with one fault each, plus
+  `generate links --check` and `generate brewfile --check`
+  (`test_generate_brewfile_check_fails_on_drift`) drift fixtures where one
+  declared link or cask is missing (must exit 1 and report drift) and
+  regenerates them back to green.
   Faults cover tools, links, applications, files, skills, plugins and MCP.
   Each fault is an entry without a node or a node without an entry.
   Other faults are a missing dependency

@@ -5,6 +5,13 @@ default_dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 AGENT_TOOLS="${AGENT_TOOLS:-${DOTFILES_DIR}/scripts/agent-tools.sh}"
 CORE_TOOLS="${CORE_TOOLS:-${DOTFILES_DIR}/scripts/core-tools.sh}"
+if [ -z "${GUI_APPS:-}" ]; then
+    if [ -x "${DOTFILES_DIR}/scripts/apps.sh" ]; then
+        GUI_APPS="${DOTFILES_DIR}/scripts/apps.sh"
+    else
+        GUI_APPS="${default_dotfiles_dir}/scripts/apps.sh"
+    fi
+fi
 SYNC_AGENTS="${SYNC_AGENTS:-${DOTFILES_DIR}/sync-agents.sh}"
 NODE_CHECK="${NODE_CHECK:-${DOTFILES_DIR}/bootstrap.d/07-node.sh}"
 
@@ -244,7 +251,7 @@ plan_node_skips() {
             as $category |
         .nodes[] |
         select(.total_elements == 0 and $category[.state] != null) |
-        select(has("tools") | not) |
+        select((has("tools") or (has("casks") and .admin_command != null)) | not) |
         select(.path as $path | $reported | index($path) | not) |
         "SKIP\t" + $category[.state] + "\tnone\t" + .label + " (" + .path +
             "): " + .reason
@@ -271,14 +278,15 @@ plan_platform() {
 }
 
 plan_all() {
-    local tmp_dir sync_out core_out agent_out links_out
-    local sync_pid core_pid agent_pid
-    local sync_rc=0 core_rc=0 agent_rc=0
+    local tmp_dir sync_out core_out agent_out apps_out links_out
+    local sync_pid core_pid agent_pid apps_pid
+    local sync_rc=0 core_rc=0 agent_rc=0 apps_rc=0
 
     tmp_dir="$(mktemp -d)" || return 1
     sync_out="${tmp_dir}/sync"
     core_out="${tmp_dir}/core"
     agent_out="${tmp_dir}/agent"
+    apps_out="${tmp_dir}/apps"
     links_out="${tmp_dir}/links"
 
     plan_sync >"$sync_out" &
@@ -287,10 +295,13 @@ plan_all() {
     core_pid=$!
     "$AGENT_TOOLS" plan >"$agent_out" &
     agent_pid=$!
+    "$GUI_APPS" plan >"$apps_out" &
+    apps_pid=$!
 
     wait "$sync_pid" || sync_rc=$?
     wait "$core_pid" || core_rc=$?
     wait "$agent_pid" || agent_rc=$?
+    wait "$apps_pid" || apps_rc=$?
 
     cat "$sync_out"
     if [ "$sync_rc" -ne 0 ]; then
@@ -307,13 +318,18 @@ plan_all() {
         rm -rf "$tmp_dir"
         return "$agent_rc"
     fi
+    cat "$apps_out"
+    if [ "$apps_rc" -ne 0 ]; then
+        rm -rf "$tmp_dir"
+        return "$apps_rc"
+    fi
 
     if ! plan_links >"$links_out"; then
         rm -rf "$tmp_dir"
         return 1
     fi
     cat "$links_out"
-    if ! plan_node_skips "$sync_out" "$core_out" "$agent_out" "$links_out"; then
+    if ! plan_node_skips "$sync_out" "$core_out" "$agent_out" "$apps_out" "$links_out"; then
         rm -rf "$tmp_dir"
         return 1
     fi

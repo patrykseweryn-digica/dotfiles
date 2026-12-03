@@ -138,6 +138,12 @@ skip)
 esac
 STUB
 
+cat >"${stub_dir}/gui-apps" <<'STUB'
+#!/bin/bash
+[ "$1" = plan ] || exit 1
+printf 'PASS\tapps\tnone\tApps match\n'
+STUB
+
 cat >"${stub_dir}/node" <<'STUB'
 #!/bin/bash
 [ "$*" = --version ] || exit 1
@@ -152,7 +158,7 @@ printf '%s\n' "$DOCTOR_NODE_BIN"
 STUB
 
 chmod +x "${stub_dir}/sync-agents" "${stub_dir}/agent-tools" \
-    "${stub_dir}/core-tools" \
+    "${stub_dir}/core-tools" "${stub_dir}/gui-apps" \
     "${stub_dir}/node" "${home_dir}/.local/bin/mise"
 for command_name in npm curl gh; do
     cat >"${stub_dir}/${command_name}" <<'STUB'
@@ -172,6 +178,7 @@ run_doctor() {
         SYNC_AGENTS="${1:-${stub_dir}/sync-agents}" \
         AGENT_TOOLS="${stub_dir}/agent-tools" \
         CORE_TOOLS="${stub_dir}/core-tools" \
+        GUI_APPS="${stub_dir}/gui-apps" \
         NETWORK_LOG="$network_log" \
         DOCTOR_NODE_BIN="${stub_dir}/node" \
         DOCTOR_CHECK_LOG="$check_log" \
@@ -575,6 +582,7 @@ fi
         INSTALL_SCRIPT="${DOTFILES_DIR}/install.sh" \
         SYNC_AGENTS="${DOTFILES_DIR}/sync-agents.sh" \
         AGENT_TOOLS="${stub_dir}/agent-tools" CORE_TOOLS="${stub_dir}/core-tools" \
+        GUI_APPS="${stub_dir}/gui-apps" \
         DOCTOR_NODE_BIN="${stub_dir}/node" \
         DOTFILES_SKIP_SSH=true \
         "${PUBLIC_RECIPE[@]}" sync \

@@ -60,6 +60,18 @@ if grep -qF '|linux|config/ghostty/config.ghostty|' <<<"$generated_links"; then
     fail "generate links must omit the Linux Ghostty link"
 fi
 
+# Brewfile matches the install tree and prints nothing on match.
+brewfile_check_out="$(install_tree generate brewfile --check)" ||
+    fail "generate brewfile --check must pass on this checkout"
+[ -z "$brewfile_check_out" ] ||
+    fail "generate brewfile --check must print nothing on match: ${brewfile_check_out}"
+generated_brewfile="$(install_tree generate brewfile)" ||
+    fail "generate brewfile failed on this checkout"
+grep -qFx 'cask "visual-studio-code"' <<<"$generated_brewfile" ||
+    fail "generate brewfile must include visual-studio-code"
+grep -qFx 'cask "spotify"' <<<"$generated_brewfile" ||
+    fail "generate brewfile must include spotify"
+
 # Resolve every node once through the public JSON boundary.
 DOTFILES_PLATFORM=linux DOTFILES_SCREEN=no HAS_SUDO=false \
     install_tree resolve \
@@ -116,10 +128,14 @@ jq -e '
     fail "resolve did not return admin_command for Linux xclip without sudo"
 
 DOTFILES_PLATFORM=darwin DOTFILES_SCREEN=yes HAS_SUDO=false \
-    install_tree resolve --selection '' \
+    install_tree resolve --selection 'apps' \
     >"${tmp_dir}/darwin.json"
 jq -e '
     (.nodes[] | select(.path == "cli/utils/gnupg") | .state == "selected")
+    and (.nodes[] | select(.path == "apps/dev/vscode")
+        | .state == "selected" and .casks == ["visual-studio-code"])
+    and (.nodes[] | select(.path == "apps/hardware/qmk-toolbox")
+        | .state == "selected")
     and (.nodes[] | select(.path == "cli/utils/xclip")
         | .state == "condition_unmet" and .reason == "Linux only"
             and (has("admin_command") | not))
@@ -127,6 +143,26 @@ jq -e '
         | .state == "condition_unmet" and .reason == "Linux only")
 ' "${tmp_dir}/darwin.json" >/dev/null ||
     fail "resolve did not enforce Darwin conditions cleanly"
+
+DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false \
+    install_tree resolve --selection 'apps,-apps/media' \
+    >"${tmp_dir}/linux-apps-nosudo.json"
+jq -e '
+    (.nodes[] | select(.path == "apps/dev/vscode")
+        | .admin_command as $cmd
+        | .state == "condition_unmet"
+            and ($cmd | type == "string" and startswith("sudo "))
+            and (.reason | contains("needs sudo") and contains($cmd)))
+    and (.nodes[] | select(.path == "apps/media/spotify")
+        | .state == "not_selected" and .reason == "not selected")
+    and (.nodes[] | select(.path == "apps/dev/ghostty")
+        | .state == "condition_unmet" and .reason == "macOS only"
+            and (has("admin_command") | not))
+    and (.nodes[] | select(.path == "apps/hardware/qmk-toolbox")
+        | .state == "condition_unmet" and .reason == "macOS only"
+            and (has("admin_command") | not))
+' "${tmp_dir}/linux-apps-nosudo.json" >/dev/null ||
+    fail "resolve did not enforce Linux app sudo, exclusion, and darwin-only conditions"
 
 DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=true \
     install_tree resolve --selection editors/vscode \
@@ -388,6 +424,24 @@ add_tree '["cli/utils/ghost"]
 label = "Ghost"
 links = ["config/ghost"]'
 expect_error 'cli/utils/ghost: managed link "config/ghost" has no inventory entry'
+
+# test_generate_brewfile_check_fails_on_drift
+new_fixture brewfile-drift
+grep -Fv 'cask "spotify"' "${fixture}/Brewfile" >"${fixture}/Brewfile.new"
+mv "${fixture}/Brewfile.new" "${fixture}/Brewfile"
+drift_rc=0
+drift_out="$(install_tree generate brewfile --check --root "$fixture" 2>&1)" || drift_rc=$?
+[ "$drift_rc" -eq 1 ] ||
+    fail "generate brewfile --check must exit 1 on drift (got ${drift_rc})"
+[[ "$drift_out" == "[ERROR]"* ]] ||
+    fail "generate brewfile drift error must start with [ERROR]: ${drift_out}"
+grep -qF -- 'drifted' <<<"$drift_out" ||
+    fail "generate brewfile drift error must report drift: ${drift_out}"
+grep -qF -- 'cask "spotify"' <<<"$drift_out" ||
+    fail "generate brewfile drift error must name the missing cask: ${drift_out}"
+install_tree generate brewfile --root "$fixture" >"${fixture}/Brewfile"
+install_tree generate brewfile --check --root "$fixture" >/dev/null ||
+    fail "regenerated Brewfile must pass generate brewfile --check"
 
 new_fixture app-without-node
 printf '%s\n' 'cask "fixture-app"' >>"${fixture}/Brewfile"
