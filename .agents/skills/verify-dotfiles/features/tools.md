@@ -8,15 +8,20 @@ developer releases without editing that inventory.
 - `outdated` shows only tools with version drift or a missing command.
 - `report` shows all installed and expected CLI versions for diagnostics.
 - `plan` checks every platform-applicable inventory entry offline.
+  `core-tools.sh plan` and `agent-tools.sh plan` each check their own
+  scope; `state-plan.sh tools` joins them.
 - `install` provisions portable core tools through mise and just through uv.
 - `update` resolves current stable releases and preserves explicit release pins.
+  When `dev/runtimes/node` is not active, `upgrade` skips Node and agent
+  tools in one `SKIP` row.
 - `system` installs gnupg and xclip with the OS package manager. It reports
   `SKIP` with a reason when Linux has no sudo or macOS has no Homebrew.
 - `brewfile` holds only desktop casks; gh, shellcheck and pnpm come from mise.
 - `completions` writes the zsh completion of each mise tool that declares
   `zshCompletion` to `~/.zfunc/_<command>`. Plan reports missing or outdated
   files; a failed generator keeps the old file and fails the update.
-- `groups` installs and plans only tools of selected install groups
+- `groups` installs and plans only tools whose install tree node is active
+  (state `selected`). Other tools report `SKIP` with path and reason
   ([groups](groups.md)).
 - The core tool refresh removes the retired Bitwarden CLI and its completion
   when the previous generated mise config still lists the tool.
@@ -24,8 +29,8 @@ developer releases without editing that inventory.
 
 ## How to get to it (user POV)
 
-- `just sync` or `make sync` for the full controlled local and upstream
-  update.
+- `just upgrade` or `make upgrade` to update tools to current releases.
+- `just sync` or `make sync` to install only missing or drifted tools.
 - `just install` or `make install` for setup including missing tools.
 
 ## Driving it with Bash smoke scripts
@@ -61,7 +66,7 @@ Preconditions: working host Node/npm; no live update needed for verification.
   Update must run `uv self update` first, only for a uv whose official
   installer receipt names its directory. Other uv sources must warn and skip.
   A failed uv self update must fail the phase after the mise tools ran.
-  Make skips rust-just in install, update, and machine checks.
+  Make skips rust-just in install, update, and status checks.
   The generated config must keep pre-commit and add prek.
   A failed uv install must fail core provisioning.
 - **Retired core tool.** Run `just sync` in an isolated HOME with the previous

@@ -37,7 +37,7 @@ report skipped elements with `<path>` and their reason.
   -> `agents,dev`; `desktop` -> `editors/vscode,apps`; every old setting
   also `work/identity`. `install`, `sync`, `enable` and `disable` write it
   once and print `[INFO] Migrated ... to DOTFILES_SELECTION=...`.
-  `groups` and `machine` translate it without writing.
+  `groups` and `status` translate it without writing.
 - `commands`: `just groups` shows the tree: marks ✓ ○ ~ !, "n of m" per
   branch, and a reason for skipped nodes (`needs a screen`, `needs sudo`,
   `macOS only`, `Linux only`, `requires <path>`). It expands a branch only
@@ -59,7 +59,7 @@ report skipped elements with `<path>` and their reason.
   that is already selected prints one `[INFO]` line and still runs install.
 - `validation` rejects an unknown path, a path both selected and excluded,
   an excluded required node, or an invalid old setting before any change:
-  before install steps, the sync fetch, machine planning and env writes.
+  before install steps, the sync fetch, status planning and env writes.
 - `facts`: `screen` means an installed graphical session
   (`/usr/share/xsessions` or `/usr/share/wayland-sessions`), ignoring SSH
   session env vars; macOS always has one. `sudo` uses `HAS_SUDO` or
@@ -77,6 +77,8 @@ report skipped elements with `<path>` and their reason.
   is active only in state `selected`: `path_active` in `groups.sh`, jq
   `active` (`ACTIVE_NODE_JQ`), and `ACTIVE_STATE` in `install-tree.py`.
   `install`, `sync`, `upgrade`, and `status` use only that predicate.
+  One exception: a sudo-only tool with an `admin_command` stays in the
+  tool plan in `condition_unmet`, so its row prints that command.
   Status reports a skipped element node that no other `SKIP` row names as
   `SKIP dependencies` (or `conditions`), for example
   `VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode`.
@@ -88,9 +90,10 @@ report skipped elements with `<path>` and their reason.
   Without Codex, apply creates nothing under `$CODEX_HOME` and never calls
   the Codex CLI. `~/.agents/skills` belongs to `agents/skills` and stays.
   Codex, Cursor CLI and Grok Build read it directly; Cursor CLI and Grok
-  Build have no other shared step. Status reports each skipped runtime as
-  `SKIP <category>: <Runtime> <category> (agents/harness/<name>): <reason>`
-  for `mcp`, `skills`, and `plugins`.
+  Build have no other shared step. Status reports each skipped runtime in
+  one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
+  selected`: `mcp` for every harness, `skills` for Claude and Pi, and
+  `plugins` for Codex and Claude.
 - `retired links`: `config/retired-links.tsv` lists links that an earlier
   setup created, such as the Linux Ghostty link and the old `~/.config/git`
   directory link. Applying managed links removes each one that still points

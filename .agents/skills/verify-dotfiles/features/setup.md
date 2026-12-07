@@ -4,31 +4,34 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 ## Sub-features
 
-- `setup` creates links and invokes agent adapters.
+- `setup` creates links and invokes the agent adapters of active harnesses
+  ([groups](groups.md) `harnesses`).
 - `sync` applies repository config and detects drift on a second read.
-- `update` plans local state, preserves export-required additions, applies
-  managed MCP state plus independent settings/link/hook categories, and checks
-  the final state without removing export-required MCP additions.
+- `update` plans local state and stops before any change when a row needs
+  `EXPORT`. Otherwise it applies managed MCP state plus independent
+  settings, link, shell and hook categories, and checks the final state.
 - `export` prepares settings, MCP, skills, plugins, and recognized tools in one
   transaction. `export skills` lets the user select global skill additions,
   removals, and source changes without changing installed skills.
 - `portable-shell` starts Zsh on simulated macOS/Linux layouts.
-- `groups` limits install and sync to selected groups ([groups](groups.md));
-  first `just install` without `DOTFILES_SELECTION` opens the picker on a TTY
-  (aborting with exit 1 and no write on cancel) or writes `DOTFILES_SELECTION=`
-  non-interactively.
+- `groups` limits install, sync, upgrade, and status to active install tree
+  paths ([groups](groups.md)). First `just install` without
+  `DOTFILES_SELECTION` opens the picker on a TTY (aborting with exit 1 and
+  no write on cancel) or writes `DOTFILES_SELECTION=` non-interactively.
 - `apps` installs selected GUI applications via filtered `Brewfile` on
   macOS and `apt-get`/`snap` on screened Linux with `sudo` (`scripts/apps.sh`).
 
 ## How to get to it (user POV)
 
 - `just install` for full setup.
-- `just sync` for a fast-forward pull and controlled local/upstream updates.
+- `just sync` for a fast-forward pull and local convergence.
   The checkout must be clean.
+- `just upgrade` for the same pull plus upstream tool, skill, and plugin
+  updates.
 - `just export` for one confirmed portable export into a clean checkout.
 - `just export skills` for a searchable list of global skill changes.
-- With GNU Make, use `make install`, `make sync`, `make export`, or
-  `make export-skills`.
+- With GNU Make, use `make install`, `make sync`, `make upgrade`,
+  `make status`, `make export`, or `make export-skills`.
 
 ## Driving it with Bash smoke scripts
 
@@ -44,16 +47,17 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   as prek's legacy hook or as the original file beside a config-registered
   prek hook. It needs prek on PATH.
 - **Plan and update.** Run `bash scripts/smoke-update-local.sh`. It drives
-  public `just sync` in an isolated HOME and checkout. A stalled fetch, a
-  local addition, and an unreadable plugin plan stop sync before changes.
-  Require the plugin failure to name the unreadable marketplace.
-  A stalled operation stops with its
+  public `just sync` and `just upgrade` in an isolated HOME and checkout.
+  A stalled fetch, a local addition, and an unreadable plugin plan stop sync
+  before changes. Require the plugin failure to name the unreadable
+  marketplace. In `upgrade`, a stalled operation stops with its
   child process; independent phases continue and dependent phases report
   `NOT RUN` with a reason. The test then
   checks repeat orchestration and unchanged HOME with updater stubs.
   This does not prove real download reuse or installer idempotence.
-  The caller starts with an older Node; the final check must see the Node
-  and npm CLIs that the refresh installed.
+  The caller starts with an older Node; the final check after `upgrade`
+  must see the Node and npm CLIs that the refresh installed. A converged
+  `sync` makes no upstream refresh.
 - **Block on a local Codex plugin.** Run `bash scripts/smoke-doctor.sh`.
   The public `just sync` fetches from a local Git checkout and uses the real
   planner. Require `EXPORT`, the plugin name, and no changes to fixture HOME,
@@ -78,11 +82,12 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   Repeat without a filter; require all changes. Refuse the write both times.
   Verify Tab still marks one change and Esc cancels.
 - **Stage and apply skills.** Run `bash scripts/smoke-skill-install.sh`.
-  Require current content in every runtime, no live changes after staging or
-  network failures, rollback after apply failures, and no new backup on an
-  unchanged repeated push. Deleting a skill from the shared directory must
-  remove its entry from Pi without leaving a broken link. The script also
-  runs public `just sync` with a real Git fast-forward and installed skills.
+  Require current content in every active runtime, no live changes after
+  staging or network failures, rollback after apply failures, and no new
+  backup on an unchanged repeated push. Deleting a skill from the shared
+  directory must remove its entry from Pi without leaving a broken link.
+  The script also runs public `just sync` with a real Git fast-forward and
+  installed skills.
   Require repository removals to apply. Unknown and locally replaced skills
   must stop sync before downloads, name the skill, and suggest `just export`.
   A failed swap must preserve the last applied inventory for retry.
@@ -131,9 +136,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   the `shell:auto-zsh` status row and real `just sync` repair/removal;
   `smoke-update-local.sh` covers its sync/upgrade apply.
 - **Login shells.** The same script drives real `zsh -lc` in a fixture HOME:
-  the `~/.zprofile` block must put mise shims ahead of a Homebrew line, keep
-  local lines, stay unchanged on repeat, move after a later Homebrew line,
-  and do nothing without mise. `smoke-doctor.sh` covers the `shell` row and
+  the `~/.zprofile` block must put `mise env` tool paths (no shims) ahead
+  of a Homebrew line, replace a legacy `--shims` block, keep local lines,
+  stay unchanged on repeat, move after a later Homebrew line, and do
+  nothing without mise. `smoke-doctor.sh` covers the `shell` row and
   `smoke-update-local.sh` covers its sync apply.
 - **GUI applications.** Run `bash scripts/smoke-macos-apps.sh`. Verify
   filtered `Brewfile` installs (`--no-upgrade`), VS Code CLI/extensions and
@@ -141,8 +147,9 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   with `sudo`, administrator-command skips when `HAS_SUDO=false`,
   `macOS only` skips, and headless (`DOTFILES_SCREEN=no`) skips.
 - **Clean Linux install.** Build `.github/ci/clean-install.Dockerfile` on the
-  native amd64 and arm64 CI runners. The image runs `install`, two `sync`
-  commands, and `machine` as a user without sudo or SSH state.
+  native amd64 and arm64 CI runners. The image runs `make install`,
+  `make sync`, `make upgrade`, and `make status` without just, as a user
+  without sudo or SSH state.
   Use the build command in `.github/workflows/check.yml`; it requires Docker
   with BuildKit, network access, and the `github_token` build secret.
   The image excludes SSH and account-dependent remote Codex plugins.
@@ -150,7 +157,8 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 
 ## Gotchas
 
-- `just install` and `just sync` can replace local preferences and skills.
+- `just install`, `just sync`, and `just upgrade` can replace local
+  preferences and skills.
   Use fixture scripts for testing; back up and review before live application.
 - SSH, sudo and external downloads are simulated by smoke tests. The separate
   upstream CI preflight and a live `./sync-agents.sh skills-preflight` use real

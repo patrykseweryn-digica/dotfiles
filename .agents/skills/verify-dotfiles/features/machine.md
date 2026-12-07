@@ -12,11 +12,12 @@ also make it fail.
 - `regression` catches new missing links, config and required tools.
 - `diagnostics` bounds output and omits raw config diffs.
 - `skip` reports every constraint without failing status, sync, or upgrade,
-  distinguishing unselected install tree paths (`<path>: not selected`)
-  from unmet machine conditions (`needs a screen`, `needs sudo (run: ...)`,
-  `macOS only`, `Linux only`) and unusable dependencies
-  (`requires <path>`) via `links`, `tools`, `settings:*`, agent element,
-  `conditions`, and `dependencies` rows ([groups](groups.md)). An excluded
+  as `<element> (<path>): <reason>`. It distinguishes unselected install
+  tree paths (`not selected`) from unmet machine conditions
+  (`needs a screen`, `needs sudo (run: ...)`, `macOS only`, `Linux only`)
+  and unusable dependencies (`requires <path>`) via `links`, `tools`,
+  `node`, `hooks`, `settings:*`, agent element, `conditions`, and
+  `dependencies` rows ([groups](groups.md)). An excluded
   harness adds one `mcp`, `skills`, or `plugins` row per skipped runtime,
   such as `Codex MCP (agents/harness/codex): not selected`, and status
   plans no state of that runtime. `doctor.sh` resolves the selection once
@@ -35,7 +36,7 @@ also make it fail.
 Preconditions: repository dependencies; retain before/after evidence.
 
 - **Test statuses and failures.** Run `bash scripts/smoke-doctor.sh`. Its
-  isolated public `just machine` (`make machine` without just) drives the
+  isolated public `just status` (`make status` without just) drives the
   shared plan through matching, skip, update, export and failure states.
   Require the summary to report differences for `UPDATE` and `EXPORT`,
   without a nonzero exit. The test checks
@@ -49,7 +50,7 @@ Preconditions: repository dependencies; retain before/after evidence.
 - **Single reads.** The same smoke script counts file arguments to `jq`, `cmp`
   and `cat` during one real plan. Require one read per watched Claude, Pi,
   and skill inventory file. This counts command inputs, not system calls.
-- **Offline Codex state.** The same smoke script runs real `just machine`
+- **Offline Codex state.** The same smoke script runs real `just status`
   and the shared sync plan with fixture settings, offline uv, and an empty uv
   cache. Require one Python lookup per plan and no Codex CLI call. Require
   `PASS` for matching TOML and `UPDATE` for managed drift. Require `EXPORT`
@@ -60,7 +61,7 @@ Preconditions: repository dependencies; retain before/after evidence.
   the normal smoke command first. Then run one of these commands:
   - Linux: `UV_OFFLINE=1 unshare -Urn bash scripts/smoke-doctor.sh`
   - macOS: `sandbox-exec -p '(version 1) (allow default) (deny network*)' bash scripts/smoke-doctor.sh`
-- **Live baseline and result.** Run `just machine` before and after the
+- **Live baseline and result.** Run `just status` before and after the
   change, with output paths from SKILL.md. Compare failed categories. For
   changed check code, run `cksum` on affected live files before and after;
   the checksums must match. Investigate every new failure.
@@ -72,6 +73,6 @@ Preconditions: repository dependencies; retain before/after evidence.
 ## Gotchas
 
 - Existing local config may intentionally differ from repository defaults.
-  Review it before any apply command; do not erase it to make machine green.
+  Review it before any apply command; do not erase it to make status green.
 - Doctor filters raw diffs; do not add an unredacted verbose log path.
-- Native latest and upstream Node freshness are not checked by machine.
+- Native latest and upstream Node freshness are not checked by status.
