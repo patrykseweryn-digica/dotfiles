@@ -98,6 +98,33 @@ def command(*words):
     return " ".join((os.environ.get("DOTFILES_RUNNER") or "just", *words))
 
 
+def parse_with_hint(tree, text, env_file):
+    try:
+        return parse_selection(tree, text, env_file)
+    except InvalidSelection as error:
+        hint = (
+            f". Run: {command('groups')}"
+            if isinstance(error, UnknownInstallPath)
+            else ""
+        )
+        raise SelectionError(f"{error}{hint}") from None
+
+
+def migrate_groups(tree, text, where):
+    """Translate an old group setting into selection entries."""
+    groups = [word for word in re.split(r"[\s,]+", text.strip()) if word]
+    for group in groups:
+        if group not in OLD_GROUPS:
+            raise SelectionError(
+                f'Unknown install group "{group}" in {OLD_SETTING} ({where}). '
+                f"Use: {', '.join(OLD_GROUPS)}"
+            )
+    if groups and "core" not in groups:
+        raise SelectionError(f"{OLD_SETTING} must include core ({where}): {text}")
+    paths = [path for group in groups or ["core"] for path in MIGRATION[group]]
+    return parse_selection(tree, ",".join([*paths, *MIGRATED]), where)
+
+
 class LegacyResolver(LegacyResolverCore):
     """Adapt legacy commands to the typed resolver until issue #115."""
 
@@ -118,27 +145,10 @@ class LegacyResolver(LegacyResolverCore):
     # Selection ----------------------------------------------------------
 
     def parse(self, text, env_file):
-        try:
-            return parse_selection(self.tree, text, env_file)
-        except InvalidSelection as error:
-            hint = f". Run: {command('groups')}" if isinstance(
-                error, UnknownInstallPath
-            ) else ""
-            raise SelectionError(f"{error}{hint}") from None
+        return parse_with_hint(self.tree, text, env_file)
 
     def migrate(self, text, where):
-        """Translate an old group setting into selection entries."""
-        groups = [word for word in re.split(r"[\s,]+", text.strip()) if word]
-        for group in groups:
-            if group not in OLD_GROUPS:
-                raise SelectionError(
-                    f'Unknown install group "{group}" in {OLD_SETTING} ({where}). '
-                    f"Use: {', '.join(OLD_GROUPS)}"
-                )
-        if groups and "core" not in groups:
-            raise SelectionError(f"{OLD_SETTING} must include core ({where}): {text}")
-        paths = [path for group in groups or ["core"] for path in MIGRATION[group]]
-        return parse_selection(self.tree, ",".join([*paths, *MIGRATED]), where)
+        return migrate_groups(self.tree, text, where)
 
     def change(self, action, path):
         """Return the entries after `enable` or `disable` of one path."""
@@ -293,8 +303,17 @@ def resolved_payload(resolved):
         if resolution.node.mcp is not None:
             entry["mcp"] = resolution.node.mcp
         nodes.append(entry)
+    chosen_by_path = {
+        resolution.node.path: resolution.chosen_elements
+        for resolution in resolved.nodes
+    }
+    groups = ["core"]
+    for group, branches in GROUP_BRANCHES.items():
+        if any(chosen_by_path.get(branch, 0) for branch in branches):
+            groups.append(group)
     return {
         "selection": resolved.selection.format(),
+        "groups": " ".join(groups),
         "facts": {
             "screen": resolved.facts.screen,
             "sudo": resolved.facts.sudo,
@@ -304,9 +323,12 @@ def resolved_payload(resolved):
     }
 
 
-def resolve(root, raw_selection, env_file):
+def resolve(root, raw_selection, env_file, raw_groups=None):
     tree = load_tree(root)
-    selection = parse_selection(tree, raw_selection, env_file)
+    if raw_selection is not None:
+        selection = parse_with_hint(tree, raw_selection, env_file)
+    else:
+        selection = migrate_groups(tree, raw_groups or "", env_file)
     return resolve_tree(tree, selection, MachineFacts.detect(os.environ))
 
 
@@ -363,23 +385,25 @@ class AgentElements:
     dependencies usable.
     """
 
-    def __init__(self, tree, states):
-        self.states = states
+    def __init__(self, nodes):
+        self.states = {}
         self.skills = {}
         self.mcp = {}
         self.plugins = {}
         self.branches = {}
-        for node in tree.nodes:
-            if node.skill is not None:
-                self.skills[node.skill] = node.path
-                self.branches["skills"] = node.path.rsplit("/", 2)[0]
-            if node.mcp is not None:
-                self.mcp[node.mcp] = node.path
-                self.branches["mcp"] = node.path.rsplit("/", 1)[0]
-            if node.plugin is not None:
-                market = node.path.rsplit("/", 2)[1]
-                self.plugins[(market, node.plugin)] = node.path
-                self.branches["plugins"] = node.path.rsplit("/", 2)[0]
+        for node in nodes:
+            path = node["path"]
+            self.states[path] = node["state"]
+            if node.get("skill") is not None:
+                self.skills[node["skill"]] = path
+                self.branches["skills"] = path.rsplit("/", 2)[0]
+            if node.get("mcp") is not None:
+                self.mcp[node["mcp"]] = path
+                self.branches["mcp"] = path.rsplit("/", 1)[0]
+            if node.get("plugin") is not None:
+                market = path.rsplit("/", 2)[1]
+                self.plugins[(market, node["plugin"])] = path
+                self.branches["plugins"] = path.rsplit("/", 2)[0]
 
     def kept_path(self, path, kind):
         path = path or self.branches.get(kind)
@@ -490,17 +514,14 @@ def read_inventory(path, member):
     return value
 
 
-def run_agents(root, resolved_file, pairs, excluded_file):
+def run_agents(resolved_file, pairs, excluded_file):
     """Write each selected inventory; leave an invalid one for its own check.
 
     The excluded file lists the repository elements this machine must not
     have, so that apply removes them and status reports them.
     """
     resolved = json.loads(Path(resolved_file).read_text())
-    elements = AgentElements(
-        load_tree(root),
-        {node["path"]: node["state"] for node in resolved["nodes"]},
-    )
+    elements = AgentElements(resolved["nodes"])
     excluded = {kind: [] for kind in EXCLUDED_KINDS}
     for kind, source, target in pairs:
         function, member = AGENT_FILTERS[kind]
@@ -541,9 +562,12 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("json", parents=[root])
     commands.add_parser("check", parents=[root])
-    resolve_parser = commands.add_parser("resolve", parents=[root])
-    resolve_parser.add_argument("--selection", required=True)
-    resolve_parser.add_argument("--env-file", default="the env file", help="for errors")
+    selection = argparse.ArgumentParser(add_help=False, parents=[root])
+    setting = selection.add_mutually_exclusive_group(required=True)
+    setting.add_argument("--selection", help=f"the {SETTING} value")
+    setting.add_argument("--groups", help=f"an old {OLD_SETTING} value to migrate")
+    selection.add_argument("--env-file", default="the env file", help="for errors")
+    commands.add_parser("resolve", parents=[selection])
     pick_parser = commands.add_parser("pick", parents=[root])
     pick_mode = pick_parser.add_mutually_exclusive_group(required=True)
     pick_mode.add_argument("--selection", help=f"the {SETTING} value")
@@ -567,11 +591,6 @@ def main():
     generate_parser = commands.add_parser("generate", parents=[root])
     generate_parser.add_argument("kind", choices=("links", "brewfile"))
     generate_parser.add_argument("--check", action="store_true")
-    selection = argparse.ArgumentParser(add_help=False, parents=[root])
-    setting = selection.add_mutually_exclusive_group(required=True)
-    setting.add_argument("--selection", help=f"the {SETTING} value")
-    setting.add_argument("--groups", help=f"an old {OLD_SETTING} value to migrate")
-    selection.add_argument("--env-file", default="the env file", help="for errors")
     select = commands.add_parser("select", parents=[selection])
     select.add_argument("--enable", metavar="PATH")
     select.add_argument("--disable", metavar="PATH")
@@ -599,14 +618,16 @@ def main():
     if args.command == "resolve":
         try:
             json.dump(
-                resolved_payload(resolve(args.root, args.selection, args.env_file)),
+                resolved_payload(
+                    resolve(args.root, args.selection, args.env_file, args.groups)
+                ),
                 sys.stdout,
                 indent=2,
             )
             print()
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
-        except InvalidSelection as error:
+        except (InvalidSelection, SelectionError) as error:
             sys.exit(f"[ERROR] {error}")
         return
 
@@ -617,7 +638,7 @@ def main():
             for source, target in getattr(args, kind)
         ]
         try:
-            run_agents(args.root, args.resolved, pairs, args.excluded)
+            run_agents(args.resolved, pairs, args.excluded)
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
         except (OSError, ValueError, KeyError) as error:

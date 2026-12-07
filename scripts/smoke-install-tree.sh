@@ -17,9 +17,36 @@ fail() {
     exit 1
 }
 
+tree_python=""
+if [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; then
+    tree_python="$DOTFILES_PYTHON"
+else
+    for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
+        resolved="$(command -v "$candidate" 2>/dev/null)" || continue
+        if "$resolved" -S -c 'import tomllib' >/dev/null 2>&1; then
+            tree_python="$resolved"
+            break
+        fi
+    done
+    if [ -z "$tree_python" ] && command -v uv >/dev/null 2>&1; then
+        resolved="$(
+            uv python find --no-project --no-config --no-cache --offline \
+                --no-python-downloads '>=3.11' 2>/dev/null ||
+                uv python find '>=3.11' 2>/dev/null || true
+        )"
+        if [ -n "$resolved" ] && [ -x "$resolved" ]; then
+            tree_python="$resolved"
+        fi
+    fi
+fi
+
 install_tree() {
-    uv run --quiet --no-project --script \
-        "${DOTFILES_DIR}/scripts/install-tree.py" "$@"
+    if [ -n "$tree_python" ]; then
+        "$tree_python" "${DOTFILES_DIR}/scripts/install-tree.py" "$@"
+    else
+        uv run --quiet --no-project --script \
+            "${DOTFILES_DIR}/scripts/install-tree.py" "$@"
+    fi
 }
 
 tmp_dir="$(mktemp -d)"
@@ -212,7 +239,12 @@ fi
     fail "pick error must name ghost/path: ${pick_bad}"
 
 # Picker state unit checks and PTY CLI boundary checks (exit 0 save, exit 2 cancel).
-uv run --quiet --no-project - "${DOTFILES_DIR}" <<'PY'
+if [ -n "$tree_python" ]; then
+    picker_py=("$tree_python")
+else
+    picker_py=(uv run --quiet --no-project)
+fi
+"${picker_py[@]}" - "${DOTFILES_DIR}" <<'PY'
 import fcntl
 import os
 import pty

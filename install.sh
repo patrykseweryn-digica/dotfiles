@@ -428,8 +428,11 @@ main() {
     # group setting once.
     selection_first_install || return 1
     selection_migrate || return 1
-    DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
-    trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
+    if ! paths_cache_valid; then
+        DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
+        unset DOTFILES_RESOLVED_CACHE_ENV
+        trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
+    fi
     paths_load || return 1
     groups_export_cache
     work_identity_require_email || return 1

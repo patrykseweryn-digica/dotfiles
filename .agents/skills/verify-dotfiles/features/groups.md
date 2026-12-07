@@ -106,8 +106,11 @@ report skipped elements with `<path>` and their reason.
   missing/drifted employer Git or SSH state as `UPDATE work` (repaired by
   `sync`). `work/tools` stays an empty branch.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
-  installs `uv` first on a machine with neither. Smoke tests link a host
-  Python 3.11 or newer into `SMOKE_BASE_PATH`.
+  installs `uv` first on a machine with neither. `scripts/groups.sh` and
+  `scripts/host-tools.sh` resolve a native Python 3.11+ once and export
+  `DOTFILES_PYTHON` for child processes; smoke tests also link it into
+  `SMOKE_BASE_PATH` and reuse `smoke_git_fixture_init` /
+  `smoke_git_fixture_clone` for isolated Git checkouts.
 - `menu`: the `just` and `make` menu header shows the nine top-level
   groups with "n of m" below 80 columns.
 - `install` selects each step, tool, and managed link by install tree
@@ -246,6 +249,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   employer key, host, or Git work include and `status` reports `SKIP work`;
   with `work/identity` selected and `WORK_EMAIL` unset, install and `status`
   fail clearly naming `WORK_EMAIL` and `work/identity` before modifying HOME.
+  It also checks `DOTFILES_PYTHON` / `paths_load` memoization (one
+  `install-tree.py` call across repeated `path_active`/`path_state`/
+  `path_reason` lookups, automatic invalidation on `.env` or fact changes)
+  and `smoke_git_fixture_clone` isolation.
   The real planners run; external installers and core tools are simulated.
 - **Menu.** Run `bash scripts/smoke-menu.sh`. It checks the nine
   top-level rows, "n of m" alignment, the 80-column limit, colors, an

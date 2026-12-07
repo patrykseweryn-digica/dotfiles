@@ -74,6 +74,7 @@ if ! paths_cache_valid; then
         rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES"
         exit 1
     }
+    unset DOTFILES_RESOLVED_CACHE_ENV
     export DOTFILES_RESOLVED_JSON_FILE="$resolved_file"
 fi
 DOTFILES_OPERATION_LOG="${DOTFILES_OPERATION_LOG:-$(operation_sync_log_path)}"

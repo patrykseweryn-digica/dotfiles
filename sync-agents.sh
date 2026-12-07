@@ -52,8 +52,10 @@ source "${DOTFILES_DIR}/scripts/groups.sh"
 QUIET=false
 MARKETPLACE_REFRESH_LANES="${MARKETPLACE_REFRESH_LANES:-4}"
 # Set by prepare_selected_agent_inventories.
+AGENT_INVENTORIES_PREPARED=false
 AGENT_FILTER_TMPDIR=""
 AGENT_EXCLUDED_FILE=""
+SYNC_RESOLVED_FILE=""
 # Set during parallel marketplace refreshes.
 MARKETPLACE_REFRESH_TMPDIR=""
 # Agent runtimes that shared steps (MCP, skills, plugins) write to: name,
@@ -67,7 +69,7 @@ pi Pi agents/harness/pi'
 # this in prepare_selected_agent_inventories; export, pull and preflight
 # commands see all runtimes.
 AGENT_RUNTIMES="codex claude pi"
-trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"}' EXIT
+trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"} ${SYNC_RESOLVED_FILE:+"$SYNC_RESOLVED_FILE"}' EXIT
 STAGED_SKILLS_ROOT=""
 STAGED_SKILLS_HOME=""
 STAGED_SKILL_LOCK=""
@@ -110,21 +112,65 @@ log_info() {
     echo "[INFO] $*"
 }
 
+# Return 0 when at least one active agent category excludes an element.
+agent_inventories_need_filtering() {
+    local skills_on=false mcp_on=false plugins_on=false line
+    ! path_active agents/skills || skills_on=true
+    ! path_active agents/mcp || mcp_on=true
+    ! path_active agents/plugins || plugins_on=true
+    while IFS= read -r line; do
+        case "$line" in
+        agents/skills/*$'\t'*)
+            [ "$skills_on" = true ] || continue
+            case "$line" in *$'\t'selected$'\t'*) ;; *) return 0 ;; esac
+            ;;
+        agents/mcp/*$'\t'*)
+            [ "$mcp_on" = true ] || continue
+            case "$line" in *$'\t'selected$'\t'*) ;; *) return 0 ;; esac
+            ;;
+        agents/plugins/*$'\t'*)
+            [ "$plugins_on" = true ] || continue
+            case "$line" in *$'\t'selected$'\t'*) ;; *) return 0 ;; esac
+            ;;
+        esac
+    done <<<"$DOTFILES_RESOLVED_STATES"
+    return 1
+}
+
 # Point the inventory variables at copies that keep only the selected
 # skills, plugins and MCP servers. Record the excluded ones in
 # AGENT_EXCLUDED_FILE, so apply removes them and status reports them.
 # install-tree.py owns the element rules. An invalid inventory stays as it
 # is, so that its own check reports it.
 prepare_selected_agent_inventories() {
-    [ -z "$AGENT_FILTER_TMPDIR" ] || return 0
+    [ "$AGENT_INVENTORIES_PREPARED" = false ] || return 0
+    if ! paths_cache_valid; then
+        SYNC_RESOLVED_FILE="$(mktemp)" || return 1
+        unset DOTFILES_RESOLVED_CACHE_ENV
+        export DOTFILES_RESOLVED_JSON_FILE="$SYNC_RESOLVED_FILE"
+    fi
     paths_load || return 1
+    groups_export_cache
+    AGENT_RUNTIMES="$(active_agent_runtimes)" || return 1
+    if ! agent_inventories_need_filtering; then
+        AGENT_EXCLUDED_FILE=""
+        AGENT_INVENTORIES_PREPARED=true
+        return 0
+    fi
     AGENT_FILTER_TMPDIR="$(mktemp -d)" || return 1
     local dir="$AGENT_FILTER_TMPDIR"
     local claude_shared=false codex_shared=false
     [ "$CLAUDE_MANIFEST" != "$PLUGIN_MANIFEST" ] || claude_shared=true
     [ "$CODEX_PLUGIN_MANIFEST" != "$PLUGIN_MANIFEST" ] || codex_shared=true
+    local resolved_input="${dir}/resolved.json"
+    if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+        [ -f "$DOTFILES_RESOLVED_JSON_FILE" ]; then
+        resolved_input="$DOTFILES_RESOLVED_JSON_FILE"
+    else
+        printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"$resolved_input" || return 1
+    fi
     local -a args=(
-        --resolved "${dir}/resolved.json" --excluded "${dir}/excluded.json"
+        --resolved "$resolved_input" --excluded "${dir}/excluded.json"
         --skills "$SKILL_LOCK_REPO" "${dir}/skill-lock.json"
         --mcp "$MCP_SERVERS" "${dir}/mcp-servers.json"
         --plugins "$PLUGIN_MANIFEST" "${dir}/plugin-manifest.json"
@@ -133,11 +179,9 @@ prepare_selected_agent_inventories() {
         args+=(--plugins "$CLAUDE_MANIFEST" "${dir}/claude-manifest.json")
     [ "$codex_shared" = true ] ||
         args+=(--plugins "$CODEX_PLUGIN_MANIFEST" "${dir}/codex-manifest.json")
-    printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"${dir}/resolved.json" &&
-        install_tree agents "${args[@]}" || return 1
+    install_tree agents "${args[@]}" || return 1
 
     AGENT_EXCLUDED_FILE="${dir}/excluded.json"
-    AGENT_RUNTIMES="$(active_agent_runtimes)" || return 1
     [ ! -f "${dir}/skill-lock.json" ] || SKILL_LOCK_REPO="${dir}/skill-lock.json"
     [ ! -f "${dir}/mcp-servers.json" ] || MCP_SERVERS="${dir}/mcp-servers.json"
     [ ! -f "${dir}/plugin-manifest.json" ] ||
@@ -152,6 +196,7 @@ prepare_selected_agent_inventories() {
     elif [ -f "${dir}/codex-manifest.json" ]; then
         CODEX_PLUGIN_MANIFEST="${dir}/codex-manifest.json"
     fi
+    AGENT_INVENTORIES_PREPARED=true
 }
 
 # Print the agent runtimes whose harness is active.

@@ -24,6 +24,10 @@ PYTHON_BIN="$(command -v python3)"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 set_smoke_base_path "$tmp_dir"
+git_template="${tmp_dir}/git-template"
+git_id_template="${tmp_dir}/git-id-template"
+smoke_git_fixture_init "$git_template" master
+smoke_git_fixture_init "$git_id_template" master --identity
 stub_dir="${tmp_dir}/stubs"
 calls="${tmp_dir}/calls.log"
 mkdir -p "$stub_dir" "${tmp_dir}/fixture"
@@ -568,9 +572,7 @@ remote_dir="${tmp_dir}/remote.git"
 checkout="${tmp_dir}/checkout"
 publisher="${tmp_dir}/publisher"
 git init --bare --quiet --initial-branch=master "$remote_dir"
-git init --quiet --initial-branch=master "$checkout"
-git -C "$checkout" config user.name "Smoke Test"
-git -C "$checkout" config user.email "smoke@example.com"
+smoke_git_fixture_clone "$git_id_template" "$checkout"
 touch "${checkout}/base"
 git -C "$checkout" add base
 git -C "$checkout" commit --quiet -m "test: initialize fixture"
@@ -2121,9 +2123,7 @@ git -C "$DOTFILES_DIR" ls-files -z --cached --others --exclude-standard |
         [ -e "${DOTFILES_DIR}/${tracked}" ] && printf '%s\0' "$tracked"
     done |
     tar -C "$DOTFILES_DIR" --null -T - -cf - | tar -C "$author_pub" -xf -
-git -C "$author_pub" init --quiet -b master
-git -C "$author_pub" config user.name "Test"
-git -C "$author_pub" config user.email "test@example.com"
+smoke_git_fixture_clone "$git_id_template" "$author_pub"
 git -C "$author_pub" add -A
 git -C "$author_pub" commit --quiet -m "test: initial full dotfiles checkout"
 git clone --quiet "$author_pub" "$author_client"
@@ -2295,11 +2295,8 @@ test_work_identity_selected_sets_employer_git_and_ssh() {
         fail "install with work/identity selected failed"
     }
 
-    mkdir -p "$work_repo" "$personal_repo"
-    env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
-        git -C "$work_repo" init -q
-    env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
-        git -C "$personal_repo" init -q
+    smoke_git_fixture_clone "$git_template" "$work_repo"
+    smoke_git_fixture_clone "$git_template" "$personal_repo"
 
     [ "$(env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
         git -C "$work_repo" config user.email)" = 'work.alice@digica.test' ] ||
@@ -2398,9 +2395,7 @@ test_work_identity_excluded_allows_missing_work_email() {
         fail "employer Git work include present when work/identity excluded"
     fi
 
-    mkdir -p "$work_repo"
-    env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
-        git -C "$work_repo" init -q
+    smoke_git_fixture_clone "$git_template" "$work_repo"
     [ "$(env -u XDG_CONFIG_HOME HOME="$home" GIT_CONFIG_NOSYSTEM=1 \
         git -C "$work_repo" config user.email)" = 'patryk.seweryn@gmail.com' ] ||
         fail "employer directory did not fall back to personal email when work/identity excluded"
@@ -2890,5 +2885,69 @@ test_first_install_cancel_aborts_without_writing_env_and_non_tty_selects_require
 test_env_example_omits_dotfiles_selection
 test_first_install_distinguishes_missing_key_from_empty_selection
 test_first_install_cancel_aborts_without_writing_env_and_non_tty_selects_required
+
+# Caching and fixture isolation checks (#159):
+# 1. DOTFILES_PYTHON caches native Python >= 3.11 without calling uv.
+# 2. paths_load + repeated path_active/path_state/path_reason execute
+#    install-tree.py once, and invalidate when env or facts change.
+# 3. smoke_git_fixture_clone isolates sibling clones from the template.
+cache_test_log="${tmp_dir}/cache-test-calls.log"
+cat >"${tmp_dir}/python-all-counter" <<PYWRAP
+#!/bin/bash
+printf '%s\n' "\${2:-}" >>"${cache_test_log}"
+exec "${tree_python}" "\$@"
+PYWRAP
+chmod +x "${tmp_dir}/python-all-counter"
+: >"$cache_test_log"
+cache_env="${tmp_dir}/cache-test.env"
+write_env "$cache_env" 'DOTFILES_SELECTION=agents'
+(
+    export DOTFILES_DIR DOTFILES_ENV_FILE="$cache_env"
+    export INSTALL_TREE_PYTHON="${tmp_dir}/python-all-counter"
+    export DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false
+    unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
+        DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
+        DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
+        DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_CACHE_ENV
+    # shellcheck source=scripts/groups.sh
+    source "${DOTFILES_DIR}/scripts/groups.sh"
+    paths_load
+    path_active agents/skills
+    path_active agents/mcp
+    [ "$(path_state agents/skills)" = selected ]
+    [ "$(path_reason apps)" = "not selected" ]
+    [ "$(wc -l <"$cache_test_log" | tr -d ' ')" -eq 1 ] ||
+        fail "paths_load + path lookups invoked install-tree.py $(wc -l <"$cache_test_log" | tr -d ' ') times; expected 1"
+
+    # Changing the env file selection invalidates the cache automatically.
+    write_env "$cache_env" 'DOTFILES_SELECTION='
+    ! path_active agents/skills
+    [ "$(wc -l <"$cache_test_log" | tr -d ' ')" -eq 2 ] ||
+        fail "env file edit did not invalidate paths_load cache"
+
+    # Changing a machine fact invalidates the cache automatically.
+    DOTFILES_PLATFORM=darwin
+    paths_load
+    [ "$(wc -l <"$cache_test_log" | tr -d ' ')" -eq 3 ] ||
+        fail "platform change did not invalidate paths_load cache"
+) || fail "groups.sh memoization and invalidation check failed"
+
+# Clones from the read-only git fixture template must stay isolated.
+iso_a="${tmp_dir}/iso-a"
+iso_b="${tmp_dir}/iso-b"
+smoke_git_fixture_clone "$git_id_template" "$iso_a"
+smoke_git_fixture_clone "$git_id_template" "$iso_b"
+printf 'only-a\n' >"${iso_a}/marker"
+git -C "$iso_a" add marker
+git -C "$iso_a" commit --quiet -m "test: isolated clone a"
+[ ! -e "${iso_b}/marker" ] || fail "git fixture clone leaked working tree file"
+[ ! -e "${git_id_template}/marker" ] || fail "git fixture clone mutated template"
+if git -C "$iso_b" rev-parse --verify HEAD >/dev/null 2>&1; then
+    fail "git fixture clone leaked commit into sibling clone"
+fi
+if git -C "$git_id_template" rev-parse --verify HEAD >/dev/null 2>&1; then
+    fail "git fixture clone leaked commit into template"
+fi
+echo "[INFO] cache: DOTFILES_PYTHON, memoized resolution, invalidation, and git fixture isolation passed"
 
 echo "[INFO] Install group smoke test passed (external installers simulated)"

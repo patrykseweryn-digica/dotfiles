@@ -159,6 +159,7 @@ init_status_colors
 resolved_file=""
 if ! paths_cache_valid; then
     resolved_file="$(mktemp)" || exit 1
+    unset DOTFILES_RESOLVED_CACHE_ENV
     export DOTFILES_RESOLVED_JSON_FILE="$resolved_file"
     trap 'rm -f "$resolved_file"' EXIT
 fi

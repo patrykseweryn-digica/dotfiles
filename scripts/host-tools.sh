@@ -11,6 +11,43 @@ if [ -x "$host_tools_mise" ] &&
 fi
 unset host_tools_mise host_tools_bins
 
+# Print the absolute path of a host Python that reads the install tree.
+smoke_tree_python() {
+    if [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; then
+        printf '%s\n' "$DOTFILES_PYTHON"
+        return 0
+    fi
+    local candidate
+    for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
+        candidate="$(command -v "$candidate" 2>/dev/null)" || continue
+        if "$candidate" -S -c 'import tomllib' >/dev/null 2>&1; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    if command -v uv >/dev/null 2>&1; then
+        candidate="$(
+            uv python find --no-project --no-config --no-cache --offline \
+                --no-python-downloads '>=3.11' 2>/dev/null ||
+                uv python find '>=3.11' 2>/dev/null || true
+        )"
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# Cache a native Python >= 3.11 once for this test run and all child processes.
+if [ -z "${DOTFILES_PYTHON:-}" ] || [ ! -x "$DOTFILES_PYTHON" ]; then
+    if host_tools_python="$(smoke_tree_python)"; then
+        DOTFILES_PYTHON="$host_tools_python"
+        export DOTFILES_PYTHON
+    fi
+    unset host_tools_python
+fi
+
 # Smoke tests drive the public interface through just. A machine without just
 # uses GNU Make, which runs the same scripts. Set SMOKE_RUNNER to choose one.
 if [ -z "${SMOKE_RUNNER:-}" ]; then
@@ -54,6 +91,8 @@ set_smoke_base_path() {
         echo "[ERROR] smoke tests need Python 3.11 or newer, or uv" >&2
         exit 1
     }
+    DOTFILES_PYTHON="$python_bin"
+    export DOTFILES_PYTHON
     ln -sf "$python_bin" "${jq_dir}/python3"
     SMOKE_BASE_PATH="${jq_dir}:/usr/bin:/bin"
     export SMOKE_BASE_PATH
@@ -73,15 +112,46 @@ use_full_selection() {
     printf 'WORK_EMAIL=work@example.com\nDOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
 }
 
-# Print the absolute path of a host Python that reads the install tree.
-smoke_tree_python() {
-    local candidate
-    for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
-        candidate="$(command -v "$candidate" 2>/dev/null)" || continue
-        if "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-    command -v uv >/dev/null 2>&1 && uv python find '>=3.11' 2>/dev/null
+# Copy a directory tree into an isolated path using CoW clones when supported.
+smoke_copy_tree() {
+    local src="$1" dst="$2"
+    if [ "$(uname -s)" = Darwin ]; then
+        cp -Rc "$src" "$dst" 2>/dev/null || cp -Rp "$src" "$dst"
+    else
+        cp -a --reflink=auto "$src" "$dst" 2>/dev/null || cp -Rp "$src" "$dst"
+    fi
+}
+
+# Build one read-only Git repo template (cached by path) to avoid repeated
+# `git init` runs across test cases. Pass --identity to seed smoke author info.
+smoke_git_fixture_init() {
+    local template_dir="$1" branch="${2:-master}" mode="${3:-}" empty_home
+    if [ -d "${template_dir}/.git" ]; then
+        return 0
+    fi
+    empty_home="${template_dir}.home"
+    mkdir -p "$template_dir" "$empty_home"
+    HOME="$empty_home" GIT_CONFIG_NOSYSTEM=1 \
+        git -C "$template_dir" init --quiet -b "$branch"
+    if [ "$mode" = --identity ]; then
+        HOME="$empty_home" GIT_CONFIG_NOSYSTEM=1 \
+            git -C "$template_dir" config user.name "Smoke Test"
+        HOME="$empty_home" GIT_CONFIG_NOSYSTEM=1 \
+            git -C "$template_dir" config user.email "smoke@example.test"
+        HOME="$empty_home" GIT_CONFIG_NOSYSTEM=1 \
+            git -C "$template_dir" config commit.gpgsign false
+    fi
+    rm -rf "$empty_home"
+}
+
+# Clone a template built by smoke_git_fixture_init into a disposable directory.
+# If DEST already exists with staged files, copy only the template's .git dir.
+smoke_git_fixture_clone() {
+    local template_dir="$1" dest_dir="$2"
+    if [ -d "$dest_dir" ]; then
+        smoke_copy_tree "${template_dir}/.git" "${dest_dir}/.git"
+    else
+        mkdir -p "$(dirname "$dest_dir")"
+        smoke_copy_tree "$template_dir" "$dest_dir"
+    fi
 }

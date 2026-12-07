@@ -568,10 +568,10 @@ test "$(readlink "$update_home/.pi/agent/skills")" = "$update_home/.agents/skill
     publisher="$task_dir/publisher"
     client="$task_dir/client"
     home="$task_dir/upgrade-home"
+    git_template="$task_dir/git-id-template"
+    smoke_git_fixture_init "$git_template" master --identity
     mkdir -p "$publisher/.agents" "$home"
-    git -C "$publisher" init -q -b master
-    git -C "$publisher" config user.name 'Smoke Test'
-    git -C "$publisher" config user.email smoke@example.invalid
+    smoke_git_fixture_clone "$git_template" "$publisher"
     ln -s "$repo/sync-agents.sh" "$publisher/sync-agents.sh"
     ln -s "$repo/scripts" "$publisher/scripts"
     ln -s "$repo/config" "$publisher/config"

@@ -341,9 +341,9 @@ printf '#!/bin/sh\necho "not logged in" >&2\nexit 1\n' >"${stub_dir}/gh"
 chmod +x "${stub_dir}/codex" "${stub_dir}/cp" "${stub_dir}/skills" \
     "${stub_dir}/git" "${stub_dir}/gh"
 
-git -C "$checkout" init -q
-git -C "$checkout" config user.name smoke
-git -C "$checkout" config user.email smoke@example.test
+git_template="${tmp_dir}/git-template"
+smoke_git_fixture_init "$git_template" master --identity
+smoke_git_fixture_clone "$git_template" "$checkout"
 git -C "$checkout" add .
 git -C "$checkout" commit -qm initial
 initial_head="$(git -C "$checkout" rev-parse HEAD)"

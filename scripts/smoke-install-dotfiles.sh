@@ -16,6 +16,10 @@ fail() {
 smoke_base_dir="$(mktemp -d)"
 trap 'rm -rf "$smoke_base_dir"' EXIT
 set_smoke_base_path "$smoke_base_dir"
+smoke_git_template="${smoke_base_dir}/git-template"
+smoke_git_id_template="${smoke_base_dir}/git-id-template"
+smoke_git_fixture_init "$smoke_git_template" master
+smoke_git_fixture_init "$smoke_git_id_template" master --identity
 UV_BIN="$(command -v uv)"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"
 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$(uv python dir)}"
@@ -261,12 +265,9 @@ smoke_pi_drift_check() {
     mkdir -p "$git_dir" "${pi_dir}/npm/node_modules/example-package"
     printf 'fixture\n' >"${git_dir}/README.md"
     (
-        git -C "$git_dir" init -q
+        smoke_git_fixture_clone "$smoke_git_id_template" "$git_dir"
         git -C "$git_dir" add README.md
-        git -C "$git_dir" \
-            -c user.name=Test \
-            -c user.email=test@example.com \
-            commit -qm fixture
+        git -C "$git_dir" commit -qm fixture
     )
 
     jq -n '{
@@ -696,7 +697,7 @@ smoke_prek_replaces_pre_commit_hook() {
     custom=$'#!/bin/sh\necho custom hook\n'
     mkdir -p "${tmp_dir}/home" "${tmp_dir}/bin"
     ln -s "$prek_bin" "${tmp_dir}/bin/prek"
-    HOME="${tmp_dir}/home" GIT_CONFIG_NOSYSTEM=1 git init -q "$repo"
+    smoke_git_fixture_clone "$smoke_git_template" "$repo"
     printf 'repos: []\n' >"${repo}/.pre-commit-config.yaml"
 
     prek_hook_registered() {

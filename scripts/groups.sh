@@ -18,37 +18,73 @@ DOTFILES_GROUP_NAMES="core agents desktop"
 INSTALL_TREE_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-tree.py"
 DOTFILES_SELECTED_GROUPS=""
 DOTFILES_SELECTION_VALUE=""
+DOTFILES_GROUPS_LOADED_KEY=""
 DOTFILES_RESOLVED_JSON=""
 DOTFILES_RESOLVED_STATES=""
 DOTFILES_RESOLVED_CACHE_KEY=""
+DOTFILES_RESOLVED_FILE_OWNER=false
+DOTFILES_ENV_SIG=""
 SELECTION_ARGS=()
 SELECTION_MIGRATE=false
 SELECTION_MISSING=false
 SELECTION_OLD=""
 
-# Print a Python with tomllib (3.11 or newer) for scripts/install-tree.py.
+# Print an absolute path to Python 3.11+ (with tomllib) for scripts/install-tree.py.
 install_tree_python() {
-    local candidate
+    if [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; then
+        printf '%s\n' "$DOTFILES_PYTHON"
+        return 0
+    fi
+    local candidate resolved
     for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
-        command -v "$candidate" >/dev/null 2>&1 || continue
-        if "$candidate" -S -c 'import tomllib' >/dev/null 2>&1; then
-            printf '%s\n' "$candidate"
+        resolved="$(command -v "$candidate" 2>/dev/null)" || continue
+        if "$resolved" -S -c 'import tomllib' >/dev/null 2>&1; then
+            printf '%s\n' "$resolved"
             return 0
         fi
     done
+    if command -v uv >/dev/null 2>&1; then
+        resolved="$(
+            uv python find --no-project --no-config --no-cache --offline \
+                --no-python-downloads '>=3.11' 2>/dev/null ||
+                uv python find '>=3.11' 2>/dev/null || true
+        )"
+        if [ -n "$resolved" ] && [ -x "$resolved" ] &&
+            "$resolved" -S -c 'import tomllib' >/dev/null 2>&1; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    fi
     return 1
+}
+
+# Resolve and export DOTFILES_PYTHON once in the current shell before subshells run.
+install_tree_ensure_python() {
+    [ -z "${INSTALL_TREE_PYTHON:-}" ] || return 0
+    if [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; then
+        export DOTFILES_PYTHON
+        return 0
+    fi
+    local resolved
+    if resolved="$(install_tree_python)"; then
+        DOTFILES_PYTHON="$resolved"
+        export DOTFILES_PYTHON
+    fi
+    return 0
 }
 
 # Run scripts/install-tree.py with such a Python, else through uv, which
 # provides one. install.sh installs uv first when neither exists.
 install_tree() {
     local script="$INSTALL_TREE_SCRIPT"
-    [ -n "${INSTALL_TREE_PYTHON:-}" ] ||
-        INSTALL_TREE_PYTHON="$(install_tree_python)" ||
-        INSTALL_TREE_PYTHON=""
-    if [ -n "$INSTALL_TREE_PYTHON" ]; then
+    if [ -n "${INSTALL_TREE_PYTHON:-}" ]; then
         export INSTALL_TREE_PYTHON
         "$INSTALL_TREE_PYTHON" "$script" "$@"
+        return
+    fi
+    install_tree_ensure_python
+    if [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; then
+        "$DOTFILES_PYTHON" "$script" "$@"
     elif command -v uv >/dev/null 2>&1; then
         uv run --quiet --no-project --script "$script" "$@"
     else
@@ -59,7 +95,9 @@ install_tree() {
 }
 
 install_tree_runtime() {
-    install_tree_python >/dev/null || command -v uv >/dev/null 2>&1
+    install_tree_ensure_python
+    { [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; } ||
+        command -v uv >/dev/null 2>&1
 }
 
 # jq filters for inventory entries; pass --arg groups and --arg names.
@@ -157,36 +195,84 @@ selection_parse() {
     done <<<"$1"
 }
 
+# Fingerprint selection lines of an env file without forks or reading secrets.
+env_file_sig() {
+    local file="$1" line sig
+    if [ -f "$file" ]; then
+        sig="f:"
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+            *DOTFILES_SELECTION=* | *DOTFILES_GROUPS=*)
+                sig="${sig}${line}|"
+                ;;
+            esac
+        done <"$file"
+    else
+        sig="missing"
+    fi
+    DOTFILES_ENV_SIG="$sig"
+}
+
+# Populate SELECTION_ARGS from already-loaded selection variables.
+selection_args_from_loaded() {
+    local env_file="$1"
+    if [ "$SELECTION_MIGRATE" = true ]; then
+        SELECTION_ARGS=("--groups=${SELECTION_OLD}" "--env-file=${env_file}")
+    else
+        SELECTION_ARGS=("--selection=${DOTFILES_SELECTION_VALUE}" "--env-file=${env_file}")
+    fi
+}
+
 # Validate the selection and store the old groups it selects. An invalid
 # path stops here, before any change.
 groups_load() {
-    local output env_file
-    env_file="$(groups_env_file)"
+    local output env_file gkey
+    env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
+    env_file_sig "$env_file"
+    gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
+    if [ "$DOTFILES_GROUPS_LOADED_KEY" = "$gkey" ] &&
+        [ -n "$DOTFILES_SELECTED_GROUPS" ]; then
+        selection_args_from_loaded "$env_file"
+        return 0
+    fi
     if [ -n "${DOTFILES_GROUPS_CACHE_ENV:-}" ] &&
         [ "$DOTFILES_GROUPS_CACHE_ENV" = "$env_file" ] &&
+        [ "${DOTFILES_GROUPS_CACHE_SIG:-}" = "$gkey" ] &&
         [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ]; then
         DOTFILES_SELECTED_GROUPS="$DOTFILES_GROUPS_CACHE_GROUPS"
         DOTFILES_SELECTION_VALUE="${DOTFILES_GROUPS_CACHE_VALUE:-}"
         SELECTION_MIGRATE="${DOTFILES_GROUPS_CACHE_MIGRATE:-false}"
+        SELECTION_OLD="${DOTFILES_GROUPS_CACHE_OLD:-}"
+        DOTFILES_GROUPS_LOADED_KEY="$gkey"
+        selection_args_from_loaded "$env_file"
         return 0
     fi
+    install_tree_ensure_python
     selection_read || return 1
     output="$(install_tree select "${SELECTION_ARGS[@]}")" || return 1
     selection_parse "$output"
+    DOTFILES_GROUPS_LOADED_KEY="$gkey"
 }
 
 groups_export_cache() {
-    local env_file
-    env_file="$(groups_env_file)"
+    local env_file gkey
+    env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
+    env_file_sig "$env_file"
+    gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
     export DOTFILES_GROUPS_CACHE_ENV="$env_file"
+    export DOTFILES_GROUPS_CACHE_SIG="$gkey"
     export DOTFILES_GROUPS_CACHE_GROUPS="$DOTFILES_SELECTED_GROUPS"
     export DOTFILES_GROUPS_CACHE_VALUE="$DOTFILES_SELECTION_VALUE"
     export DOTFILES_GROUPS_CACHE_MIGRATE="$SELECTION_MIGRATE"
-    if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+    export DOTFILES_GROUPS_CACHE_OLD="$SELECTION_OLD"
+    if [ "$DOTFILES_RESOLVED_FILE_OWNER" = true ] &&
+        [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
         [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
         [ -n "$DOTFILES_RESOLVED_CACHE_KEY" ]; then
         export DOTFILES_RESOLVED_JSON_FILE
         export DOTFILES_RESOLVED_CACHE_ENV="$DOTFILES_RESOLVED_CACHE_KEY"
+    else
+        unset DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_CACHE_ENV
     fi
 }
 
@@ -213,76 +299,142 @@ paths_extract_states() {
     '
 }
 
-# Build a cache key combining env file, selection, and machine fact overrides.
-paths_cache_key() {
-    printf '%s|%s|%s|%s|%s\n' \
-        "$1" "$2" "${DOTFILES_PLATFORM:-}" "${DOTFILES_SCREEN:-}" "${HAS_SUDO:-}"
+# Extract top-level selection and legacy groups from resolved JSON without forks.
+paths_parse_meta() {
+    local line
+    while IFS= read -r line; do
+        case "$line" in
+        '  "selection": "'*)
+            line="${line#  \"selection\": \"}"
+            DOTFILES_SELECTION_VALUE="${line%\",}"
+            ;;
+        '  "groups": "'*)
+            line="${line#  \"groups\": \"}"
+            DOTFILES_SELECTED_GROUPS="${line%\",}"
+            return 0
+            ;;
+        esac
+    done <<<"$DOTFILES_RESOLVED_JSON"
 }
 
-# Succeed when an exported resolved JSON cache already matches this env file.
+# Build a cache key combining tree checkout, env file, env signature, selection,
+# and machine fact overrides.
+paths_cache_key() {
+    env_file_sig "$1"
+    printf '%s|%s|%s|%s|%s|%s|%s\n' \
+        "$INSTALL_TREE_SCRIPT" "$1" "$DOTFILES_ENV_SIG" "$2" \
+        "${DOTFILES_PLATFORM:-}" "${DOTFILES_SCREEN:-}" "${HAS_SUDO:-}"
+}
+
+# Succeed when an exported resolved JSON cache already matches current inputs.
 paths_cache_valid() {
-    local env_file
-    env_file="$(groups_env_file)"
+    local env_file gkey pkey
+    env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
+    env_file_sig "$env_file"
+    gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
+    pkey="${gkey}|${DOTFILES_GROUPS_CACHE_VALUE:-}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
     [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
         [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
         [ "${DOTFILES_GROUPS_CACHE_ENV:-}" = "$env_file" ] &&
+        [ "${DOTFILES_GROUPS_CACHE_SIG:-}" = "$gkey" ] &&
         [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ] &&
-        [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$(paths_cache_key "$env_file" "${DOTFILES_GROUPS_CACHE_VALUE:-}")" ]
+        [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$pkey" ]
 }
 
 # Resolve every install tree node once and cache the JSON and state table.
 paths_load() {
-    local env_file cache_key
-    groups_load || return 1
-    env_file="$(groups_env_file)"
-    cache_key="$(paths_cache_key "$env_file" "$DOTFILES_SELECTION_VALUE")"
-    if [ "$DOTFILES_RESOLVED_CACHE_KEY" = "$cache_key" ] &&
+    local env_file gkey cache_key
+    env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
+    env_file_sig "$env_file"
+    gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
+
+    if [ "$DOTFILES_GROUPS_LOADED_KEY" = "$gkey" ] &&
+        [ -n "$DOTFILES_SELECTED_GROUPS" ] &&
         [ -n "$DOTFILES_RESOLVED_STATES" ] &&
         [ -n "$DOTFILES_RESOLVED_JSON" ]; then
-        return 0
+        cache_key="${gkey}|${DOTFILES_SELECTION_VALUE}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
+        if [ "$DOTFILES_RESOLVED_CACHE_KEY" = "$cache_key" ]; then
+            return 0
+        fi
     fi
-    if [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$cache_key" ] &&
-        [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
-        [ -f "$DOTFILES_RESOLVED_JSON_FILE" ]; then
-        DOTFILES_RESOLVED_JSON="$(cat "$DOTFILES_RESOLVED_JSON_FILE")" || return 1
-    else
+
+    if [ -n "${DOTFILES_GROUPS_CACHE_ENV:-}" ] &&
+        [ "$DOTFILES_GROUPS_CACHE_ENV" = "$env_file" ] &&
+        [ "${DOTFILES_GROUPS_CACHE_SIG:-}" = "$gkey" ] &&
+        [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ]; then
+        DOTFILES_SELECTED_GROUPS="$DOTFILES_GROUPS_CACHE_GROUPS"
+        DOTFILES_SELECTION_VALUE="${DOTFILES_GROUPS_CACHE_VALUE:-}"
+        SELECTION_MIGRATE="${DOTFILES_GROUPS_CACHE_MIGRATE:-false}"
+        SELECTION_OLD="${DOTFILES_GROUPS_CACHE_OLD:-}"
+        DOTFILES_GROUPS_LOADED_KEY="$gkey"
+        cache_key="${gkey}|${DOTFILES_SELECTION_VALUE}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
+        if [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$cache_key" ] &&
+            [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+            [ -f "$DOTFILES_RESOLVED_JSON_FILE" ]; then
+            DOTFILES_RESOLVED_JSON="$(<"$DOTFILES_RESOLVED_JSON_FILE")" || return 1
+            DOTFILES_RESOLVED_STATES="$(paths_extract_states <<<"$DOTFILES_RESOLVED_JSON")"
+            DOTFILES_RESOLVED_CACHE_KEY="$cache_key"
+            DOTFILES_RESOLVED_FILE_OWNER=true
+            return 0
+        fi
+    fi
+
+    install_tree_ensure_python
+    if [ "$DOTFILES_GROUPS_LOADED_KEY" = "$gkey" ] &&
+        [ -n "$DOTFILES_SELECTED_GROUPS" ]; then
         DOTFILES_RESOLVED_JSON="$(install_tree resolve \
             "--selection=${DOTFILES_SELECTION_VALUE}" \
             "--env-file=${env_file}")" || return 1
-        if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ]; then
-            printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"$DOTFILES_RESOLVED_JSON_FILE" ||
-                return 1
-        fi
+    else
+        selection_read || return 1
+        DOTFILES_RESOLVED_JSON="$(install_tree resolve "${SELECTION_ARGS[@]}")" || return 1
+        paths_parse_meta
+        DOTFILES_GROUPS_LOADED_KEY="$gkey"
+    fi
+    DOTFILES_RESOLVED_FILE_OWNER=false
+    if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
+        [ -z "${DOTFILES_RESOLVED_CACHE_ENV:-}" ]; then
+        printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"$DOTFILES_RESOLVED_JSON_FILE" ||
+            return 1
+        DOTFILES_RESOLVED_FILE_OWNER=true
     fi
     DOTFILES_RESOLVED_STATES="$(paths_extract_states <<<"$DOTFILES_RESOLVED_JSON")"
-    DOTFILES_RESOLVED_CACHE_KEY="$cache_key"
+    DOTFILES_RESOLVED_CACHE_KEY="${gkey}|${DOTFILES_SELECTION_VALUE}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
 }
 
 # Print the resolution state for one install tree path.
 path_state() {
-    local target="$1"
+    local target="$1" rest
     paths_load || exit 1
-    awk -F '\t' -v p="$target" '$1 == p { print $2; found = 1; exit } END { exit(found ? 0 : 1) }' \
-        <<<"$DOTFILES_RESOLVED_STATES"
+    rest=$'\n'"$DOTFILES_RESOLVED_STATES"
+    rest="${rest#*$'\n'"${target}"$'\t'}"
+    [ "$rest" != $'\n'"$DOTFILES_RESOLVED_STATES" ] || return 1
+    printf '%s\n' "${rest%%$'\t'*}"
 }
 
 # Print the resolution reason for one install tree path.
 path_reason() {
-    local target="$1"
+    local target="$1" rest
     paths_load || exit 1
-    awk -F '\t' -v p="$target" '$1 == p { print $3; found = 1; exit } END { exit(found ? 0 : 1) }' \
-        <<<"$DOTFILES_RESOLVED_STATES"
+    rest=$'\n'"$DOTFILES_RESOLVED_STATES"
+    rest="${rest#*$'\n'"${target}"$'\t'}"
+    [ "$rest" != $'\n'"$DOTFILES_RESOLVED_STATES" ] || return 1
+    rest="${rest#*$'\t'}"
+    printf '%s\n' "${rest%%$'\n'*}"
 }
 
 # Succeed when the install tree path is active: selected, with its machine
 # conditions met and its dependencies usable (ACTIVE_NODE_JQ).
 path_active() {
-    local state
-    state="$(path_state "$1")" || {
+    paths_load || exit 1
+    case $'\n'"$DOTFILES_RESOLVED_STATES" in
+    *$'\n'"$1"$'\t'selected$'\t'*) return 0 ;;
+    *$'\n'"$1"$'\t'*) return 1 ;;
+    *)
         echo "[ERROR] Unknown install tree path: $1" >&2
         exit 1
-    }
-    [ "$state" = selected ]
+        ;;
+    esac
 }
 
 # Print a skip message naming the install tree path and reason.
@@ -399,12 +551,15 @@ selection_write() {
         return 1
     }
     rm -f "$tmp"
-    unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_GROUPS \
-        DOTFILES_GROUPS_CACHE_VALUE DOTFILES_GROUPS_CACHE_MIGRATE \
+    unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
+        DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
+        DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
         DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_CACHE_ENV
+    DOTFILES_GROUPS_LOADED_KEY=""
     DOTFILES_RESOLVED_JSON=""
     DOTFILES_RESOLVED_STATES=""
     DOTFILES_RESOLVED_CACHE_KEY=""
+    DOTFILES_RESOLVED_FILE_OWNER=false
     groups_load
 }
 
@@ -434,6 +589,7 @@ selection_first_install() {
     [ -f "$env_file" ] || return 0
     selection_read || return 1
     [ "$SELECTION_MISSING" = true ] || return 0
+    install_tree_ensure_python
     if [ -t 0 ] && [ -t 1 ] && [ -t 2 ]; then
         picked="$(install_tree pick --first-install)" || status=$?
         if [ "$status" -eq 2 ]; then
@@ -472,6 +628,7 @@ groups_change() {
         return 1
     }
     selection_read || return 1
+    install_tree_ensure_python
     output="$(install_tree select "${SELECTION_ARGS[@]}" "--${command}=${path}")" ||
         return 1
     selection_parse "$output"

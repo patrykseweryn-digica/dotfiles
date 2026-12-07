@@ -8,6 +8,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -30,6 +31,7 @@ def main():
         env_file.write_text("DOTFILES_SELECTION=editors,dev,agents,apps,work\n")
         env = {
             **os.environ,
+            "DOTFILES_PYTHON": os.environ.get("DOTFILES_PYTHON") or sys.executable,
             "HOME": str(home),
             "DOTFILES_ENV_FILE": str(env_file),
             "CODEX_HOME": str(config.parent),
