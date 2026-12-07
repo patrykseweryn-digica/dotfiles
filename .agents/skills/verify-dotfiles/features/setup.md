@@ -38,7 +38,8 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   and one fresh install on each other uname fixture. External installers
   are stubbed. The install smoke also runs real prek in a fixture checkout:
   the old pre-commit Git hook must disappear, and a custom hook must stay
-  as prek's legacy hook. It needs prek on PATH.
+  as prek's legacy hook or as the original file beside a config-registered
+  prek hook. It needs prek on PATH.
 - **Plan and update.** Run `bash scripts/smoke-update-local.sh`. It drives
   public `just sync` in an isolated HOME and checkout. A stalled fetch, a
   local addition, and an unreadable plugin plan stop sync before changes.

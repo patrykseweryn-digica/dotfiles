@@ -278,8 +278,7 @@ setup_repo_git() {
     git -C "$DOTFILES_DIR" config --local branch.master.rebase false
 }
 
-# prek keeps an existing hook as a legacy hook and runs it; drop only the old
-# pre-commit shim so the checks do not run twice.
+# Drop only the old pre-commit shim so those checks do not run twice.
 install_git_hooks() {
     local hook
     hook="$(git -C "$DOTFILES_DIR" rev-parse --path-format=absolute \
