@@ -66,8 +66,9 @@ export *args:
 
 # Run all repository checks; required before commits.
 [group('dev')]
-test:
-    bash scripts/test.sh
+[positional-arguments]
+test *args:
+    bash scripts/test.sh "$@"
 
 # Regenerate the architecture SVG and JSON.
 [group('dev')]

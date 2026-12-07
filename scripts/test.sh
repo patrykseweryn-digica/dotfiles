@@ -21,4 +21,28 @@ if [ "${#missing[@]}" -gt 0 ]; then
     exit 1
 fi
 
-exec prek run --all-files "$@"
+timings=0
+prek_args=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --timings)
+        timings=1
+        shift
+        ;;
+    --)
+        prek_args+=("$@")
+        break
+        ;;
+    *)
+        prek_args+=("$1")
+        shift
+        ;;
+    esac
+done
+
+if [ "$timings" -eq 1 ]; then
+    exec python3 "${DOTFILES_DIR}/scripts/test-timings.py" \
+        ${prek_args[@]+"${prek_args[@]}"}
+fi
+
+exec prek run --all-files ${prek_args[@]+"${prek_args[@]}"}

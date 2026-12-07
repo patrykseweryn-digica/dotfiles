@@ -114,6 +114,8 @@ INPUTS = {
         .agents/skill-lock.json .agents/plugin-manifest.json .agents/mcp-servers.json""",
     "picker-boundary-check": """scripts/check-install-tree-contract.py
         scripts/install_tree/*.py""",
+    "test-timings-smoke": f"""{HOST} justfile scripts/test.sh
+        scripts/test-timings.py scripts/smoke-test-timings.sh""",
 }
 TREE_HOOK = "install-tree-smoke"
 

@@ -8,7 +8,9 @@ policy inputs include `.agents/skills/` (including the allowed `verify-dotfiles`
 skill), `.agents/skills-custom`, the Claude `skills-custom` symlink path, and the
 legacy root `skills-lock.json` path. The non-smoke `architecture-map` check always
 runs, even on docs-only commits. `just test`, `make test` and the CI check job
-run all hooks, independent of the staged paths.
+run all hooks, independent of the staged paths. Pass `--timings` to
+`just test` or `scripts/test.sh` to report sorted per-hook and total wall-clock
+durations (`bash scripts/smoke-test-timings.sh` covers the timing runner).
 
 Run `prek validate-config .pre-commit-config.yaml` and `just test`. The
 `hook-filters-smoke` hook checks the real prek selector against the fixture

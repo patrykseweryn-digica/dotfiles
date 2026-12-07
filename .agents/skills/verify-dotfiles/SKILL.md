@@ -55,7 +55,9 @@ just status >"$proof/machine-after.log" 2>&1
 
 Record both exit codes.
 `just test` runs every prek hook; hooks with one `priority` run in
-parallel. Commit-time prek hooks remain mandatory.
+parallel. Pass `--timings` (`just test --timings` or `scripts/test.sh --timings`)
+to print sorted per-hook wall times and total wall time without changing
+default `just test` behavior. Commit-time prek hooks remain mandatory.
 Do not disable hooks or force a commit through a new failure. With existing
 live drift, state exactly what passed and which checks still fail. Before
 applying configuration, compare both sides and back up valuable local state.

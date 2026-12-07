@@ -574,3 +574,16 @@ repos:
         pass_filenames: false
         include_deleted: true
         priority: 0
+      - id: test-timings-smoke
+        files: >-
+          (?x)^(?:justfile|scripts/(?:host-tools\.sh|smoke-test-timings\.sh|
+          test-timings\.py|test\.sh))$
+        name: Test runner timings smoke test
+        description: >-
+          Verify scripts/test.sh --timings reports sorted per-hook durations,
+          preserves failures, and leaves default mode unchanged
+        entry: bash scripts/smoke-test-timings.sh
+        language: system
+        pass_filenames: false
+        include_deleted: true
+        priority: 0
