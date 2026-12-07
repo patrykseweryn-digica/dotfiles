@@ -19,8 +19,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      full_hooks: ${{ steps.filter.outputs.full_hooks }}
+      run_clean_install: ${{ steps.filter.outputs.run_clean_install }}
+      run_macos: ${{ steps.filter.outputs.run_macos }}
+      run_upstream_skills: ${{ steps.filter.outputs.run_upstream_skills }}
+    steps:
+      - name: Classify changed paths
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "full_hooks=true" >> "$GITHUB_OUTPUT"
+            echo "run_upstream_skills=true" >> "$GITHUB_OUTPUT"
+            if [ "$EVENT_NAME" = "push" ]; then
+              echo "run_clean_install=false" >> "$GITHUB_OUTPUT"
+              echo "run_macos=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
+              echo "run_macos=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          changed=$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+
+          matches() {
+            printf '%s\n' "$changed" | grep -Eq "$1"
+          }
+
+          if matches '^(\.pre-commit-config\.yaml|\.github/workflows/check\.yml|scripts/test\.sh|scripts/host-tools\.sh)$'; then
+            echo "full_hooks=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full_hooks=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if matches '^(\.agents/skill-lock\.json|sync-agents\.sh|\.github/workflows/check\.yml)$'; then
+            echo "run_upstream_skills=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_upstream_skills=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if matches '^(install\.sh|Makefile|justfile|sync-agents\.sh|ssh\.sh|\.env\.example|\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|pythonrc\.py|\.dockerignore|\.github/ci/clean-install\.Dockerfile|\.github/workflows/check\.yml|bootstrap\.d/|bin/|config/|\.agents/(AGENTS\.md|(tool-versions|skill-lock|plugin-manifest|mcp-servers)\.json)|scripts/(core-tools|agent-tools|update-local|sync-local|state-plan|doctor|groups|install-tree|install_tree/|disk-cleanup|apps|work-identity|host-tools|managed-links|operation|codex-toml|herdr-config|no-mistakes-config|claude-herdr-hook|committer|menu))'; then
+            echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_clean_install=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if matches '^(Brewfile|install\.sh|Makefile|justfile|sync-agents\.sh|ssh\.sh|\.pre-commit-config\.yaml|\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|pythonrc\.py|\.github/workflows/check\.yml|bootstrap\.d/|bin/|config/|\.agents/(AGENTS\.md|(tool-versions|skill-lock|plugin-manifest|mcp-servers)\.json)|scripts/)'; then
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_macos=false" >> "$GITHUB_OUTPUT"
+          fi
+
   clean-install:
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.run_clean_install == 'true'
     name: Clean install (${{ matrix.architecture }})
     strategy:
       fail-fast: false
@@ -36,28 +103,200 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Run clean Ubuntu install, sync, upgrade, and status
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: >-
-          docker build --progress=plain
-          --secret id=github_token,env=GITHUB_TOKEN
-          --file .github/ci/clean-install.Dockerfile .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: .github/ci/clean-install.Dockerfile
+          load: false
+          push: false
+          no-cache: ${{ github.event_name == 'schedule' }}
+          secrets: |
+            github_token=${{ github.token }}
+          cache-from: type=gha,scope=clean-install-${{ matrix.architecture }}
+          cache-to: type=gha,mode=max,scope=clean-install-${{ matrix.architecture }}
 
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: >-
-          ${{ fromJSON(case(github.event_name == 'pull_request' ||
-            github.event_name == 'workflow_dispatch',
-            '["ubuntu-latest", "macos-latest"]', '["ubuntu-latest"]')) }}
-    runs-on: ${{ matrix.os }}
+  check-linux:
+    needs: changes
+    name: check (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ (github.event_name == 'pull_request' && needs.changes.outputs.full_hooks != 'true') && 0 || 1 }}
+      - name: Pull prebuilt CI image
+        id: ci-image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/p-severin/dotfiles-ci:latest
+        run: |
+          set -euo pipefail
+          if [ -n "${GH_TOKEN:-}" ]; then
+            printf '%s\n' "$GH_TOKEN" \
+              | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin \
+                >/dev/null 2>&1 || true
+          fi
+          if docker pull "$IMAGE"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Prebuilt CI image ${IMAGE} not available yet; falling back to host tool setup."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check repository (prebuilt CI image)
+        if: steps.ci-image.outputs.available == 'true'
+        env:
+          IMAGE: ghcr.io/p-severin/dotfiles-ci:latest
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FULL_HOOKS: ${{ needs.changes.outputs.full_hooks }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            -w /workspace \
+            -e HOME=/tmp/ci-home \
+            -e EVENT_NAME \
+            -e BASE_REF \
+            -e FULL_HOOKS \
+            "$IMAGE" \
+            bash -euo pipefail -c '
+              cleanup() {
+                if [ -L config/pi/node_modules ]; then
+                  rm -f config/pi/node_modules
+                fi
+              }
+              trap cleanup EXIT
+              mkdir -p "$HOME"
+              git config --global --add safe.directory /workspace
+              if [ -d /opt/dotfiles-ci/pi/node_modules ] && [ ! -e config/pi/node_modules ]; then
+                repo_sum="$(cat config/pi/package.json config/pi/package-lock.json | cksum)"
+                img_sum="$(cat /opt/dotfiles-ci/pi/node_modules/.dotfiles-lock-sum 2>/dev/null || true)"
+                if [ "$repo_sum" = "$img_sum" ]; then
+                  ln -s /opt/dotfiles-ci/pi/node_modules config/pi/node_modules
+                fi
+              fi
+              if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_HOOKS" != "true" ]; then
+                unset DOTFILES_RUNNER SYNC_AGENTS group
+                source ./scripts/host-tools.sh
+                prek run --from-ref "origin/${BASE_REF}" --to-ref HEAD
+              else
+                just test
+              fi
+            '
+      - name: Read Node policy (fallback)
+        if: steps.ci-image.outputs.available != 'true'
+        id: node-policy
+        run: |
+          policy=$(sed -n 's/^node = "\([^"]*\)"$/\1/p' config/mise/config.toml)
+          test "$policy" = lts
+          echo "version=${policy}/*" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        if: steps.ci-image.outputs.available != 'true'
+        with:
+          node-version: ${{ steps.node-policy.outputs.version }}
+          check-latest: true
+      - name: Cache Linux fallback tools and Pi deps
+        if: steps.ci-image.outputs.available != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/bin
+            ~/.cache/dotfiles-ci
+            config/pi/node_modules
+          key: >-
+            linux-fallback-tools-${{ runner.arch }}-${{ hashFiles('.agents/tool-versions.json', '.pre-commit-config.yaml', 'config/pi/package-lock.json') }}
+          restore-keys: |
+            linux-fallback-tools-${{ runner.arch }}-
+      - name: Install existing check tools (fallback)
+        if: steps.ci-image.outputs.available != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" "$HOME/.cache/dotfiles-ci"
+          export PATH="$HOME/.local/bin:$PATH"
+          export PREK_HOME="$HOME/.cache/dotfiles-ci/prek"
+          export UV_CACHE_DIR="$HOME/.cache/dotfiles-ci/uv-cache"
+          export UV_TOOL_DIR="$HOME/.cache/dotfiles-ci/uv-tools"
+          export UV_TOOL_BIN_DIR="$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "PREK_HOME=$PREK_HOME" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$UV_CACHE_DIR" >> "$GITHUB_ENV"
+          echo "UV_TOOL_DIR=$UV_TOOL_DIR" >> "$GITHUB_ENV"
+          echo "UV_TOOL_BIN_DIR=$UV_TOOL_BIN_DIR" >> "$GITHUB_ENV"
+          missing_apt=()
+          for pair in jq:jq rg:ripgrep zsh:zsh; do
+            cmd="${pair%%:*}"
+            pkg="${pair#*:}"
+            command -v "$cmd" >/dev/null 2>&1 || missing_apt+=("$pkg")
+          done
+          if [ "${#missing_apt[@]}" -gt 0 ]; then
+            sudo apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends "${missing_apt[@]}"
+          fi
+          if ! (command -v uv >/dev/null 2>&1 && uv --version >/dev/null 2>&1); then
+            curl -LsSf https://astral.sh/uv/install.sh \
+              | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
+          fi
+          if ! (command -v prek >/dev/null 2>&1 && prek --version >/dev/null 2>&1); then
+            uv tool install --force prek
+          fi
+          if ! (command -v just >/dev/null 2>&1 && just --version >/dev/null 2>&1); then
+            just_version=$(jq -r '.tools[] |
+              select(.package == "rust-just") | .channel' \
+              .agents/tool-versions.json)
+            if [ "$just_version" = latest ]; then
+              uv tool install --force rust-just
+            else
+              uv tool install --force "rust-just==$just_version"
+            fi
+          fi
+          if ! (command -v herdr >/dev/null 2>&1 && herdr --version >/dev/null 2>&1); then
+            curl -fsSL https://herdr.dev/install.sh \
+              -o "$RUNNER_TEMP/herdr-install.sh"
+            HERDR_INSTALL_DIR="$HOME/.local/bin" sh "$RUNNER_TEMP/herdr-install.sh"
+          fi
+      - name: Secure runner Zsh completion permissions (fallback)
+        if: steps.ci-image.outputs.available != 'true'
+        run: |
+          while IFS= read -r directory; do
+            sudo chmod -v go-w "$directory"
+          done < <(zsh -fc 'autoload -Uz compaudit; compaudit' || true)
+      - name: Check repository (fallback)
+        if: steps.ci-image.outputs.available != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FULL_HOOKS: ${{ needs.changes.outputs.full_hooks }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_HOOKS" != "true" ]; then
+            unset DOTFILES_RUNNER SYNC_AGENTS group
+            source ./scripts/host-tools.sh
+            prek run --from-ref "origin/${BASE_REF}" --to-ref HEAD
+          else
+            just test
+          fi
+
+  check-macos:
+    needs: changes
+    if: needs.changes.outputs.run_macos == 'true'
+    name: check (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ (github.event_name == 'pull_request' && needs.changes.outputs.full_hooks != 'true') && 0 || 1 }}
       - name: Read Node policy
         id: node-policy
         run: |
@@ -68,92 +307,111 @@ jobs:
         with:
           node-version: ${{ steps.node-policy.outputs.version }}
           check-latest: true
+      - name: Cache macOS check tools and Pi deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/bin
+            ~/.cache/dotfiles-ci
+            ~/Library/Caches/Homebrew
+            config/pi/node_modules
+          key: >-
+            macos-check-tools-${{ runner.arch }}-${{ hashFiles('.agents/tool-versions.json', '.pre-commit-config.yaml', 'config/pi/package-lock.json') }}
+          restore-keys: |
+            macos-check-tools-${{ runner.arch }}-
       - name: Install existing check tools
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any \
-              update
-            sudo apt-get -o Acquire::Retries=5 install -y jq ripgrep zsh
-          else
-            brew install jq ripgrep zsh pipx
-          fi
-          pipx install uv
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" "$HOME/.cache/dotfiles-ci"
           export PATH="$HOME/.local/bin:$PATH"
+          export PREK_HOME="$HOME/.cache/dotfiles-ci/prek"
+          export UV_CACHE_DIR="$HOME/.cache/dotfiles-ci/uv-cache"
+          export UV_TOOL_DIR="$HOME/.cache/dotfiles-ci/uv-tools"
+          export UV_TOOL_BIN_DIR="$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          uv tool install prek
-          just_version=$(jq -r '.tools[] |
-            select(.package == "rust-just") | .channel' \
-            .agents/tool-versions.json)
-          if [ "$just_version" = latest ]; then
-            uv tool install rust-just
-          else
-            uv tool install "rust-just==$just_version"
+          echo "PREK_HOME=$PREK_HOME" >> "$GITHUB_ENV"
+          echo "UV_CACHE_DIR=$UV_CACHE_DIR" >> "$GITHUB_ENV"
+          echo "UV_TOOL_DIR=$UV_TOOL_DIR" >> "$GITHUB_ENV"
+          echo "UV_TOOL_BIN_DIR=$UV_TOOL_BIN_DIR" >> "$GITHUB_ENV"
+          missing_brew=()
+          for pair in jq:jq rg:ripgrep zsh:zsh; do
+            cmd="${pair%%:*}"
+            pkg="${pair#*:}"
+            command -v "$cmd" >/dev/null 2>&1 || missing_brew+=("$pkg")
+          done
+          if [ "${#missing_brew[@]}" -gt 0 ]; then
+            brew install "${missing_brew[@]}"
           fi
-          curl -fsSL https://herdr.dev/install.sh \
-            -o "$RUNNER_TEMP/herdr-install.sh"
-          sh "$RUNNER_TEMP/herdr-install.sh"
+          if ! (command -v uv >/dev/null 2>&1 && uv --version >/dev/null 2>&1); then
+            curl -LsSf https://astral.sh/uv/install.sh \
+              | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
+          fi
+          if ! (command -v prek >/dev/null 2>&1 && prek --version >/dev/null 2>&1); then
+            uv tool install --force prek
+          fi
+          if ! (command -v just >/dev/null 2>&1 && just --version >/dev/null 2>&1); then
+            just_version=$(jq -r '.tools[] |
+              select(.package == "rust-just") | .channel' \
+              .agents/tool-versions.json)
+            if [ "$just_version" = latest ]; then
+              uv tool install --force rust-just
+            else
+              uv tool install --force "rust-just==$just_version"
+            fi
+          fi
+          if ! (command -v herdr >/dev/null 2>&1 && herdr --version >/dev/null 2>&1); then
+            curl -fsSL https://herdr.dev/install.sh \
+              -o "$RUNNER_TEMP/herdr-install.sh"
+            HERDR_INSTALL_DIR="$HOME/.local/bin" sh "$RUNNER_TEMP/herdr-install.sh"
+          fi
       - name: Secure runner Zsh completion permissions
         run: |
           while IFS= read -r directory; do
             sudo chmod -v go-w "$directory"
           done < <(zsh -fc 'autoload -Uz compaudit; compaudit' || true)
       - name: Check repository
-        run: just test
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          FULL_HOOKS: ${{ needs.changes.outputs.full_hooks }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_HOOKS" != "true" ]; then
+            unset DOTFILES_RUNNER SYNC_AGENTS group
+            source ./scripts/host-tools.sh
+            prek run --from-ref "origin/${BASE_REF}" --to-ref HEAD
+          else
+            just test
+          fi
 
   upstream-skills:
+    needs: changes
+    if: needs.changes.outputs.run_upstream_skills == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: read
     steps:
-      - name: Check whether skill files changed
-        id: scope
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(gh api --paginate \
-            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
-            --jq '.[].filename')
-          if printf '%s\n' "$changed" | grep -Eq \
-            '^(\.agents/skill-lock\.json|sync-agents\.sh|\.github/workflows/check\.yml)$'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping upstream-skills: no skill lock or sync changes in PR #${PR_NUMBER}."
-          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        if: steps.scope.outputs.run == 'true'
         with:
           persist-credentials: false
       - name: Read Node policy
-        if: steps.scope.outputs.run == 'true'
         id: node-policy
         run: |
           policy=$(sed -n 's/^node = "\([^"]*\)"$/\1/p' config/mise/config.toml)
           test "$policy" = lts
           echo "version=${policy}/*" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        if: steps.scope.outputs.run == 'true'
         with:
           node-version: ${{ steps.node-policy.outputs.version }}
           check-latest: true
       - name: Install skill preflight tools
-        if: steps.scope.outputs.run == 'true'
         run: |
           sudo apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any \
             update
           sudo apt-get -o Acquire::Retries=5 install -y jq
           npm install --global skills@latest
       - name: Resolve current upstream skills
-        if: steps.scope.outputs.run == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./sync-agents.sh skills-preflight

@@ -7,8 +7,13 @@ select smoke tests. Agent instruction files are runtime inputs. Repo-layout
 policy inputs include `.agents/skills/` (including the allowed `verify-dotfiles`
 skill), `.agents/skills-custom`, the Claude `skills-custom` symlink path, and the
 legacy root `skills-lock.json` path. The non-smoke `architecture-map` check always
-runs, even on docs-only commits. `just test`, `make test` and the CI check job
-run all hooks, independent of the staged paths. Pass `--timings` to
+runs, even on docs-only commits. `just test`, `make test`, and CI `push`/`schedule`/`workflow_dispatch` runs (or
+PRs changing `.pre-commit-config.yaml`, `.github/workflows/check.yml`,
+`scripts/test.sh`, or `scripts/host-tools.sh`) run all hooks, independent of
+staged paths. Other PR CI runs use `prek run --from-ref origin/<base> --to-ref HEAD`
+inside `ghcr.io/p-severin/dotfiles-ci:latest` (falling back to cached host setup
+before first publish) and path-filter `Clean install` and `check (macos-latest)`.
+Pass `--timings` to
 `just test` or `scripts/test.sh` to report sorted per-hook and total wall-clock
 durations (`bash scripts/smoke-test-timings.sh` covers the timing runner).
 
