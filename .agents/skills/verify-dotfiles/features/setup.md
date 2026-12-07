@@ -13,7 +13,10 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   transaction. `export skills` lets the user select global skill additions,
   removals, and source changes without changing installed skills.
 - `portable-shell` starts Zsh on simulated macOS/Linux layouts.
-- `groups` limits install and sync to selected groups ([groups](groups.md)).
+- `groups` limits install and sync to selected groups ([groups](groups.md));
+  first `just install` without `DOTFILES_SELECTION` opens the picker on a TTY
+  (aborting with exit 1 and no write on cancel) or writes `DOTFILES_SELECTION=`
+  non-interactively.
 - `apps` installs selected GUI applications via filtered `Brewfile` on
   macOS and `apt-get`/`snap` on screened Linux with `sudo` (`scripts/apps.sh`).
 

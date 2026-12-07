@@ -414,7 +414,7 @@ repos:
         files: >-
           (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
-          (?:\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|
+          (?:\.aliases|\.env\.example|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|
           Makefile|install\.sh|justfile|pythonrc\.py|ssh\.sh|sync-agents\.sh)|
           \.agents/(?:AGENTS\.md|tool-versions\.json)|bootstrap\.d/[^/]*\.sh|
           config/managed-links\.tsv|

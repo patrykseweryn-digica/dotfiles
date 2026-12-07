@@ -198,13 +198,8 @@ for case_name in core none; do
         [ ! -e "${home}/${target}" ] && [ ! -L "${home}/${target}" ] ||
             fail "$case_name install created unselected link: $target"
     done
-    if [ "$case_name" = core ]; then
-        [ ! -e "${home}/.config/ruff" ] && [ ! -L "${home}/.config/ruff" ] ||
-            fail "core install created optional dev/lint/ruff link"
-    else
-        [ -L "${home}/.config/ruff" ] ||
-            fail "migrated none install omitted dev/lint/ruff link"
-    fi
+    [ ! -e "${home}/.config/ruff" ] && [ ! -L "${home}/.config/ruff" ] ||
+        fail "$case_name install created optional dev/lint/ruff link"
     [ ! -d "${home}/.claude" ] ||
         fail "$case_name install created agent directories"
     expect_log install '[SKIP] macOS apps (apps): not selected' \
@@ -218,11 +213,11 @@ for case_name in core none; do
         fail "$case_name install summary omitted the skipped path"
     grep -F 'network ' "$calls" && fail "$case_name install used the network"
 done
-expect_log install '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
-    "install without a setting did not print the migrated selection"
-grep -Fx 'DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
+expect_log install '[INFO] Non-interactive first install: wrote DOTFILES_SELECTION= (required nodes only)' \
+    "non-interactive install without a setting did not log required-only selection"
+grep -Fx 'DOTFILES_SELECTION=' \
     "${tmp_dir}/none.env" >/dev/null ||
-    fail "install without a setting did not write the migrated selection"
+    fail "non-interactive install without a setting did not write DOTFILES_SELECTION="
 echo "[INFO] install: required only runs dev/runtimes/node and skips optional paths"
 
 # End-to-end tool selection through public install with real agent-tools.sh.
@@ -539,21 +534,21 @@ done
 reject_log doctor '] groups:' "doctor with all groups printed a group notice"
 echo "[INFO] doctor: all groups plan every group"
 
-# A machine without a setting that has optional links installed gets one
-# path notice per unselected installed path and keeps passing.
+# A machine with required-only selection that has optional links installed gets
+# one path notice per unselected installed path and keeps passing.
 : >"$calls"
 run_doctor none all || {
     cat "${tmp_dir}/doctor.log" >&2
     fail "doctor failed for installed paths that are not selected"
 }
-for path in editors/vscode/settings editors/vscode/keybindings \
+for path in editors/vscode/settings editors/vscode/keybindings dev/lint/ruff \
     agents/config/claude agents/config/codex agents/config/pi \
     agents/config/summarize; do
     grep -Fx "[SKIP] groups: ${path}: installed but not selected; dotfiles do not update it. Run: make enable path=${path}" \
         "${tmp_dir}/doctor.log" >/dev/null ||
         fail "doctor did not name the installed path: ${path}"
 done
-[ "$(grep -c '] groups:' "${tmp_dir}/doctor.log")" -eq 6 ] ||
+[ "$(grep -c '] groups:' "${tmp_dir}/doctor.log")" -eq 7 ] ||
     fail "doctor printed an unexpected number of path notices"
 reject_log doctor '[FAIL]' "an installed unselected path failed doctor"
 : >"$calls"
@@ -1050,9 +1045,15 @@ def drain(wait_s: float) -> None:
 
 
 deadline = time.monotonic() + 10.0
-while time.monotonic() < deadline and b"Install tree -" not in buf:
+while (
+    time.monotonic() < deadline
+    and b"Install tree -" not in buf
+    and proc.poll() is None
+):
     drain(0.05)
 for key in steps:
+    if proc.poll() is not None:
+        break
     os.write(master, key)
     drain(0.08)
 deadline = time.monotonic() + 10.0
@@ -2717,5 +2718,177 @@ expect_log apps-linux-nosudo-status \
     '[SKIP] conditions: QMK Toolbox (apps/hardware/qmk-toolbox): macOS only' \
     "Linux no-sudo status did not skip darwin-only QMK Toolbox"
 echo "[INFO] apps: Linux apps install via apt or snap with sudo, skip with admin command without sudo, and skip darwin-only apps"
+
+# First-install selection (#131): .env.example omits DOTFILES_SELECTION=,
+# missing key opens picker on TTY (aborting with exit 1 and no write on cancel)
+# or writes DOTFILES_SELECTION= non-interactively, while empty DOTFILES_SELECTION=
+# installs required nodes only without opening the picker.
+test_env_example_omits_dotfiles_selection() {
+    local template="${DOTFILES_DIR}/.env.example"
+    [ -f "$template" ] || fail "missing .env.example"
+    if grep -Eq '^[[:space:]]*(export[[:space:]]+)?DOTFILES_SELECTION=' "$template"; then
+        fail ".env.example must omit any active DOTFILES_SELECTION= assignment"
+    fi
+    (
+        unset DOTFILES_SELECTION
+        # shellcheck disable=SC1090
+        . "$template"
+        [ -z "${DOTFILES_SELECTION+set}" ]
+    ) || fail "sourcing .env.example must leave DOTFILES_SELECTION unset"
+    echo "[INFO] first-install: .env.example omits DOTFILES_SELECTION="
+}
+
+run_first_install_pty() {
+    local home="$1" env_file="$2" keys="$3" log_name="$4" mode="${5:-public}"
+    local -a cmd
+    if [ "$mode" = public ]; then
+        public_recipe_command "${tmp_dir}/fixture"
+        cmd=("${PUBLIC_RECIPE[@]}" install)
+    else
+        cmd=("${tmp_dir}/fixture/install.sh")
+    fi
+    HOME="$home" \
+        PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" GROUPS_CASE="first-install" \
+        GROUPS_TEST_REPO="$DOTFILES_DIR" \
+        DOTFILES_ENV_FILE="$env_file" \
+        DOTFILES_PLATFORM="${DOTFILES_PLATFORM:-linux}" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
+        HAS_SUDO="${HAS_SUDO:-false}" \
+        DOTFILES_SKIP_SSH=true \
+        "$PYTHON_BIN" "${tmp_dir}/pty-picker.py" "${tmp_dir}/${log_name}.log" "$keys" "${cmd[@]}"
+}
+
+test_first_install_distinguishes_missing_key_from_empty_selection() {
+    local missing_home="${tmp_dir}/first-missing-home"
+    local missing_env="${tmp_dir}/first-missing.env"
+    local empty_home="${tmp_dir}/first-empty-home"
+    local empty_env="${tmp_dir}/first-empty.env"
+    mkdir -p "$missing_home" "$empty_home"
+
+    # Missing key on TTY opens picker, saves selection to .env, and installs it.
+    cp "${DOTFILES_DIR}/.env.example" "$missing_env"
+    : >"$calls"
+    run_first_install_pty "$missing_home" "$missing_env" \
+        'DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,SPACE,ENTER' first-missing-tty || {
+        cat "${tmp_dir}/first-missing-tty.log" >&2
+        fail "first install on PTY with missing DOTFILES_SELECTION failed"
+    }
+    expect_log first-missing-tty 'Install tree -' \
+        "first install with missing DOTFILES_SELECTION did not open the picker"
+    grep -Fx 'DOTFILES_SELECTION=apps' "$missing_env" >/dev/null || {
+        cat "$missing_env" >&2
+        fail "first install did not write DOTFILES_SELECTION=apps to .env"
+    }
+    grep -Fx 'step macos-apps' "$calls" >/dev/null ||
+        fail "first install did not run the selected apps step"
+    [ -L "${missing_home}/.zshrc" ] ||
+        fail "first install did not link required .zshrc"
+
+    # Present empty DOTFILES_SELECTION= on TTY does NOT open picker and installs
+    # required nodes only (sending Q would abort if the picker opened).
+    write_env "$empty_env" 'DOTFILES_SELECTION='
+    : >"$calls"
+    run_first_install_pty "$empty_home" "$empty_env" 'Q' first-empty-tty || {
+        cat "${tmp_dir}/first-empty-tty.log" >&2
+        fail "install on PTY with empty DOTFILES_SELECTION= failed"
+    }
+    reject_log first-empty-tty 'Install tree -' \
+        "install with empty DOTFILES_SELECTION= unexpectedly opened the picker"
+    grep -Fx 'DOTFILES_SELECTION=' "$empty_env" >/dev/null ||
+        fail "install with empty DOTFILES_SELECTION= changed the selection"
+    grep -Fx 'step node' "$calls" >/dev/null ||
+        fail "install with empty DOTFILES_SELECTION= skipped required node step"
+    if grep -Fx 'step macos-apps' "$calls" >/dev/null ||
+        grep -Fx 'step agent-config' "$calls" >/dev/null; then
+        fail "install with empty DOTFILES_SELECTION= ran optional steps"
+    fi
+    [ -L "${empty_home}/.zshrc" ] ||
+        fail "install with empty DOTFILES_SELECTION= omitted required .zshrc"
+    [ ! -e "${empty_home}/.config/ruff" ] && [ ! -L "${empty_home}/.config/ruff" ] ||
+        fail "install with empty DOTFILES_SELECTION= created optional ruff link"
+    echo "[INFO] first-install: missing key opens picker; present empty key installs required only"
+}
+
+test_first_install_cancel_aborts_without_writing_env_and_non_tty_selects_required() {
+    local cancel_home="${tmp_dir}/first-cancel-home"
+    local cancel_env="${tmp_dir}/first-cancel.env"
+    local nontty_home="${tmp_dir}/first-nontty-home"
+    local nontty_env="${tmp_dir}/first-nontty.env"
+    local rc
+    mkdir -p "$cancel_home" "$nontty_home"
+
+    # Cancel on TTY with q aborts with exit 1, writes nothing to .env, and leaves
+    # HOME untouched.
+    write_env "$cancel_env"
+    cp "$cancel_env" "${tmp_dir}/first-cancel-before.env"
+    : >"$calls"
+    rc=0
+    run_first_install_pty "$cancel_home" "$cancel_env" \
+        'DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,DOWN,SPACE,Q' first-cancel-tty public || rc=$?
+    if [ "$SMOKE_RUNNER" = just ]; then
+        [ "$rc" -eq 1 ] || fail "just install cancel exited ${rc}; expected 1"
+    else
+        [ "$rc" -ne 0 ] || fail "make install cancel succeeded; expected failure"
+    fi
+    expect_log first-cancel-tty '[INFO] Selection cancelled' \
+        "first-install cancel did not report cancellation"
+    cmp -s "$cancel_env" "${tmp_dir}/first-cancel-before.env" ||
+        fail "first-install cancel modified .env"
+    if grep -Eq '^[[:space:]]*(export[[:space:]]+)?DOTFILES_SELECTION=' "$cancel_env"; then
+        fail "first-install cancel wrote DOTFILES_SELECTION to .env"
+    fi
+    [ ! -s "$calls" ] || fail "first-install cancel ran install steps"
+    [ -z "$(ls -A "$cancel_home")" ] || fail "first-install cancel modified HOME"
+
+    # Also verify direct install.sh cancel exits exactly 1 (even under Make).
+    rc=0
+    run_first_install_pty "$cancel_home" "$cancel_env" 'Q' first-cancel-direct direct || rc=$?
+    [ "$rc" -eq 1 ] || fail "direct install.sh first-install cancel exited ${rc}; expected 1"
+    cmp -s "$cancel_env" "${tmp_dir}/first-cancel-before.env" ||
+        fail "direct install.sh first-install cancel modified .env"
+    [ -z "$(ls -A "$cancel_home")" ] || fail "direct install.sh first-install cancel modified HOME"
+
+    # Non-TTY first install writes DOTFILES_SELECTION= and installs required only.
+    write_env "$nontty_env"
+    : >"$calls"
+    public_recipe_command "${tmp_dir}/fixture"
+    HOME="$nontty_home" \
+        PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
+        CALLS_LOG="$calls" GROUPS_CASE="first-nontty" \
+        GROUPS_TEST_REPO="$DOTFILES_DIR" \
+        DOTFILES_ENV_FILE="$nontty_env" \
+        DOTFILES_PLATFORM="${DOTFILES_PLATFORM:-linux}" \
+        DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
+        HAS_SUDO="${HAS_SUDO:-false}" \
+        DOTFILES_SKIP_SSH=true \
+        "${PUBLIC_RECIPE[@]}" install </dev/null >"${tmp_dir}/first-nontty.log" 2>&1 || {
+        cat "${tmp_dir}/first-nontty.log" >&2
+        fail "non-TTY first install failed"
+    }
+    reject_log first-nontty 'Install tree -' \
+        "non-TTY first install tried to open the picker"
+    grep -Fx 'DOTFILES_SELECTION=' "$nontty_env" >/dev/null || {
+        cat "$nontty_env" >&2
+        fail "non-TTY first install did not write DOTFILES_SELECTION="
+    }
+    grep -Fx 'step node' "$calls" >/dev/null ||
+        fail "non-TTY first install skipped required node step"
+    if grep -Fx 'step macos-apps' "$calls" >/dev/null ||
+        grep -Fx 'step agent-config' "$calls" >/dev/null; then
+        fail "non-TTY first install ran optional steps"
+    fi
+    [ -L "${nontty_home}/.zshrc" ] ||
+        fail "non-TTY first install omitted required .zshrc"
+    [ ! -e "${nontty_home}/.config/ruff" ] && [ ! -L "${nontty_home}/.config/ruff" ] ||
+        fail "non-TTY first install created optional ruff link"
+    [ ! -d "${nontty_home}/.claude" ] ||
+        fail "non-TTY first install created optional agent directories"
+    echo "[INFO] first-install: cancel aborts with exit 1 and no write; non-TTY writes DOTFILES_SELECTION="
+}
+
+test_env_example_omits_dotfiles_selection
+test_first_install_distinguishes_missing_key_from_empty_selection
+test_first_install_cancel_aborts_without_writing_env_and_non_tty_selects_required
 
 echo "[INFO] Install group smoke test passed (external installers simulated)"

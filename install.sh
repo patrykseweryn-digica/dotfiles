@@ -423,8 +423,10 @@ main() {
         install_uv || return 1
         export PATH="${HOME}/.local/bin:${PATH}"
     fi
-    # Reject an invalid selection before any other machine change, and
-    # write a translated old group setting once.
+    # On first install (missing DOTFILES_SELECTION), choose a selection before
+    # any machine change. Reject an invalid selection and migrate any old
+    # group setting once.
+    selection_first_install || return 1
     selection_migrate || return 1
     DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
     trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT

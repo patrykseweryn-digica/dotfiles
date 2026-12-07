@@ -12,8 +12,17 @@ report skipped elements with `<path>` and their reason.
 
 - `setting` reads `DOTFILES_SELECTION` only from the local env file
   (`DOTFILES_ENV_FILE`, default `.env`): comma-separated paths, and
-  `-<path>` for an exclusion. The template stores an empty value: required
-  nodes only.
+  `-<path>` for an exclusion. `.env.example` omits `DOTFILES_SELECTION=`:
+  a missing key triggers first-install choice, while a present empty
+  `DOTFILES_SELECTION=` installs required nodes only.
+- `first-install`: when `install` runs without a `DOTFILES_SELECTION` (or
+  legacy `DOTFILES_GROUPS`) key, on an interactive terminal it runs
+  `scripts/install-tree.py pick --first-install` (exit `0` writes the
+  normalized selection and installs; exit `2` writes nothing and exits `1`;
+  exit `1` on `InvalidTree`/`PickerUnavailable` writes nothing and exits `1`).
+  Non-interactively, it writes `DOTFILES_SELECTION=` and installs required
+  nodes only. When `DOTFILES_SELECTION=` is already present, the picker does
+  not open and only required nodes install.
 - `rules`: `scripts/install-tree.py` resolves the selection (SELECTION
   RULES in its source). A selected branch selects its descendants, also
   elements added later. An exclusion removes a descendant. The most
@@ -179,8 +188,9 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   and `not selected` in `install`, `status`, `sync`, and `upgrade` without
   installing or updating `gnhf`, while keeping sibling tools. Excluding
   individual agent categories must skip only those categories and phases by
-  install tree path. Install and sync without a setting must write the
-  migrated selection. Each old setting (`core`, `core,agents`,
+  install tree path. Non-interactive install without a setting writes
+  `DOTFILES_SELECTION=` (required nodes only); sync without a setting writes
+  the migrated selection. Each old setting (`core`, `core,agents`,
   `core,desktop`, all three) must migrate as listed, keep its install steps,
   and migrate only once. Invalid old settings must fail. Status without a
   setting in a HOME with all groups installed must print one `groups` path
@@ -212,6 +222,16 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   cancelling with `q` or Ctrl-C exits 0 with `.env` byte-identical and no
   install (`test_picker_cancel_leaves_env_unchanged_and_exits_zero`); and
   running without a TTY fails with `[ERROR]` (`test_picker_without_tty_fails_with_picker_unavailable`).
+  First-install selection (`test_env_example_omits_dotfiles_selection`,
+  `test_first_install_distinguishes_missing_key_from_empty_selection`,
+  `test_first_install_cancel_aborts_without_writing_env_and_non_tty_selects_required`):
+  `.env.example` omits `DOTFILES_SELECTION=`; public `just install` without
+  `DOTFILES_SELECTION` opens the picker on a pseudo-terminal and writes the
+  saved selection before installing, whereas present empty
+  `DOTFILES_SELECTION=` skips the picker and installs required nodes only;
+  pressing `q` on first install exits `1` without writing `.env` or touching
+  `HOME`, and non-TTY first install writes `DOTFILES_SELECTION=` and installs
+  required nodes only.
   Invalid settings (`agents/nonexistent`, `gaming`, excluded required nodes)
   must exit 1 with stderr naming the invalid path and leave HOME (including
   operation logs), the checkout, the env file and the call log unchanged.
@@ -242,9 +262,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   runs `resolve` with a branch exclusion and checks every node, typed
   states, reasons, facts, and branch counts. Unknown paths and excluded
   required nodes must fail with `[ERROR]`.
-  It also checks `pick --selection` without a TTY (must exit 1 with
-  `[ERROR]`), `PickerState` unit assertions, and PTY save (exit 0) and
-  cancel (`q`/Ctrl-C -> exit 2 with `[INFO] Selection cancelled`).
+  It also checks `pick --selection` and `pick --first-install` without a TTY
+  (must exit 1 with `[ERROR]`), invalid-tree `pick --first-install` (exit 1),
+  `PickerState` unit assertions, and PTY save (exit 0) and cancel (`q`/Ctrl-C
+  -> exit 2 with `[INFO] Selection cancelled`) for both modes.
   Next, it runs `check` on fixture copies with one fault each, plus
   `generate links --check` and `generate brewfile --check`
   (`test_generate_brewfile_check_fails_on_drift`) drift fixtures where one

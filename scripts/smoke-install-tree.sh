@@ -196,6 +196,15 @@ if pick_out="$(install_tree pick --selection '' </dev/null 2>&1)"; then
 fi
 [[ "$pick_out" == "[ERROR]"* ]] ||
     fail "pick without a TTY must print [ERROR]: ${pick_out}"
+pick_first_rc=0
+pick_first_out="$(install_tree pick --first-install </dev/null 2>&1)" || pick_first_rc=$?
+[ "$pick_first_rc" -eq 1 ] ||
+    fail "pick --first-install without a TTY must exit 1 (got ${pick_first_rc})"
+[[ "$pick_first_out" == "[ERROR]"* ]] ||
+    fail "pick --first-install without a TTY must print [ERROR]: ${pick_first_out}"
+if install_tree pick --selection '' --first-install </dev/null >/dev/null 2>&1; then
+    fail "pick must reject both --selection and --first-install together"
+fi
 if pick_bad="$(install_tree pick --selection ghost/path </dev/null 2>&1)"; then
     fail "pick with an unknown path must fail"
 fi
@@ -273,7 +282,7 @@ assert "requires apps/dev/vscode" in rows[InstallPath("editors/vscode/extensions
 ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Za-z0-9]|[@-Z\\-_])")
 
 
-def run_pick_pty(selection: str, keys: list[bytes]) -> tuple[int, str, str]:
+def run_pick_pty(pick_args: list[str], keys: list[bytes]) -> tuple[int, str, str]:
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 110, 0, 0))
     env = dict(
@@ -284,7 +293,7 @@ def run_pick_pty(selection: str, keys: list[bytes]) -> tuple[int, str, str]:
         HAS_SUDO="false",
     )
     proc = subprocess.Popen(
-        [sys.executable, str(root / "scripts" / "install-tree.py"), "pick", "--selection", selection],
+        [sys.executable, str(root / "scripts" / "install-tree.py"), "pick", *pick_args],
         stdin=slave,
         stdout=subprocess.PIPE,
         stderr=slave,
@@ -330,7 +339,8 @@ def run_pick_pty(selection: str, keys: list[bytes]) -> tuple[int, str, str]:
 DOWN, RIGHT, SPACE, ENTER = b"\x1b[B", b"\x1b[C", b" ", b"\r"
 
 rc, out, screen = run_pick_pty(
-    "", [DOWN, DOWN, DOWN, DOWN, RIGHT, DOWN, SPACE, DOWN, RIGHT, DOWN, DOWN, DOWN, SPACE, ENTER]
+    ["--selection", ""],
+    [DOWN, DOWN, DOWN, DOWN, RIGHT, DOWN, SPACE, DOWN, RIGHT, DOWN, DOWN, DOWN, SPACE, ENTER],
 )
 assert rc == 0, f"expected exit 0 on save, got {rc}: {screen}"
 assert out.strip() == "editors/vscode/extensions", f"unexpected stdout: {out!r}"
@@ -339,9 +349,26 @@ assert "editors/nvim is required" in screen
 assert "requires apps/dev/vscode" in screen
 
 for cancel_key in (b"q", b"\x03"):
-    rc, out, screen = run_pick_pty("apps", [DOWN, SPACE, cancel_key])
+    rc, out, screen = run_pick_pty(["--selection", "apps"], [DOWN, SPACE, cancel_key])
     assert rc == 2, f"expected exit 2 on cancel ({cancel_key!r}), got {rc}"
     assert out == "", f"expected empty stdout on cancel, got {out!r}"
+    assert "[INFO] Selection cancelled" in screen, screen
+
+# --first-install starts with required nodes only and follows the same exit contract.
+rc, out, screen = run_pick_pty(
+    ["--first-install", "--root", str(root)],
+    [DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, SPACE, ENTER],
+)
+assert rc == 0, f"expected exit 0 on --first-install save, got {rc}: {screen}"
+assert out.strip() == "apps", f"unexpected --first-install stdout: {out!r}"
+
+for cancel_key in (b"q", b"\x03"):
+    rc, out, screen = run_pick_pty(
+        ["--first-install", "--root", str(root)],
+        [DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, SPACE, cancel_key],
+    )
+    assert rc == 2, f"expected exit 2 on --first-install cancel ({cancel_key!r}), got {rc}"
+    assert out == "", f"expected empty stdout on --first-install cancel, got {out!r}"
     assert "[INFO] Selection cancelled" in screen, screen
 PY
 
@@ -540,6 +567,14 @@ fi
     fail "invalid tree error must start with [ERROR]: ${output}"
 grep -qF -- 'cli/utils/ghost: unknown condition "gpu"' <<<"$output" ||
     fail "resolve must name the invalid tree condition: ${output}"
+pick_invalid_rc=0
+pick_invalid_out="$(install_tree pick --first-install --root "$fixture" </dev/null 2>&1)" || pick_invalid_rc=$?
+[ "$pick_invalid_rc" -eq 1 ] ||
+    fail "pick --first-install on an invalid tree must exit 1 (got ${pick_invalid_rc})"
+[[ "$pick_invalid_out" == "[ERROR]"* ]] ||
+    fail "pick --first-install invalid tree error must start with [ERROR]: ${pick_invalid_out}"
+grep -qF -- 'cli/utils/ghost: unknown condition "gpu"' <<<"$pick_invalid_out" ||
+    fail "pick --first-install must name the invalid tree condition: ${pick_invalid_out}"
 
 new_fixture unknown-key
 add_tree '["cli/utils/ghost"]

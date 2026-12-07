@@ -23,6 +23,7 @@ DOTFILES_RESOLVED_STATES=""
 DOTFILES_RESOLVED_CACHE_KEY=""
 SELECTION_ARGS=()
 SELECTION_MIGRATE=false
+SELECTION_MISSING=false
 SELECTION_OLD=""
 
 # Print a Python with tomllib (3.11 or newer) for scripts/install-tree.py.
@@ -98,11 +99,12 @@ groups_env_file() {
 }
 
 # Read only the environment file, so every entry point uses one source, and
-# set SELECTION_ARGS for scripts/install-tree.py. Without DOTFILES_SELECTION
-# the old DOTFILES_GROUPS setting is translated (SELECTION_MIGRATE=true).
+# set SELECTION_ARGS for scripts/install-tree.py. Without DOTFILES_SELECTION,
+# an old DOTFILES_GROUPS setting is translated (SELECTION_MIGRATE=true); when
+# neither key is present, SELECTION_MISSING=true marks a first install.
 # A file that cannot be sourced fails instead of selecting anything.
 selection_read() {
-    local env_file values is_set="" selection="" old=""
+    local env_file values is_set="" selection="" old_is_set="" old=""
     env_file="$(groups_env_file)"
     if [ -f "$env_file" ]; then
         values="$(
@@ -110,8 +112,9 @@ selection_read() {
             set +eu
             # shellcheck disable=SC1090
             . "$env_file" >/dev/null 2>&1 || exit 1
-            printf '%s\n%s\n%s\n' "${DOTFILES_SELECTION+set}" \
-                "${DOTFILES_SELECTION-}" "${DOTFILES_GROUPS-}"
+            printf '%s\n%s\n%s\n%s\n' "${DOTFILES_SELECTION+set}" \
+                "${DOTFILES_SELECTION-}" "${DOTFILES_GROUPS+set}" \
+                "${DOTFILES_GROUPS-}"
         )" || {
             echo "[ERROR] Could not read DOTFILES_SELECTION from ${env_file}" >&2
             return 1
@@ -119,17 +122,24 @@ selection_read() {
         {
             IFS= read -r is_set
             IFS= read -r selection
+            IFS= read -r old_is_set
             IFS= read -r old
         } <<<"$values"
     fi
     SELECTION_OLD=""
+    SELECTION_MISSING=false
     if [ "$is_set" = set ]; then
         SELECTION_MIGRATE=false
         SELECTION_ARGS=("--selection=${selection}")
-    else
+    elif [ "$old_is_set" = set ]; then
         SELECTION_MIGRATE=true
         SELECTION_OLD="$old"
         SELECTION_ARGS=("--groups=${old}")
+    else
+        SELECTION_MISSING=true
+        SELECTION_MIGRATE=true
+        SELECTION_OLD=""
+        SELECTION_ARGS=("--groups=")
     fi
     SELECTION_ARGS+=("--env-file=${env_file}")
 }
@@ -412,6 +422,34 @@ selection_migrated_info() {
     printf '[INFO] Migrated %s to DOTFILES_SELECTION=%s\n' \
         "$(selection_old_name "$1")" "$2"
     echo "[INFO] Required nodes are always selected. Review: $(dotfiles_command groups)"
+}
+
+# Choose the first-install selection when the env file omits DOTFILES_SELECTION
+# (and any legacy DOTFILES_GROUPS key). On a TTY, open the picker (cancel exits
+# 1 without writing); non-interactively, write DOTFILES_SELECTION= (required
+# nodes only).
+selection_first_install() {
+    local env_file picked status=0
+    env_file="$(groups_env_file)"
+    [ -f "$env_file" ] || return 0
+    selection_read || return 1
+    [ "$SELECTION_MISSING" = true ] || return 0
+    if [ -t 0 ] && [ -t 1 ] && [ -t 2 ]; then
+        picked="$(install_tree pick --first-install)" || status=$?
+        if [ "$status" -eq 2 ]; then
+            return 1
+        fi
+        if [ "$status" -ne 0 ]; then
+            return "$status"
+        fi
+        selection_write "$picked" || return 1
+        echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
+    else
+        install_tree select --selection= "--env-file=${env_file}" >/dev/null ||
+            return 1
+        selection_write "" || return 1
+        echo "[INFO] Non-interactive first install: wrote DOTFILES_SELECTION= (required nodes only)"
+    fi
 }
 
 # Write a translated old group setting once and print the new selection.

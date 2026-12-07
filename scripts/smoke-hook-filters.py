@@ -93,7 +93,7 @@ INPUTS = {
     "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
         {GROUPS} scripts/apps.sh config/linux-apps.json scripts/sync-local.sh scripts/update-local.sh""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
-        Makefile ssh.sh config/ssh/config config/ssh/work.conf
+        .env.example Makefile ssh.sh config/ssh/config config/ssh/work.conf
         scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
         {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
     "transactional-export-smoke": f"""{HOST} {SYNC} {AGENT_TOOLS} {AGENT_DATA}

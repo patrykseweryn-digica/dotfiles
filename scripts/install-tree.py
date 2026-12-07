@@ -545,7 +545,13 @@ def main():
     resolve_parser.add_argument("--selection", required=True)
     resolve_parser.add_argument("--env-file", default="the env file", help="for errors")
     pick_parser = commands.add_parser("pick", parents=[root])
-    pick_parser.add_argument("--selection", required=True)
+    pick_mode = pick_parser.add_mutually_exclusive_group(required=True)
+    pick_mode.add_argument("--selection", help=f"the {SETTING} value")
+    pick_mode.add_argument(
+        "--first-install",
+        action="store_true",
+        help="start with required nodes only for first-time install",
+    )
     pick_parser.add_argument("--env-file", default="the env file", help="for errors")
     agents_parser = commands.add_parser("agents", parents=[root])
     agents_parser.add_argument("--resolved", required=True, help="resolve output")
@@ -577,7 +583,8 @@ def main():
     if args.command == "pick":
         try:
             tree = load_tree(args.root)
-            initial = parse_selection(tree, args.selection, args.env_file)
+            raw_selection = "" if args.first_install else args.selection
+            initial = parse_selection(tree, raw_selection, args.env_file)
             picked = pick_selection(tree, initial, MachineFacts.detect(os.environ))
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
