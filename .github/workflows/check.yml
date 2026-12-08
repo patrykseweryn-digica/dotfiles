@@ -144,7 +144,7 @@ jobs:
         env:
           IMAGE: ghcr.io/p-severin/dotfiles-ci:latest
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           FULL_HOOKS: ${{ needs.changes.outputs.full_hooks }}
         run: |
           set -euo pipefail
@@ -154,7 +154,7 @@ jobs:
             -w /workspace \
             -e HOME=/tmp/ci-home \
             -e EVENT_NAME \
-            -e BASE_REF \
+            -e BASE_SHA \
             -e FULL_HOOKS \
             "$IMAGE" \
             bash -euo pipefail -c '
@@ -176,7 +176,18 @@ jobs:
               if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_HOOKS" != "true" ]; then
                 unset DOTFILES_RUNNER SYNC_AGENTS group
                 source ./scripts/host-tools.sh
-                prek run --from-ref "origin/${BASE_REF}" --to-ref HEAD
+                if git rev-parse --verify -q HEAD^2 >/dev/null; then
+                  from_ref="$(git rev-parse HEAD^1)"
+                elif [ -n "${BASE_SHA:-}" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+                  from_ref="$BASE_SHA"
+                else
+                  from_ref=""
+                fi
+                if [ -n "$from_ref" ]; then
+                  prek run --from-ref "$from_ref" --to-ref HEAD
+                else
+                  just test
+                fi
               else
                 just test
               fi
@@ -262,14 +273,25 @@ jobs:
         if: steps.ci-image.outputs.available != 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           FULL_HOOKS: ${{ needs.changes.outputs.full_hooks }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_HOOKS" != "true" ]; then
             unset DOTFILES_RUNNER SYNC_AGENTS group
             source ./scripts/host-tools.sh
-            prek run --from-ref "origin/${BASE_REF}" --to-ref HEAD
+            if git rev-parse --verify -q HEAD^2 >/dev/null; then
+              from_ref="$(git rev-parse HEAD^1)"
+            elif [ -n "${BASE_SHA:-}" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              from_ref="$BASE_SHA"
+            else
+              from_ref=""
+            fi
+            if [ -n "$from_ref" ]; then
+              prek run --from-ref "$from_ref" --to-ref HEAD
+            else
+              just test
+            fi
           else
             just test
           fi
