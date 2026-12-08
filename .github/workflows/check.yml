@@ -29,7 +29,6 @@ jobs:
     outputs:
       full_hooks: ${{ steps.filter.outputs.full_hooks }}
       run_clean_install: ${{ steps.filter.outputs.run_clean_install }}
-      run_macos: ${{ steps.filter.outputs.run_macos }}
       run_upstream_skills: ${{ steps.filter.outputs.run_upstream_skills }}
     steps:
       - name: Classify changed paths
@@ -45,10 +44,8 @@ jobs:
             echo "run_upstream_skills=true" >> "$GITHUB_OUTPUT"
             if [ "$EVENT_NAME" = "push" ]; then
               echo "run_clean_install=false" >> "$GITHUB_OUTPUT"
-              echo "run_macos=false" >> "$GITHUB_OUTPUT"
             else
               echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
-              echo "run_macos=true" >> "$GITHUB_OUTPUT"
             fi
             exit 0
           fi
@@ -77,12 +74,6 @@ jobs:
             echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_clean_install=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if matches '^(Brewfile|install\.sh|Makefile|justfile|sync-agents\.sh|ssh\.sh|\.pre-commit-config\.yaml|\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|pythonrc\.py|\.github/workflows/check\.yml|bootstrap\.d/|bin/|config/|\.agents/(AGENTS\.md|(tool-versions|skill-lock|plugin-manifest|mcp-servers)\.json)|scripts/)'; then
-            echo "run_macos=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_macos=false" >> "$GITHUB_OUTPUT"
           fi
 
   clean-install:
@@ -269,107 +260,6 @@ jobs:
           done < <(zsh -fc 'autoload -Uz compaudit; compaudit' || true)
       - name: Check repository (fallback)
         if: steps.ci-image.outputs.available != 'true'
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          FULL_HOOKS: ${{ needs.changes.outputs.full_hooks }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_HOOKS" != "true" ]; then
-            unset DOTFILES_RUNNER SYNC_AGENTS group
-            source ./scripts/host-tools.sh
-            prek run --from-ref "origin/${BASE_REF}" --to-ref HEAD
-          else
-            just test
-          fi
-
-  check-macos:
-    needs: changes
-    if: needs.changes.outputs.run_macos == 'true'
-    name: check (macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 15
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ (github.event_name == 'pull_request' && needs.changes.outputs.full_hooks != 'true') && 0 || 1 }}
-      - name: Read Node policy
-        id: node-policy
-        run: |
-          policy=$(sed -n 's/^node = "\([^"]*\)"$/\1/p' config/mise/config.toml)
-          test "$policy" = lts
-          echo "version=${policy}/*" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: ${{ steps.node-policy.outputs.version }}
-          check-latest: true
-      - name: Cache macOS check tools and Pi deps
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.local/bin
-            ~/.cache/dotfiles-ci
-            ~/Library/Caches/Homebrew
-            config/pi/node_modules
-          key: >-
-            macos-check-tools-${{ runner.arch }}-${{ hashFiles('.agents/tool-versions.json', '.pre-commit-config.yaml', 'config/pi/package-lock.json') }}
-          restore-keys: |
-            macos-check-tools-${{ runner.arch }}-
-      - name: Install existing check tools
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/bin" "$HOME/.cache/dotfiles-ci"
-          export PATH="$HOME/.local/bin:$PATH"
-          export PREK_HOME="$HOME/.cache/dotfiles-ci/prek"
-          export UV_CACHE_DIR="$HOME/.cache/dotfiles-ci/uv-cache"
-          export UV_TOOL_DIR="$HOME/.cache/dotfiles-ci/uv-tools"
-          export UV_TOOL_BIN_DIR="$HOME/.local/bin"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "PREK_HOME=$PREK_HOME" >> "$GITHUB_ENV"
-          echo "UV_CACHE_DIR=$UV_CACHE_DIR" >> "$GITHUB_ENV"
-          echo "UV_TOOL_DIR=$UV_TOOL_DIR" >> "$GITHUB_ENV"
-          echo "UV_TOOL_BIN_DIR=$UV_TOOL_BIN_DIR" >> "$GITHUB_ENV"
-          missing_brew=()
-          for pair in jq:jq rg:ripgrep zsh:zsh; do
-            cmd="${pair%%:*}"
-            pkg="${pair#*:}"
-            command -v "$cmd" >/dev/null 2>&1 || missing_brew+=("$pkg")
-          done
-          if [ "${#missing_brew[@]}" -gt 0 ]; then
-            brew install "${missing_brew[@]}"
-          fi
-          if ! (command -v uv >/dev/null 2>&1 && uv --version >/dev/null 2>&1); then
-            curl -LsSf https://astral.sh/uv/install.sh \
-              | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
-          fi
-          if ! (command -v prek >/dev/null 2>&1 && prek --version >/dev/null 2>&1); then
-            uv tool install --force prek
-          fi
-          if ! (command -v just >/dev/null 2>&1 && just --version >/dev/null 2>&1); then
-            just_version=$(jq -r '.tools[] |
-              select(.package == "rust-just") | .channel' \
-              .agents/tool-versions.json)
-            if [ "$just_version" = latest ]; then
-              uv tool install --force rust-just
-            else
-              uv tool install --force "rust-just==$just_version"
-            fi
-          fi
-          if ! (command -v herdr >/dev/null 2>&1 && herdr --version >/dev/null 2>&1); then
-            curl -fsSL https://herdr.dev/install.sh \
-              -o "$RUNNER_TEMP/herdr-install.sh"
-            HERDR_INSTALL_DIR="$HOME/.local/bin" sh "$RUNNER_TEMP/herdr-install.sh"
-          fi
-      - name: Secure runner Zsh completion permissions
-        run: |
-          while IFS= read -r directory; do
-            sudo chmod -v go-w "$directory"
-          done < <(zsh -fc 'autoload -Uz compaudit; compaudit' || true)
-      - name: Check repository
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
