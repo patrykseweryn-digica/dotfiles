@@ -182,6 +182,7 @@ retire_bitwarden() {
             env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
             uninstall --all "$tool" || return 1
         rm -f "${ZSH_COMPLETION_DIR}/_bw"
+        operation_record_change tools "Bitwarden CLI (removed)"
     fi
 }
 
@@ -503,6 +504,8 @@ run_system_tools() {
         if ! tool_available "$commands"; then
             echo "[ERROR] $name: package installed without its command" >&2
             failed=true
+        else
+            operation_record_change tools "$name"
         fi
     done < <(system_tool_rows "$platform")
     [ "$failed" = false ]

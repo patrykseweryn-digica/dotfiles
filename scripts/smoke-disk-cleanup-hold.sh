@@ -40,7 +40,7 @@ grep -F "PID ${node_holder_pid}" "${tmp_dir}/run.log" >/dev/null ||
     fail "incomplete cleanup report omitted holding process PID ${node_holder_pid}"
 grep -F "Next: Stop " "${tmp_dir}/run.log" >/dev/null ||
     fail "incomplete cleanup report omitted next step"
-grep -Fx '[RESULT] FAIL' "${tmp_dir}/run.log" >/dev/null ||
+grep -Eq '^\[RESULT\] FAIL( |$)' "${tmp_dir}/run.log" >/dev/null ||
     fail "incomplete cleanup omitted [RESULT] FAIL"
 
 # On Linux, if host has lsof, also confirm the lsof inspector detects the same running process.
@@ -76,7 +76,7 @@ else
         fail "follow-up sync did not remove released old Node"
     grep -Fx '[CLEANUP] Removed old Node 24.11.1' "${tmp_dir}/run.log" >/dev/null ||
         fail "follow-up sync did not log removal of old Node"
-    grep -Fx '[RESULT] PASS' "${tmp_dir}/run.log" >/dev/null ||
+    grep -Eq '^\[RESULT\] PASS( |$)' "${tmp_dir}/run.log" >/dev/null ||
         fail "follow-up sync omitted [RESULT] PASS"
 fi
 [ -x "${home_inuse}/.local/share/mise/installs/node/26.13.0/bin/node" ] ||

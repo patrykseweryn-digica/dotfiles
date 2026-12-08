@@ -281,6 +281,13 @@ expect_log_in() {
     grep -F -- "$2" "$1" >/dev/null || fail "$3"
 }
 
+expect_clean_nontty() {
+    local file="$1" label="$2"
+    if grep -q $'\r' "$file" || grep -q $'\033' "$file"; then
+        fail "$label non-TTY output contained CR or ANSI control sequences"
+    fi
+}
+
 run_case_recipe() {
     local cdir="$1" recipe="$2" fail_agent="${3:-false}"
     local node_path="${4:-${cdir}/path-node}"
@@ -315,8 +322,9 @@ case_dirty_and_stalled_fetch() {
     fi
     [ ! -e "${sync_repo}/upstream" ] || fail "dirty sync pulled changes"
     [ ! -s "$action_log" ] || fail "dirty sync started the update"
-    grep -Fx '[RESULT] FAIL' "${cdir}/update.log" >/dev/null ||
-        fail "dirty sync omitted its result"
+    grep -Eq '^\[RESULT\] FAIL \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "dirty sync omitted its timed result"
+    expect_clean_nontty "${cdir}/update.log" "dirty sync"
     rm "${sync_repo}/dirty"
 
     # A stalled repository fetch stops sync before any environment change.
@@ -337,8 +345,9 @@ case_dirty_and_stalled_fetch() {
         "stalled fetch omitted its element and operation"
     expect_log_in "${cdir}/update.log" 'cause: timed out after 1 s' \
         "stalled fetch omitted its cause"
-    grep -Fx '[RESULT] FAIL' "${cdir}/update.log" >/dev/null ||
-        fail "stalled fetch omitted its result"
+    grep -Eq '^\[RESULT\] FAIL \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "stalled fetch omitted its timed result"
+    expect_clean_nontty "${cdir}/update.log" "stalled fetch"
 }
 
 case_stalled_upgrade_plugin() {
@@ -389,8 +398,10 @@ case_stalled_upgrade_plugin() {
     grep -Fx '[FAILED] phases: Node and agent tools; plugin membership;' \
         "${cdir}/update.log" >/dev/null ||
         fail "upgrade summary omitted the failed phases"
-    grep -Fx '[RESULT] FAIL' "${cdir}/update.log" >/dev/null ||
-        fail "failed upgrade omitted its result"
+    grep -Eq '^\[RESULT\] FAIL \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "failed upgrade omitted its timed result"
+    expect_clean_nontty "${cdir}/update.log" "stalled upgrade"
+    expect_clean_nontty "$operation_log" "stalled upgrade operation log"
     grep -F 'Cloning marketplace' "$operation_log" >/dev/null ||
         fail "operation log omitted tool output"
 }
@@ -423,8 +434,9 @@ case_export_unreadable_and_converge() {
         "EXPORT omitted the skill addition"
     expect_log_in "${cdir}/update.log" "Run: ${SMOKE_RUNNER} export" \
         "EXPORT omitted the next step"
-    grep -Fx '[RESULT] EXPORT' "${cdir}/update.log" >/dev/null ||
-        fail "sync omitted its export result"
+    grep -Eq '^\[RESULT\] EXPORT \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "sync omitted its timed export result"
+    expect_clean_nontty "${cdir}/update.log" "export block"
     rm "${state_dir}/export" "${state_dir}/export-skills" \
         "${state_dir}/export-plugins"
 
@@ -435,6 +447,7 @@ case_export_unreadable_and_converge() {
     expect_log_in "${cdir}/update.log" '[BLOCKED] plugins: Unreadable or invalid Codex marketplace snapshot: demo' \
         "sync did not name the unreadable plugin state"
     expect_log_in "${cdir}/update.log" '[RESULT] FAIL' "sync omitted its failure result"
+    expect_clean_nontty "${cdir}/update.log" "unreadable plugin block"
     rm "${state_dir}/unreadable-plugins"
 
     # Pre-apply mcp once to match the previous upgrade retry check.
@@ -471,8 +484,8 @@ case_export_unreadable_and_converge() {
     fi
     local action phase category
     if [ "$live_opaque" = false ]; then
-        grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
-            fail "compatible upgrade omitted its result"
+        grep -Eq '^\[RESULT\] PASS \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+            fail "compatible upgrade omitted its timed result"
         for phase in PLAN FINAL; do
             grep -Fx "[${phase}] [SKIP] system-tools: xclip requires sudo on linux-arm64" \
                 "${cdir}/update.log" >/dev/null ||
@@ -499,8 +512,9 @@ case_export_unreadable_and_converge() {
         grep -Fq '[FINAL] [PASS]' "${cdir}/update.log"; then
         fail "default sync printed verbose PASS rows"
     fi
-    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
-        fail "converged fast sync omitted its result"
+    grep -Eq '^\[RESULT\] PASS - no changes \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "converged fast sync omitted its single no-change timed result"
+    expect_clean_nontty "${cdir}/update.log" "converged fast sync"
 
     # Fast sync with drifted settings or auto-zsh applies only those categories and skips upstream refresh.
     rm "${state_dir}/settings" "${state_dir}/shell-auto-zsh"
@@ -514,8 +528,11 @@ case_export_unreadable_and_converge() {
     if grep -E '^(core-tools|agent-tools|pi-packages-update|skills-update|plugins-update)' "$action_log" >/dev/null; then
         fail "partial fast sync ran unexpected upstream refresh: $(cat "$action_log")"
     fi
-    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
-        fail "partial fast sync omitted its result"
+    expect_log_in "${cdir}/update.log" 'config: settings:codex, shell:auto-zsh' \
+        "partial fast sync omitted grouped changed config items"
+    grep -Eq '^\[RESULT\] PASS \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "partial fast sync omitted its timed result"
+    expect_clean_nontty "${cdir}/update.log" "partial fast sync"
 
     # Idempotent upgrade still queries upstream without changing converged files.
     : >"$action_log"
@@ -538,14 +555,345 @@ case_export_unreadable_and_converge() {
         fail "second upgrade changed HOME"
     cmp "${cdir}/repo.before" "${cdir}/repo.after" ||
         fail "second upgrade changed checkout"
-    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
-        fail "idempotent upgrade omitted its result"
+    grep -Eq '^\[RESULT\] PASS - no changes \([0-9]+s\)$' "${cdir}/update.log" >/dev/null ||
+        fail "idempotent upgrade omitted its no-change timed result"
+    expect_clean_nontty "${cdir}/update.log" "idempotent upgrade"
 }
 
-smoke_parallel_init "${tmp_dir}/parallel" 3
+case_report_tty_and_nontty() {
+    local cdir="${tmp_dir}/case-report"
+    smoke_copy_tree "$base_dir" "$cdir"
+    local home_dir="${cdir}/home"
+    local state_dir="${home_dir}/.state"
+    local sync_repo="${cdir}/sync-repo"
+    local mise_root="${home_dir}/.local/share/mise"
+    local operation_log="${home_dir}/.local/state/dotfiles/sync.log"
+    local action_log="${cdir}/actions.log"
+    local mutation_log="${cdir}/mutations.log"
+    : >"$action_log"
+    : >"$mutation_log"
+
+    # Converge fixture repo & state first for clean no-op / change / error checks.
+    git -C "$sync_repo" pull --ff-only --quiet
+    local node_bin="${mise_root}/installs/node/26.0.0/bin"
+    mkdir -p "$node_bin"
+    printf '#!/bin/sh\necho v26.0.0\n' >"$node_bin/node"
+    printf '#!/bin/sh\n' >"$node_bin/smoke-npm-tool"
+    chmod +x "$node_bin/node" "$node_bin/smoke-npm-tool"
+    printf '26.0.0\n' >"${mise_root}/current-node"
+    rm -rf "${mise_root}/installs/node/24.0.0"
+    touch "${state_dir}/settings" "${state_dir}/mcp" "${state_dir}/links" \
+        "${state_dir}/hooks" "${state_dir}/shell" "${state_dir}/shell-auto-zsh" \
+        "${state_dir}/skills" "${state_dir}/plugins"
+
+    # Dedicated state-plan with zero SKIP rows for clean 1-line no-op verification.
+    cat >"${cdir}/clean-plan.sh" <<'STUB'
+#!/bin/bash
+set -eu
+state="$HOME/.state"
+row() { printf '%s\t%s\t%s\t%s\n' "$@"; }
+if [ -f "$state/export-named" ]; then
+    row EXPORT plugins export "Codex plugins local additions: demo-local-addition@third"
+else
+    row PASS plugins none "Plugins match"
+fi
+[ -f "$state/settings" ] && row PASS settings:codex none "Codex settings match" ||
+    row UPDATE settings:codex update "Codex settings drift"
+[ -f "$state/shell-auto-zsh" ] && row PASS shell:auto-zsh none "Auto-zsh matches" ||
+    row UPDATE shell:auto-zsh update "Auto-zsh drift"
+row PASS tools none "Tools match"
+row PASS node none "Node matches"
+row PASS skills none "Skills match"
+row PASS platform none "Platform supported"
+STUB
+    # Noisy installer stub that emits ANSI spinners, secrets, and optional changes/errors.
+    cat >"${cdir}/noisy-agent-tools.sh" <<'STUB'
+#!/bin/bash
+set -eu
+# shellcheck source=/dev/null
+source "$OPERATION_LIB"
+printf '\033[33m\r⠋ downloading...\r⠙ installing...\r\033[2K\n'
+printf 'Authorization: Bearer secret-bearer-987654321\n'
+printf 'GH_TOKEN=ghp_abcdef1234567890abcdef12\n'
+printf 'installer diagnostic line\n'
+if [ "${RECORD_MANY_CHANGES:-false}" = true ]; then
+    operation_record_change tools "extremely-long-tool-name-for-80-column-layout-check-alpha-beta-gamma"
+    for n in 1 2 3 4 5 6 7 8 9 10; do
+        operation_record_change skills "skill-item-${n}"
+    done
+fi
+if [ "${FAIL_UNKNOWN:-false}" = true ]; then
+    exit 3
+fi
+if [ "${FAIL_OP_LONG:-false}" = true ]; then
+    operation_run "extremely-long-element-name-for-80-column-error-wrapping-check@marketplace" \
+        "fetch metadata" fetch -- bash -c 'echo "Could not resolve host: registry.example.test" >&2; exit 22'
+fi
+STUB
+    chmod +x "${cdir}/clean-plan.sh" "${cdir}/noisy-agent-tools.sh"
+
+    # Run 80-column PTY and non-TTY checks via Python's pty module.
+    python3 - "$cdir" "${PUBLIC_RECIPE[*]}" "$UPDATE_SCRIPT" "$node_bin" "$operation_log" \
+        "$tmp_dir" "$OPERATION_LIB" "$DOTFILES_DIR" <<'PY'
+import fcntl
+import os
+import pty
+import re
+import select
+import shlex
+import struct
+import subprocess
+import sys
+import termios
+
+cdir, recipe_str, update_script, node_bin, op_log, tmp_dir, op_lib, repo_dir = sys.argv[1:9]
+recipe_cmd = shlex.split(recipe_str)
+home_dir = os.path.join(cdir, "home")
+state_dir = os.path.join(home_dir, ".state")
+sync_repo = os.path.join(cdir, "sync-repo")
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\_-]")
+
+def base_env(extra=None):
+    env = os.environ.copy()
+    env.update({
+        "HOME": home_dir,
+        "ACTION_LOG": os.path.join(cdir, "actions.log"),
+        "MUTATION_LOG": os.path.join(cdir, "mutations.log"),
+        "SCENARIO_DIR": cdir,
+        "PATH": f"{node_bin}:{env.get('PATH', '')}",
+        "DOTFILES_DIR": sync_repo,
+        "UPDATE_SCRIPT": update_script,
+        "STATE_PLAN": os.path.join(cdir, "clean-plan.sh"),
+        "SYNC_AGENTS": os.path.join(tmp_dir, "sync-agents.sh"),
+        "AGENT_TOOLS": os.path.join(cdir, "noisy-agent-tools.sh"),
+        "CORE_TOOLS": os.path.join(tmp_dir, "core-tools.sh"),
+        "GUI_APPS": os.path.join(tmp_dir, "gui-apps.sh"),
+        "INSTALL_SCRIPT": os.path.join(tmp_dir, "install.sh"),
+        "OPERATION_LIB": op_lib,
+        "TERM": "xterm-256color",
+        "COLUMNS": "80",
+    })
+    env.pop("NO_COLOR", None)
+    env.pop("DOTFILES_VERBOSE", None)
+    if extra:
+        env.update(extra)
+    return env
+
+def run_pty(recipe, extra_env=None, cols=80):
+    master_fd, slave_fd = pty.openpty()
+    fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, cols, 0, 0))
+    env = base_env(extra_env)
+    env["COLUMNS"] = str(cols)
+    proc = subprocess.Popen(
+        recipe_cmd + [recipe],
+        stdin=slave_fd,
+        stdout=slave_fd,
+        stderr=slave_fd,
+        env=env,
+        cwd=repo_dir,
+        close_fds=True,
+    )
+    os.close(slave_fd)
+    chunks = []
+    try:
+        while True:
+            r, _, _ = select.select([master_fd], [], [], 0.2)
+            if master_fd in r:
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+            elif proc.poll() is not None:
+                break
+    finally:
+        os.close(master_fd)
+    rc = proc.wait()
+    raw = b"".join(chunks).decode("utf-8", errors="replace")
+    return rc, raw
+
+def render_tty_lines(raw):
+    # Normalize PTY CRLF to LF, then simulate CR + EL (\x1b[2K) overwrites per line.
+    normalized = raw.replace("\r\n", "\n")
+    rendered = []
+    for raw_line in normalized.split("\n"):
+        # Process CR overwrites and \x1b[2K line clears sequentially.
+        cur = ""
+        i = 0
+        while i < len(raw_line):
+            ch = raw_line[i]
+            if ch == "\r":
+                cur = ""
+                i += 1
+            elif raw_line.startswith("\x1b[2K", i):
+                cur = ""
+                i += 4
+            elif ch == "\x1b":
+                m = ANSI_RE.match(raw_line, i)
+                if m:
+                    i = m.end()
+                else:
+                    i += 1
+            else:
+                cur += ch
+                i += 1
+        if cur != "":
+            rendered.append(cur)
+    return rendered
+
+def run_nontty(recipe, extra_env=None):
+    env = base_env(extra_env)
+    proc = subprocess.run(
+        recipe_cmd + [recipe],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        cwd=repo_dir,
+        text=True,
+    )
+    return proc.returncode, proc.stdout
+
+def assert_max_cols(lines, cols=80, label="tty"):
+    for ln in lines:
+        assert len(ln) <= cols, f"{label}: line exceeds {cols} cols ({len(ln)}): {ln!r}"
+
+# 1. No-op sync & upgrade in 80-col TTY: single overwritten phase line, 1 final line with elapsed time, no installer chatter.
+for recipe in ("sync", "upgrade"):
+    rc, raw = run_pty(recipe)
+    assert rc == 0, f"TTY no-op {recipe} failed (rc={rc}): {raw!r}"
+    assert "\r\x1b[2K" in raw, f"TTY no-op {recipe} did not overwrite status line: {raw!r}"
+    assert "installer diagnostic line" not in raw, f"TTY {recipe} leaked installer chatter: {raw!r}"
+    assert "downloading..." not in raw, f"TTY {recipe} leaked installer spinner: {raw!r}"
+    lines = render_tty_lines(raw)
+    assert len(lines) == 1, f"TTY no-op {recipe} expected 1 final line, got {len(lines)}: {lines!r}"
+    assert re.match(r"^\[RESULT\] PASS - no changes \(\d+s\)$", lines[0]), f"Unexpected TTY no-op line: {lines[0]!r}"
+    assert_max_cols(lines, 80, f"TTY no-op {recipe}")
+
+# Verify operation log from upgrade has phase durations, cleaned installer diagnostics, and ZERO CR/ANSI/secrets.
+log_text = open(op_log, "r", encoding="utf-8").read()
+assert "\r" not in log_text, "Operation log contained CR"
+assert "\x1b" not in log_text, "Operation log contained ANSI"
+assert "phase Node and agent tools (exit 0," in log_text, f"Operation log missing phase duration:\n{log_text}"
+assert "installer diagnostic line" in log_text, f"Operation log missing cleaned installer diagnostic:\n{log_text}"
+assert "secret-bearer-987654321" not in log_text, "Operation log leaked Authorization secret"
+assert "ghp_abcdef1234567890abcdef12" not in log_text, "Operation log leaked GH_TOKEN secret"
+
+# 2. Non-TTY no-op sync & upgrade: ZERO CR, ZERO ANSI, elapsed time, 1 line for sync, phase lines + 1 result line for upgrade.
+rc, out = run_nontty("sync")
+assert rc == 0, f"non-TTY no-op sync failed: {out!r}"
+assert "\r" not in out and "\x1b" not in out, f"non-TTY no-op sync had CR/ANSI: {out!r}"
+nontty_lines = [ln for ln in out.splitlines() if ln]
+assert len(nontty_lines) == 1, f"non-TTY no-op sync expected 1 line, got {nontty_lines!r}"
+assert re.match(r"^\[RESULT\] PASS - no changes \(\d+s\)$", nontty_lines[0]), f"Unexpected non-TTY sync line: {nontty_lines!r}"
+
+rc, out = run_nontty("upgrade")
+assert rc == 0, f"non-TTY no-op upgrade failed: {out!r}"
+assert "\r" not in out and "\x1b" not in out, f"non-TTY no-op upgrade had CR/ANSI: {out!r}"
+nontty_lines = [ln for ln in out.splitlines() if ln]
+assert any(ln.startswith("[REFRESH] ") for ln in nontty_lines), f"non-TTY upgrade omitted plain phase lines: {nontty_lines!r}"
+assert re.match(r"^\[RESULT\] PASS - no changes \(\d+s\)$", nontty_lines[-1]), f"Unexpected non-TTY upgrade result: {nontty_lines!r}"
+
+# 3. 80-col TTY with grouped changes, long names, color & NO_COLOR.
+os.remove(os.path.join(state_dir, "settings"))
+os.remove(os.path.join(state_dir, "shell-auto-zsh"))
+rc, raw = run_pty("upgrade", {"RECORD_MANY_CHANGES": "true"})
+assert rc == 0, f"TTY changes upgrade failed: {raw!r}"
+assert "\x1b[1m" in raw or "\x1b[32m" in raw, "TTY with color omitted ANSI styling"
+lines = render_tty_lines(raw)
+assert_max_cols(lines, 80, "TTY changes")
+joined = "\n".join(lines)
+assert "[CHANGES]" in joined, f"Missing [CHANGES] header: {joined}"
+assert "settings:codex" in joined and "shell:auto-zsh" in joined, f"Missing config changes: {joined}"
+assert "extremely-long-tool-name" in joined, f"Missing long tool name: {joined}"
+assert "(+2 more; see log)" in joined, f"Missing compact group cap for 10 skills: {joined}"
+assert re.search(r"\[RESULT\] PASS \(\d+s\)", joined), f"Missing timed PASS result: {joined}"
+
+# NO_COLOR=1 in TTY must omit SGR colors (still preserves plain labels and 80-col wrapping).
+os.remove(os.path.join(state_dir, "settings"))
+rc, raw_nc = run_pty("upgrade", {"RECORD_MANY_CHANGES": "true", "NO_COLOR": "1"})
+assert rc == 0, f"TTY NO_COLOR upgrade failed: {raw_nc!r}"
+assert not re.search(r"\x1b\[[0-9;]*m", raw_nc), f"TTY NO_COLOR emitted SGR color codes: {raw_nc!r}"
+lines_nc = render_tty_lines(raw_nc)
+assert_max_cols(lines_nc, 80, "TTY NO_COLOR changes")
+assert "[CHANGES]" in "\n".join(lines_nc), "TTY NO_COLOR missing [CHANGES]"
+
+# 4. 80-col TTY pre-update EXPORT block names exact local addition.
+open(os.path.join(state_dir, "export-named"), "w").close()
+rc, raw_blk = run_pty("sync")
+os.remove(os.path.join(state_dir, "export-named"))
+assert rc != 0, "TTY blocked sync unexpectedly passed"
+lines_blk = render_tty_lines(raw_blk)
+assert_max_cols(lines_blk, 80, "TTY EXPORT block")
+joined_blk = "\n".join(lines_blk)
+assert "demo-local-addition@third" in joined_blk, f"Block omitted exact local addition: {joined_blk}"
+assert re.search(r"\[RESULT\] EXPORT \(\d+s\)", joined_blk), f"Block omitted timed EXPORT result: {joined_blk}"
+
+# 5. 80-col TTY + non-TTY errors: known cause (long name) and unknown cause.
+rc, raw_err = run_pty("upgrade", {"FAIL_OP_LONG": "true"})
+assert rc != 0, "TTY error upgrade unexpectedly passed"
+lines_err = render_tty_lines(raw_err)
+assert_max_cols(lines_err, 80, "TTY known error")
+joined_err = "\n".join(lines_err)
+assert "extremely-long-element-name-for-80-column-error-wrapping-check@marketplace" in joined_err, joined_err
+assert "fetch metadata" in joined_err and "DNS lookup failed" in joined_err, joined_err
+assert "Next:" in joined_err and "[LOG]" in joined_err, joined_err
+assert re.search(r"\[RESULT\] FAIL \(\d+s\)", joined_err), joined_err
+
+rc, raw_unk = run_pty("upgrade", {"FAIL_UNKNOWN": "true"})
+assert rc != 0, "TTY unknown-error upgrade unexpectedly passed"
+lines_unk = render_tty_lines(raw_unk)
+assert_max_cols(lines_unk, 80, "TTY unknown error")
+joined_unk = "\n".join(lines_unk)
+assert "Node and agent tools" in joined_unk and "unknown cause" in joined_unk, joined_unk
+assert "Next:" in joined_unk and "[LOG]" in joined_unk, joined_unk
+
+rc, out_err = run_nontty("upgrade", {"FAIL_UNKNOWN": "true"})
+assert rc != 0, "non-TTY unknown-error upgrade unexpectedly passed"
+assert "\r" not in out_err and "\x1b" not in out_err, f"non-TTY error had CR/ANSI: {out_err!r}"
+assert "Node and agent tools: refresh - unknown cause (exit 3)" in out_err, out_err
+assert "Next:" in out_err and f"[LOG] {op_log}" in out_err, out_err
+
+# 6. 80-col TTY incomplete old-version cleanup names version, blocking process/PID, and next step.
+old_node_dir = os.path.join(home_dir, ".local", "share", "mise", "installs", "node", "24.0.0", "bin")
+os.makedirs(old_node_dir, exist_ok=True)
+old_node_bin = os.path.join(old_node_dir, "node")
+with open(old_node_bin, "w", encoding="utf-8") as fh:
+    fh.write("#!/bin/sh\necho v24.0.0\n")
+os.chmod(old_node_bin, 0o755)
+holder_sh = os.path.join(old_node_dir, "holder.sh")
+with open(holder_sh, "w", encoding="utf-8") as fh:
+    fh.write("#!/bin/sh\nexec 3<\"$1\"\nexec sleep 300\n")
+os.chmod(holder_sh, 0o755)
+holder = subprocess.Popen([holder_sh, old_node_bin])
+try:
+    import time
+    time.sleep(0.2)
+    rc, raw_hold = run_pty("sync")
+    assert rc != 0, "TTY sync passed despite in-use old Node version"
+    lines_hold = render_tty_lines(raw_hold)
+    assert_max_cols(lines_hold, 80, "TTY incomplete cleanup")
+    joined_hold = "\n".join(lines_hold)
+    assert "Node 24.0.0" in joined_hold, f"TTY cleanup omitted old version: {joined_hold}"
+    assert f"PID {holder.pid}" in joined_hold, f"TTY cleanup omitted blocking PID {holder.pid}: {joined_hold}"
+    assert "Next:" in joined_hold and "[LOG]" in joined_hold, joined_hold
+finally:
+    holder.terminate()
+    try:
+        holder.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        holder.kill()
+        holder.wait()
+PY
+}
+
+smoke_parallel_init "${tmp_dir}/parallel" 4
 smoke_parallel_add "dirty-and-stalled-fetch" case_dirty_and_stalled_fetch
 smoke_parallel_add "stalled-upgrade-plugin" case_stalled_upgrade_plugin
 smoke_parallel_add "export-unreadable-converge" case_export_unreadable_and_converge
+smoke_parallel_add "report-tty-and-nontty" case_report_tty_and_nontty
 smoke_parallel_wait
 
 echo "[INFO] local sync smoke test passed"

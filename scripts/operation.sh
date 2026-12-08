@@ -117,20 +117,67 @@ operation_stop_tree() {
     printf '%s\n' "$count"
 }
 
-# Remove cursor control and keep the final state of carriage-return redraws.
+# Remove cursor control, animations, and obvious secrets; keep final CR state.
+# Reads FILE when given, otherwise stdin.
 operation_clean_output() {
     awk '
-        {
-            gsub(/\033\[[0-9;?]*[A-Za-z]/, "")
-            gsub(/\033\][^\007]*\007/, "")
-            count = split($0, parts, "\r")
-            line = ""
-            for (i = count; i >= 1; i--) {
-                if (parts[i] != "") { line = parts[i]; break }
+        function redact_secrets(s,    out, rest) {
+            gsub(/[Aa]uthorization:[ \t]+([Bb]earer|[Bb]asic|[Tt]oken)[ \t]+[^ \t]+/, "Authorization: [REDACTED]", s)
+            out = ""
+            while (match(s, /(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+)/)) {
+                if (RLENGTH >= 12) {
+                    s = substr(s, 1, RSTART - 1) "[REDACTED]" substr(s, RSTART + RLENGTH)
+                } else {
+                    out = out substr(s, 1, RSTART + RLENGTH - 1)
+                    s = substr(s, RSTART + RLENGTH)
+                }
             }
-            print line
+            s = out s
+            out = ""
+            while (match(s, /"[A-Za-z0-9_]*(token|secret|password|api_key|private_key|TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)"[ \t]*:[ \t]*"[^"]*"/)) {
+                out = out substr(s, 1, RSTART - 1)
+                rest = substr(s, RSTART, RLENGTH)
+                sub(/:[ \t]*"[^"]*"$/, ": \"[REDACTED]\"", rest)
+                out = out rest
+                s = substr(s, RSTART + RLENGTH)
+            }
+            s = out s
+            out = ""
+            while (match(s, /([A-Za-z0-9_]*(TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|token|secret|password|api_key|private_key)[ \t]*=[ \t]*|[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)[ \t]*:[ \t]*)/)) {
+                out = out substr(s, 1, RSTART + RLENGTH - 1)
+                rest = substr(s, RSTART + RLENGTH)
+                if (match(rest, /^"[^"]*"/)) {
+                    out = out "\"[REDACTED]\""
+                    s = substr(rest, RLENGTH + 1)
+                } else if (match(rest, /^'\''[^'\'']*'\''/)) {
+                    out = out "'\''[REDACTED]'\''"
+                    s = substr(rest, RLENGTH + 1)
+                } else if (match(rest, /^[^ \t,;)]+/)) {
+                    out = out "[REDACTED]"
+                    s = substr(rest, RLENGTH + 1)
+                } else {
+                    s = rest
+                }
+            }
+            return out s
         }
-    ' "$1"
+        {
+            sub(/\r$/, "")
+            gsub(/\033\][^\007\033]*(\007|\033\\)/, "")
+            gsub(/\033[PX^_][^\033]*\033\\/, "")
+            gsub(/\033\[[0-9;?]*[ -\/]*[@-~]/, "")
+            gsub(/\033[@-Z\\_-]/, "")
+            gsub(/\033/, "")
+            if (index($0, "\r") > 0) {
+                count = split($0, parts, "\r")
+                if (parts[count] == "") next
+                $0 = parts[count]
+            }
+            while (sub(/[^\010]\010/, "")) {}
+            gsub(/\010/, "")
+            print redact_secrets($0)
+        }
+    ' ${1+"$1"}
 }
 
 # Print "CAUSE<TAB>NEXT" for an exit status and cleaned tool output.
@@ -177,8 +224,49 @@ operation_timestamp() {
     fi
 }
 
+operation_epoch() {
+    if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+        printf '%(%s)T' -1
+    else
+        date '+%s'
+    fi
+}
+
+operation_format_duration() {
+    local total="${1:-0}" hours mins secs
+    case "$total" in
+    '' | *[!0-9]*) total=0 ;;
+    esac
+    if [ "$total" -lt 60 ]; then
+        printf '%ss\n' "$total"
+    elif [ "$total" -lt 3600 ]; then
+        mins=$((total / 60))
+        secs=$((total % 60))
+        printf '%sm %ss\n' "$mins" "$secs"
+    else
+        hours=$((total / 3600))
+        mins=$(((total % 3600) / 60))
+        secs=$((total % 60))
+        printf '%sh %sm %ss\n' "$hours" "$mins" "$secs"
+    fi
+}
+
+operation_elapsed_seconds() {
+    local started="${1:-}" now elapsed
+    case "$started" in
+    '' | *[!0-9]*)
+        printf '0\n'
+        return 0
+        ;;
+    esac
+    now="$(operation_epoch)"
+    elapsed=$((now - started))
+    [ "$elapsed" -ge 0 ] || elapsed=0
+    printf '%s\n' "$elapsed"
+}
+
 operation_one_line() {
-    printf '%s' "$1" | tr '\t\n' '  '
+    printf '%s' "$1" | tr '\t\r\n' '   '
 }
 
 operation_record_failure() {
@@ -192,8 +280,32 @@ operation_record_failure() {
         >>"$DOTFILES_OPERATION_FAILURES" 2>/dev/null || true
 }
 
-# Append one timestamped summary line to the shared operation log.
+operation_record_change() {
+    local group="$1" item="$2"
+    [ -n "${DOTFILES_OPERATION_CHANGES:-}" ] || return 0
+    printf '%s\t%s\n' \
+        "$(operation_one_line "$group")" \
+        "$(operation_one_line "$item")" \
+        >>"$DOTFILES_OPERATION_CHANGES" 2>/dev/null || true
+}
+
+# Append one cleaned timestamped summary line to the shared operation log.
 operation_log_note() {
+    local log log_dir cleaned
+    log="$(operation_log_path)"
+    case "$log" in
+    */*) log_dir="${log%/*}/" ;;
+    *) log_dir=./ ;;
+    esac
+    if [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null; then
+        cleaned="$(printf '%s\n' "$*" | operation_clean_output)"
+        printf '==> %s %s\n' "$(operation_timestamp)" "$cleaned" >>"$log" 2>/dev/null || true
+    fi
+}
+
+# Append a phase header (with exit status and duration) and optional cleaned output.
+operation_log_phase() {
+    local phase="$1" status="$2" duration="$3" output_file="${4:-}"
     local log log_dir
     log="$(operation_log_path)"
     case "$log" in
@@ -201,8 +313,207 @@ operation_log_note() {
     *) log_dir=./ ;;
     esac
     if [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null; then
-        printf '==> %s %s\n' "$(operation_timestamp)" "$*" >>"$log" 2>/dev/null || true
+        {
+            printf '==> %s phase %s (exit %s, %s s)\n' \
+                "$(operation_timestamp)" \
+                "$(operation_one_line "$phase")" "$status" "$duration"
+            if [ -n "$output_file" ] && [ -s "$output_file" ]; then
+                operation_clean_output "$output_file"
+            fi
+        } >>"$log" 2>/dev/null || true
     fi
+}
+
+# Initialize terminal UI state: TTY detection, width, and restrained colors.
+# shellcheck disable=SC2034
+operation_ui_init() {
+    local cols="" stty_out=""
+    OPERATION_UI_TTY=false
+    OPERATION_UI_ACTIVE=false
+    OPERATION_UI_COLS=80
+    OP_BOLD=""
+    OP_DIM=""
+    OP_RED=""
+    OP_GREEN=""
+    OP_YELLOW=""
+    OP_CYAN=""
+    OP_RESET=""
+
+    if [ -t 1 ] && [ "${TERM:-}" != dumb ]; then
+        OPERATION_UI_TTY=true
+        [ "${DOTFILES_UI_STATUS_ACTIVE:-0}" != 1 ] || OPERATION_UI_ACTIVE=true
+        case "${COLUMNS:-}" in
+        '' | *[!0-9]*)
+            stty_out="$(stty size <&1 2>/dev/null || true)"
+            cols="${stty_out##* }"
+            case "$cols" in
+            '' | *[!0-9]*)
+                cols="$(tput cols 2>/dev/null || true)"
+                ;;
+            esac
+            ;;
+        *) cols="$COLUMNS" ;;
+        esac
+        case "$cols" in
+        '' | *[!0-9]*) cols=80 ;;
+        esac
+        [ "$cols" -ge 20 ] || cols=20
+        OPERATION_UI_COLS="$cols"
+
+        if [ -z "${NO_COLOR:-}" ] &&
+            [ "${CLICOLOR:-1}" != 0 ] &&
+            [ "${JUST_COLOR:-auto}" != never ]; then
+            OP_BOLD=$'\033[1m'
+            OP_DIM=$'\033[2m'
+            OP_RED=$'\033[31m'
+            OP_GREEN=$'\033[32m'
+            OP_YELLOW=$'\033[33m'
+            OP_CYAN=$'\033[36m'
+            OP_RESET=$'\033[0m'
+        fi
+    fi
+}
+
+# Truncate plain text to at most MAX_LEN characters using "...".
+operation_truncate() {
+    local text="$1" max_len="$2"
+    if [ "$max_len" -le 0 ]; then
+        printf ''
+        return 0
+    fi
+    if [ "${#text}" -le "$max_len" ]; then
+        printf '%s' "$text"
+    elif [ "$max_len" -le 3 ]; then
+        printf '%s' "${text:0:$max_len}"
+    else
+        printf '%s...' "${text:0:$((max_len - 3))}"
+    fi
+}
+
+# Show current phase: single overwritten line in TTY; optional plain line otherwise.
+operation_ui_phase() {
+    local label="$1" non_tty_line="${2:-}" max_label short
+    if [ "${OPERATION_UI_TTY:-false}" = true ] && [ "${DOTFILES_VERBOSE:-0}" != 1 ]; then
+        max_label=$((OPERATION_UI_COLS - 9))
+        [ "$max_label" -ge 8 ] || max_label=8
+        short="$(operation_truncate "$(operation_one_line "$label")" "$max_label")"
+        printf '\r\033[2K%s[PHASE]%s %s' "$OP_CYAN" "$OP_RESET" "$short"
+        OPERATION_UI_ACTIVE=true
+    elif [ -n "$non_tty_line" ]; then
+        printf '%s\n' "$non_tty_line"
+    fi
+}
+
+# Clear the active TTY status line before printing permanent output or exiting.
+operation_ui_clear() {
+    if [ "${OPERATION_UI_TTY:-false}" = true ] && [ "${OPERATION_UI_ACTIVE:-false}" = true ]; then
+        printf '\r\033[2K'
+        OPERATION_UI_ACTIVE=false
+    fi
+}
+
+# Format log path compactly for TTY (using ~/ when under HOME) and full for non-TTY.
+operation_display_log_path() {
+    local path="$1"
+    if [ "${OPERATION_UI_TTY:-false}" = true ] && [ -n "${HOME:-}" ]; then
+        case "$path" in
+        "${HOME}/"*)
+            printf '%s/%s\n' '~' "${path#"${HOME}/"}"
+            return 0
+            ;;
+        esac
+    fi
+    printf '%s\n' "$path"
+}
+
+# Print PREFIX + BODY, wrapping cleanly to terminal width in TTY and staying plain in non-TTY.
+operation_wrap_print() {
+    local plain_prefix="$1" styled_prefix="$2" body="$3" indent="${4:-  }"
+    local cols="${OPERATION_UI_COLS:-80}"
+
+    if [ "${OPERATION_UI_TTY:-false}" != true ]; then
+        printf '%s%s\n' "$plain_prefix" "$body"
+        return 0
+    fi
+    awk -v cols="$cols" \
+        -v plain_prefix="$plain_prefix" \
+        -v styled_prefix="$styled_prefix" \
+        -v indent="$indent" \
+        -v body="$body" '
+        BEGIN {
+            plen = length(plain_prefix)
+            ilen = length(indent)
+            if (cols < 20) cols = 20
+            max_cont = cols - ilen
+            if (max_cont < 8) max_cont = 8
+            if (body == "") {
+                print styled_prefix
+                exit
+            }
+            n = split(body, words, /[ \t]+/)
+            first_line = 1
+            cur_styled = styled_prefix
+            cur_len = plen
+            has_word = 0
+            for (i = 1; i <= n; i++) {
+                w = words[i]
+                if (w == "") continue
+                wlen = length(w)
+                if (has_word) {
+                    if (cur_len + 1 + wlen <= cols) {
+                        cur_styled = cur_styled " " w
+                        cur_len += 1 + wlen
+                        continue
+                    }
+                    print cur_styled
+                    first_line = 0
+                    cur_styled = indent
+                    cur_len = ilen
+                    has_word = 0
+                }
+                if (cur_len + wlen <= cols) {
+                    cur_styled = cur_styled w
+                    cur_len += wlen
+                    has_word = 1
+                } else {
+                    if (first_line && plen > ilen && ilen + wlen <= cols) {
+                        print cur_styled
+                        first_line = 0
+                        cur_styled = indent w
+                        cur_len = ilen + wlen
+                        has_word = 1
+                    } else {
+                        while (w != "") {
+                            avail = cols - cur_len
+                            if (avail < 1) {
+                                print cur_styled
+                                first_line = 0
+                                cur_styled = indent
+                                cur_len = ilen
+                                avail = max_cont
+                            }
+                            if (length(w) <= avail) {
+                                cur_styled = cur_styled w
+                                cur_len += length(w)
+                                has_word = 1
+                                w = ""
+                            } else {
+                                print cur_styled substr(w, 1, avail)
+                                w = substr(w, avail + 1)
+                                first_line = 0
+                                cur_styled = indent
+                                cur_len = ilen
+                                has_word = 0
+                            }
+                        }
+                    }
+                }
+            }
+            if (has_word || first_line) {
+                print cur_styled
+            }
+        }
+    '
 }
 
 operation_run() {

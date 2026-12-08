@@ -15,7 +15,7 @@ fi
     fail "cleanup guessed and deleted old Claude despite missing lsof"
 grep -F 'lsof is unavailable' "${tmp_dir}/run.log" >/dev/null ||
     fail "cleanup omitted concrete obstacle (lsof is unavailable)"
-grep -Fx '[RESULT] FAIL' "${tmp_dir}/run.log" >/dev/null ||
+grep -Eq '^\[RESULT\] FAIL( |$)' "${tmp_dir}/run.log" >/dev/null ||
     fail "obstacle run omitted [RESULT] FAIL"
 
 cat >"${tmp_dir}/failing-lsof" <<'STUB'

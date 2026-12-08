@@ -59,7 +59,14 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   The caller starts with an older Node; the final check after `upgrade`
   must see the Node and npm CLIs that the refresh installed, and `upgrade`
   must clean up the unused older Node. A converged `sync` makes no upstream
-  refresh.
+  refresh. It also drives `just sync` and `just upgrade` in an 80-column PTY
+  and without a terminal: a single overwritten phase line without installer
+  chatter in TTY, one timed result line when nothing changes, grouped concrete
+  changes, restrained color with `NO_COLOR=1`, 80-column wrapping of long
+  names, named pre-update blocks, named incomplete cleanup with holding PID,
+  explicit `unknown cause` and log pointers on failures, zero CR/ANSI in
+  non-TTY output, and phase timings plus redacted diagnostics in
+  `DOTFILES_OPERATION_LOG`.
 - **Disk space and old-version cleanup.** Run
   `bash scripts/smoke-disk-cleanup.sh`. It drives public `just sync`,
   `just upgrade`, and `just status` in isolated HOME fixtures. Verify:

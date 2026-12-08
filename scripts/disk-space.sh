@@ -42,6 +42,12 @@ disk_cleanup_record_failure() {
     fi
 }
 
+disk_cleanup_record_change() {
+    if declare -F operation_record_change >/dev/null 2>&1; then
+        operation_record_change "$@"
+    fi
+}
+
 disk_min_free_mb() {
     local value="${DOTFILES_MIN_FREE_MB:-$DISK_CLEANUP_DEFAULT_MIN_MB}"
     case "$value" in

@@ -777,11 +777,11 @@ TOML
         fail "sync accepted an unexported Codex plugin"
     fi
     if ! grep -Eq '^\[BLOCKED\] plugins: .*demo@third' "${cdir}/blocked-sync.log" ||
-        ! grep -Fxq '[RESULT] EXPORT' "${cdir}/blocked-sync.log"; then
+        ! grep -Eq '^\[RESULT\] EXPORT( |$)' "${cdir}/blocked-sync.log"; then
         cat "${cdir}/blocked-sync.log" >&2
         fail "sync did not block on the named Codex plugin"
     fi
-    grep -Fq '[PLAN] [FAIL] links:' "${cdir}/blocked-sync.log" ||
+    grep -Fq '[PLAN] [FAIL] links:' "${cdir}/sync-state/dotfiles/sync.log" ||
         fail "sync fixture did not plan the independent repair"
     grep -Fq "Run: ${SMOKE_RUNNER} export" "${cdir}/blocked-sync.log" ||
         fail "sync omitted the next step"
@@ -832,7 +832,7 @@ EOF
     }
     grep -Fxq '[APPLY] shell:auto-zsh' "${cdir}/auto-zsh-sync.log" ||
         fail "sync did not apply shell:auto-zsh repair"
-    grep -Fxq '[RESULT] PASS' "${cdir}/auto-zsh-sync.log" ||
+    grep -Eq '^\[RESULT\] PASS( |$)' "${cdir}/auto-zsh-sync.log" ||
         fail "sync did not converge after auto-zsh repair"
     local sync_bash_out
     sync_bash_out="$(env -u ZSH_VERSION HOME="$home_dir" SSH_CONNECTION=test \
@@ -847,7 +847,7 @@ EOF
     }
     grep -Fxq '[APPLY] shell:auto-zsh' "${cdir}/auto-zsh-sync.log" ||
         fail "sync did not apply shell:auto-zsh removal"
-    grep -Fxq '[RESULT] PASS' "${cdir}/auto-zsh-sync.log" ||
+    grep -Eq '^\[RESULT\] PASS( |$)' "${cdir}/auto-zsh-sync.log" ||
         fail "sync did not converge after auto-zsh removal"
     grep -Fx 'export USER_BEFORE=kept' "${home_dir}/.profile" >/dev/null ||
         fail "sync auto-zsh removal dropped content before block"

@@ -55,14 +55,14 @@ RUN --mount=type=secret,id=github_token,uid=1000,gid=1000,required=true \
         tail -n 200 "$HOME/first-sync.log"; \
         exit 1; \
     fi; \
-    grep -Fx '[RESULT] PASS' "$HOME/first-sync.log"; \
+    grep -E '^\[RESULT\] PASS( |$)' "$HOME/first-sync.log"; \
     if ! make upgrade >"$HOME/upgrade.log" 2>&1; then \
-        grep -E '^\[(INFO|ERROR|FAILED|RESULT)\]' \
+        grep -E '^\[(INFO|ERROR|FAILED|PROBLEM|LOG|RESULT)\]' \
             "$HOME/upgrade.log" || true; \
         tail -n 200 "$HOME/upgrade.log"; \
         exit 1; \
     fi; \
-    grep -Fx '[RESULT] PASS' "$HOME/upgrade.log"; \
+    grep -E '^\[RESULT\] PASS( |$)' "$HOME/upgrade.log"; \
     make status; \
     test -z "$(command -v just || true)"; \
     test ! -e "$HOME/.ssh"

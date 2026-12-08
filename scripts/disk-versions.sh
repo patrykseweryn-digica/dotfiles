@@ -343,6 +343,7 @@ disk_cleanup_old_versions() {
                 fi
             fi
             printf '[CLEANUP] Removed old %s %s\n' "$display_name" "$old_ver"
+            disk_cleanup_record_change cleanup "${display_name} ${old_ver}"
             ;;
         IN_USE)
             printf '[WARN] Kept old %s %s: in use by %s\n' \

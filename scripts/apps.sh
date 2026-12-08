@@ -160,15 +160,18 @@ linux_install_one() {
     case "$manager" in
     apt)
         operation_run "$label" "install with apt-get" install -- \
-            sudo apt-get install -y "$apt_pkg"
+            sudo apt-get install -y "$apt_pkg" &&
+            operation_record_change apps "$label"
         ;;
     snap)
         if [ "$snap_classic" = true ]; then
             operation_run "$label" "install with snap" install -- \
-                sudo snap install --classic "$snap_pkg"
+                sudo snap install --classic "$snap_pkg" &&
+                operation_record_change apps "$label"
         else
             operation_run "$label" "install with snap" install -- \
-                sudo snap install "$snap_pkg"
+                sudo snap install "$snap_pkg" &&
+                operation_record_change apps "$label"
         fi
         ;;
     esac

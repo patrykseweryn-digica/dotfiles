@@ -572,9 +572,16 @@ run_native_tool_update() {
         fi
         read -r -a update_args <<<"$update_command"
         echo "[INFO] Updating $name..."
-        operation_run "$name" "self-update" install -- \
-            "${update_args[@]}"
-        return $?
+        if operation_run "$name" "self-update" install -- \
+            "${update_args[@]}"; then
+            local after_ver
+            after_ver="$(installed_version "$command_name" || true)"
+            if [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
+                operation_record_change tools "${name} (${current} -> ${after_ver})"
+            fi
+            return 0
+        fi
+        return 1
     fi
     if [ "$expected" = latest ] && [ "$installer" = claude-native ]; then
         expected=$(resolve_latest "$package") || return 1
@@ -594,7 +601,12 @@ run_native_tool_update() {
         script=$(operation_run "$name" "download installer" fetch \
             --stdout -- curl -fsSL "$CLAUDE_INSTALL_URL") || return 1
         operation_run "$name" "install $expected" install -- \
-            bash -c "$script" -- "$expected"
+            bash -c "$script" -- "$expected" || return 1
+        if [ -n "$current" ]; then
+            operation_record_change tools "${name} (${current} -> ${expected})"
+        else
+            operation_record_change tools "${name} ${expected}"
+        fi
         ;;
     codex-native | cursor-native | grok-native | herdr-native | \
         treehouse-native | no-mistakes-native)
@@ -608,7 +620,14 @@ run_native_tool_update() {
         treehouse-native) set -- install_treehouse ;;
         no-mistakes-native) set -- install_no_mistakes ;;
         esac
-        operation_run "$name" install install -- "$@"
+        operation_run "$name" install install -- "$@" || return 1
+        local after_ver
+        after_ver="$(installed_version "$command_name" || true)"
+        if [ -z "$current" ]; then
+            operation_record_change tools "${name}${after_ver:+ ${after_ver}}"
+        elif [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
+            operation_record_change tools "${name} (${current} -> ${after_ver})"
+        fi
         ;;
     esac
 }
@@ -646,9 +665,19 @@ upgrade_declared_tools_parallel() {
             fi
             (
                 DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-                export DOTFILES_OPERATION_FAILURES
-                operation_run "$name" "install with uv" install -- \
-                    uv tool install --upgrade "$package_spec"
+                DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
+                export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
+                if operation_run "$name" "install with uv" install -- \
+                    uv tool install --upgrade "$package_spec"; then
+                    after_ver="$(installed_version "$command_name" || true)"
+                    if [ -z "$current" ]; then
+                        operation_record_change tools "${name}${after_ver:+ ${after_ver}}"
+                    elif [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
+                        operation_record_change tools "${name} (${current} -> ${after_ver})"
+                    fi
+                else
+                    exit 1
+                fi
             ) >"${work}/out.${idx}" 2>&1 &
             pids+=("$!")
             ;;
@@ -656,10 +685,12 @@ upgrade_declared_tools_parallel() {
             if [ "$current" != "$expected" ]; then
                 (
                     DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-                    export DOTFILES_OPERATION_FAILURES
+                    DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
+                    export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
                     operation_run "$name" "install GitHub extension" install -- \
                         gh extension install "$package" --pin "v${expected}" \
-                        --force
+                        --force &&
+                        operation_record_change tools "${name} ${expected}"
                 ) >"${work}/out.${idx}" 2>&1 &
                 pids+=("$!")
             fi
@@ -667,7 +698,8 @@ upgrade_declared_tools_parallel() {
         *)
             (
                 DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-                export DOTFILES_OPERATION_FAILURES
+                DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
+                export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
                 run_native_tool_update "$name" "$command_name" "$package" \
                     "$expected" "$installer" "$update_command" "$current"
             ) >"${work}/out.${idx}" 2>&1 &
@@ -680,7 +712,8 @@ upgrade_declared_tools_parallel() {
         idx=$((idx + 1))
         (
             DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-            export DOTFILES_OPERATION_FAILURES
+            DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
+            export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
             echo "[INFO] Updating ${#npm_specs[@]} npm tools with mise..."
             operation_run "agent npm tools" "upgrade with mise" install -- \
                 run_global_mise upgrade --global --no-prune "${npm_specs[@]}"
@@ -697,6 +730,10 @@ upgrade_declared_tools_parallel() {
         if [ -n "${DOTFILES_OPERATION_FAILURES:-}" ] &&
             [ -s "${work}/failures.${i}" ]; then
             cat "${work}/failures.${i}" >>"$DOTFILES_OPERATION_FAILURES" 2>/dev/null || true
+        fi
+        if [ -n "${DOTFILES_OPERATION_CHANGES:-}" ] &&
+            [ -s "${work}/changes.${i}" ]; then
+            cat "${work}/changes.${i}" >>"$DOTFILES_OPERATION_CHANGES" 2>/dev/null || true
         fi
     done
     rm -rf "$work"
@@ -733,15 +770,23 @@ install_declared_tools() {
             else
                 package_spec="${package}==${expected}"
             fi
-            operation_run "$name" "install with uv" install -- \
-                uv tool install "$package_spec" || failed=true
+            if operation_run "$name" "install with uv" install -- \
+                uv tool install "$package_spec"; then
+                operation_record_change tools "$name"
+            else
+                failed=true
+            fi
             continue
             ;;
         gh-extension)
             if [ "$current" != "$expected" ]; then
-                operation_run "$name" "install GitHub extension" install -- \
+                if operation_run "$name" "install GitHub extension" install -- \
                     gh extension install "$package" --pin "v${expected}" \
-                    --force || failed=true
+                    --force; then
+                    operation_record_change tools "${name} ${expected}"
+                else
+                    failed=true
+                fi
             fi
             continue
             ;;
@@ -760,13 +805,20 @@ install_declared_tools() {
             fi
             echo "[INFO] Installing $name latest..."
             if [ "$managed_by_mise" = true ]; then
-                operation_run "$name" "reinstall with mise" install -- \
+                if operation_run "$name" "reinstall with mise" install -- \
                     run_global_mise install --force \
-                    "npm:${package}" || failed=true
-            else
-                operation_run "$name" "install with mise" install -- \
-                    run_global_mise install "npm:${package}" ||
+                    "npm:${package}"; then
+                    operation_record_change tools "$name"
+                else
                     failed=true
+                fi
+            else
+                if operation_run "$name" "install with mise" install -- \
+                    run_global_mise install "npm:${package}"; then
+                    operation_record_change tools "$name"
+                else
+                    failed=true
+                fi
             fi
             continue
         fi
@@ -795,8 +847,12 @@ install_declared_tools() {
                 failed=true
                 continue
             }
-            operation_run "$name" "install $expected" install -- \
-                bash -c "$script" -- "$expected" || failed=true
+            if operation_run "$name" "install $expected" install -- \
+                bash -c "$script" -- "$expected"; then
+                operation_record_change tools "${name} ${expected}"
+            else
+                failed=true
+            fi
             ;;
         codex-native | cursor-native | grok-native | herdr-native | \
             treehouse-native | no-mistakes-native)
@@ -811,7 +867,11 @@ install_declared_tools() {
             treehouse-native) set -- install_treehouse ;;
             no-mistakes-native) set -- install_no_mistakes ;;
             esac
-            operation_run "$name" install install -- "$@" || failed=true
+            if operation_run "$name" install install -- "$@"; then
+                operation_record_change tools "$name"
+            else
+                failed=true
+            fi
             ;;
         esac
     done < <(tool_rows)

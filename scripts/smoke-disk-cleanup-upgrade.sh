@@ -13,14 +13,14 @@ if [ "$live_opaque" = true ]; then
     fi
     grep -F 'unreadable process' "${tmp_dir}/run.log" >/dev/null ||
         fail "upgrade did not name the unreadable process"
-    grep -Fx '[RESULT] FAIL' "${tmp_dir}/run.log" >/dev/null ||
+    grep -Eq '^\[RESULT\] FAIL( |$)' "${tmp_dir}/run.log" >/dev/null ||
         fail "opaque upgrade omitted [RESULT] FAIL"
 else
     run_public "$home_ok" upgrade || {
         cat "${tmp_dir}/run.log" >&2
         fail "successful upgrade with old-version cleanup failed"
     }
-    grep -Fx '[RESULT] PASS' "${tmp_dir}/run.log" >/dev/null ||
+    grep -Eq '^\[RESULT\] PASS( |$)' "${tmp_dir}/run.log" >/dev/null ||
         fail "successful upgrade omitted [RESULT] PASS"
 fi
 for removed in \
@@ -120,7 +120,7 @@ for recipe in sync upgrade; do
         fail "$recipe omitted the full filesystem"
     grep -F '0 MB available' "${tmp_dir}/run.log" >/dev/null ||
         fail "$recipe omitted available MB on full filesystem"
-    grep -Fx '[RESULT] FAIL' "${tmp_dir}/run.log" >/dev/null ||
+    grep -Eq '^\[RESULT\] FAIL( |$)' "${tmp_dir}/run.log" >/dev/null ||
         fail "$recipe omitted [RESULT] FAIL on full filesystem"
 done
 

@@ -185,7 +185,64 @@ case_burst() {
         fail "a quick success waited for its time limit"
 }
 
-# Run the timeout, no-ps, fast, quick, and burst scenarios concurrently.
+case_clean_and_ui() {
+    local case_dir="${tmp_dir}/clean-ui"
+    mkdir -p "$case_dir"
+    export DOTFILES_OPERATION_LOG="${case_dir}/sync.log"
+    export DOTFILES_OPERATION_FAILURES="${case_dir}/failures.tsv"
+
+    local raw="${case_dir}/raw.txt"
+    printf 'plain\nspin1\rspin2\rfinal\nerased\r\033[2K\n\033[32mcolored\033[0m \033]0;title\007ok\nab\bc\nAuthorization: Bearer topsecret123456\nGH_TOKEN=ghp_1234567890abcdef123456\n"api_key": "mysecretkey999"\n' >"$raw"
+
+    local cleaned="${case_dir}/cleaned.txt"
+    bash -c '
+        set -eu
+        source "$1"
+        operation_clean_output "$2" >"$3"
+        operation_log_phase "demo phase" 0 3 "$2"
+    ' operation-smoke "$OPERATION_LIB" "$raw" "$cleaned"
+
+    if grep -q $'\r' "$cleaned" || grep -q $'\033' "$cleaned"; then
+        fail "operation_clean_output left CR or ANSI in cleaned output"
+    fi
+    if grep -qE 'spin1|spin2|erased|topsecret123456|ghp_1234567890abcdef123456|mysecretkey999' "$cleaned"; then
+        fail "operation_clean_output left spinner frames or secrets: $(cat "$cleaned")"
+    fi
+    grep -Fx 'final' "$cleaned" >/dev/null || fail "operation_clean_output dropped CR final text"
+    grep -Fx 'colored ok' "$cleaned" >/dev/null || fail "operation_clean_output dropped ANSI-stripped text"
+    grep -Fx 'ac' "$cleaned" >/dev/null || fail "operation_clean_output failed backspace collapse"
+    grep -Fx 'Authorization: [REDACTED]' "$cleaned" >/dev/null ||
+        fail "operation_clean_output did not redact Authorization header"
+
+    if grep -q $'\r' "$DOTFILES_OPERATION_LOG" || grep -q $'\033' "$DOTFILES_OPERATION_LOG"; then
+        fail "operation_log_phase wrote CR or ANSI to log"
+    fi
+    grep -F 'phase demo phase (exit 0, 3 s)' "$DOTFILES_OPERATION_LOG" >/dev/null ||
+        fail "operation_log_phase omitted phase duration"
+    if grep -qE 'topsecret123456|ghp_1234567890abcdef123456|mysecretkey999' "$DOTFILES_OPERATION_LOG"; then
+        fail "operation_log_phase leaked secrets to log"
+    fi
+
+    bash -c '
+        set -eu
+        source "$1"
+        [ "$(operation_format_duration 0)" = "0s" ]
+        [ "$(operation_format_duration 59)" = "59s" ]
+        [ "$(operation_format_duration 65)" = "1m 5s" ]
+        [ "$(operation_format_duration 3723)" = "1h 2m 3s" ]
+        [ "$(operation_truncate "short" 10)" = "short" ]
+        [ "$(operation_truncate "abcdefghijkl" 8)" = "abcde..." ]
+        OPERATION_UI_TTY=true
+        OPERATION_UI_COLS=80
+        out="$(operation_wrap_print "[PROBLEM] " "[PROBLEM] " \
+            "extremely-long-element-name-for-80-column-wrapping-verification-test@marketplace: install plugin - timed out after 120 s (exit 124)" "  ")"
+        while IFS= read -r line; do
+            [ "${#line}" -le 80 ] || exit 1
+        done <<<"$out"
+    ' operation-smoke "$OPERATION_LIB" || fail "duration/truncate/wrap helper check failed"
+}
+
+# Run the timeout, no-ps, fast, quick, burst, and clean-ui scenarios concurrently.
 pids=()
 labels=()
 logs=()
@@ -215,6 +272,7 @@ fi
 start_job "quick-modes" case_quick_modes
 start_job "fast-no-ps" case_fast_no_ps
 start_job "burst" case_burst
+start_job "clean-ui" case_clean_and_ui
 
 rc_all=0
 for ((i = 0; i < ${#pids[@]}; i++)); do

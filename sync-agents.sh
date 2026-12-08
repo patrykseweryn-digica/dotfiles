@@ -1978,7 +1978,8 @@ cmd_codex_marketplace_plugins_push() {
             "$live_plugins" >/dev/null && continue
         log_info "Adding Codex plugin: $plugin"
         operation_run "Codex plugin $plugin" add install -- \
-            codex plugin add "$plugin" || {
+            codex plugin add "$plugin" &&
+            operation_record_change plugins "$plugin" || {
             echo "[ERROR] Failed to install Codex plugin: $plugin" >&2
             failed=true
         }
@@ -1991,7 +1992,8 @@ cmd_codex_marketplace_plugins_push() {
             "$live_plugins" >/dev/null || continue
         log_info "Removing Codex plugin not selected: $plugin"
         operation_run "Codex plugin $plugin" remove install -- \
-            codex plugin remove "$plugin" || {
+            codex plugin remove "$plugin" &&
+            operation_record_change plugins "${plugin} (removed)" || {
             echo "[ERROR] Failed to remove Codex plugin: $plugin" >&2
             failed=true
         }
@@ -3204,6 +3206,31 @@ apply_staged_skills() {
         return 0
     fi
 
+    # Record concrete added, updated, or removed skills before swapping live state.
+    local -a changed_skills=()
+    if [ -n "${DOTFILES_OPERATION_CHANGES:-}" ]; then
+        local staged_codex="${candidates_root}/codex" skill_dir skill_name
+        if [ -d "$staged_codex" ]; then
+            for skill_dir in "$staged_codex"/*; do
+                [ -e "$skill_dir" ] || continue
+                skill_name="$(basename "$skill_dir")"
+                if [ ! -e "${AGENT_SKILLS_DIR}/${skill_name}" ] ||
+                    ! diff -qr "$skill_dir" "${AGENT_SKILLS_DIR}/${skill_name}" >/dev/null 2>&1; then
+                    changed_skills+=("$skill_name")
+                fi
+            done
+        fi
+        if [ -d "$AGENT_SKILLS_DIR" ]; then
+            for skill_dir in "$AGENT_SKILLS_DIR"/*; do
+                [ -e "$skill_dir" ] || continue
+                skill_name="$(basename "$skill_dir")"
+                if [ ! -e "${staged_codex}/${skill_name}" ]; then
+                    changed_skills+=("${skill_name} (removed)")
+                fi
+            done
+        fi
+    fi
+
     local backup_root
     mkdir -p "${HOME}/.dotfiles-backup" || return 1
     backup_root="$(mktemp -d "${HOME}/.dotfiles-backup/skill-sync.XXXXXX")" || {
@@ -3259,6 +3286,10 @@ apply_staged_skills() {
         fi
     done
 
+    local changed_skill
+    for changed_skill in ${changed_skills[@]+"${changed_skills[@]}"}; do
+        operation_record_change skills "$changed_skill"
+    done
     log_info "Applied current skills; previous state backed up at $backup_root"
 }
 
@@ -4615,8 +4646,12 @@ cmd_claude_plugins_push() {
         [ -n "$plugin" ] || continue
         echo "$installed_keys" | grep -qxF "$plugin" && continue
         log_info "Installing plugin: $plugin"
-        operation_run "Claude plugin $plugin" install install -- \
-            env CLAUDECODE='' claude plugin install "$plugin" || failed=true
+        if operation_run "Claude plugin $plugin" install install -- \
+            env CLAUDECODE='' claude plugin install "$plugin"; then
+            operation_record_change plugins "$plugin"
+        else
+            failed=true
+        fi
     done < <(jq -r '.plugins[].claude // empty' "$CLAUDE_MANIFEST")
 
     [ "$failed" = false ] || return 1
