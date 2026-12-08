@@ -69,10 +69,6 @@
     },
     {
       "from": "scripts/agent-tools.sh",
-      "to": "scripts/disk-cleanup.sh"
-    },
-    {
-      "from": "scripts/agent-tools.sh",
       "to": "scripts/groups.sh"
     },
     {
@@ -101,10 +97,6 @@
     },
     {
       "from": "scripts/core-tools.sh",
-      "to": "scripts/disk-cleanup.sh"
-    },
-    {
-      "from": "scripts/core-tools.sh",
       "to": "scripts/groups.sh"
     },
     {
@@ -114,10 +106,6 @@
     {
       "from": "bootstrap.d/01-uv.sh",
       "to": "install.sh"
-    },
-    {
-      "from": "scripts/disk-cleanup.sh",
-      "to": "scripts/operation.sh"
     },
     {
       "from": "scripts/doctor.sh",
@@ -154,10 +142,6 @@
     {
       "from": "scripts/state-plan.sh",
       "to": "scripts/core-tools.sh"
-    },
-    {
-      "from": "scripts/state-plan.sh",
-      "to": "scripts/disk-cleanup.sh"
     },
     {
       "from": "scripts/state-plan.sh",
@@ -214,10 +198,6 @@
     {
       "from": "scripts/update-local.sh",
       "to": "scripts/core-tools.sh"
-    },
-    {
-      "from": "scripts/update-local.sh",
-      "to": "scripts/disk-cleanup.sh"
     },
     {
       "from": "scripts/update-local.sh",

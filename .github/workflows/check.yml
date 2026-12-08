@@ -70,7 +70,7 @@ jobs:
             echo "run_upstream_skills=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if matches '^(install\.sh|Makefile|justfile|sync-agents\.sh|ssh\.sh|\.env\.example|\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|pythonrc\.py|\.dockerignore|\.github/ci/clean-install\.Dockerfile|\.github/workflows/check\.yml|bootstrap\.d/|bin/|config/|\.agents/(AGENTS\.md|(tool-versions|skill-lock|plugin-manifest|mcp-servers)\.json)|scripts/(core-tools|agent-tools|update-local|sync-local|state-plan|doctor|groups|install-tree|install_tree/|disk-cleanup|apps|work-identity|host-tools|managed-links|operation|codex-toml|herdr-config|no-mistakes-config|claude-herdr-hook|committer|menu))'; then
+          if matches '^(install\.sh|Makefile|justfile|sync-agents\.sh|ssh\.sh|\.env\.example|\.aliases|\.p10k\.zsh|\.tmux\.conf|\.vimrc|\.zshrc|pythonrc\.py|\.dockerignore|\.github/ci/clean-install\.Dockerfile|\.github/workflows/check\.yml|bootstrap\.d/|bin/|config/|\.agents/(AGENTS\.md|(tool-versions|skill-lock|plugin-manifest|mcp-servers)\.json)|scripts/(core-tools|agent-tools|update-local|sync-local|state-plan|doctor|groups|install-tree|install_tree/|apps|work-identity|host-tools|managed-links|operation|codex-toml|herdr-config|no-mistakes-config|claude-herdr-hook|committer|menu))'; then
             echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_clean_install=false" >> "$GITHUB_OUTPUT"

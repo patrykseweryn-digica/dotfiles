@@ -72,14 +72,12 @@ cat >"${stub_dir}/agent-tools" <<'STUB'
 case "${PLAN_MODE:-normal}" in
 contract)
     printf 'PASS\ttools\tnone\thealthy\n'
-    printf 'WARN\tdisk\tnone\tlow space\n'
     printf 'UPDATE\tsettings\tupdate\tdrift\n'
     printf 'EXPORT\tskills\texport\tlocal addition\n'
     printf 'FAIL\ttools\tupdate\tmissing\n'
     ;;
 invalid) printf 'BROKEN\ttools\tnone\tbad status\n' ;;
 invalid-skip) printf 'SKIP\ttools\tupdate\tbad action\n' ;;
-invalid-warn) printf 'WARN\tdisk\tupdate\tbad action\n' ;;
 skip) printf 'PASS\ttools\tnone\tAgent tool is available\n' ;;
 normal)
     if [ "${TOOL_DRIFT:-false}" = false ]; then
@@ -294,7 +292,7 @@ case_contract_and_healthy() {
     PLAN_MODE=contract AGENT_TOOLS="${case_stub_dir}/agent-tools" \
         CORE_TOOLS="${case_stub_dir}/core-tools" \
         "$STATE_PLAN" tools >"${cdir}/contract-plan"
-    [ "$(wc -l <"${cdir}/contract-plan" | tr -d ' ')" -eq 6 ] ||
+    [ "$(wc -l <"${cdir}/contract-plan" | tr -d ' ')" -eq 5 ] ||
         fail "state plan does not support every status"
     if PLAN_MODE=invalid AGENT_TOOLS="${case_stub_dir}/agent-tools" \
         CORE_TOOLS="${case_stub_dir}/core-tools" \
@@ -305,11 +303,6 @@ case_contract_and_healthy() {
         CORE_TOOLS="${case_stub_dir}/core-tools" \
         "$STATE_PLAN" tools >/dev/null 2>&1; then
         fail "state plan accepted an actionable SKIP"
-    fi
-    if PLAN_MODE=invalid-warn AGENT_TOOLS="${case_stub_dir}/agent-tools" \
-        CORE_TOOLS="${case_stub_dir}/core-tools" \
-        "$STATE_PLAN" tools >/dev/null 2>&1; then
-        fail "state plan accepted an actionable WARN"
     fi
 
     snapshot_state "${cdir}/before"
@@ -464,27 +457,6 @@ case_stubbed_scenarios() {
         grep -F "[SKIP] tools: ${reason}" "${cdir}/doctor.log" >/dev/null ||
             fail "doctor omitted SKIP reason: $reason"
     done
-
-    # Low local disk space emits WARN without network access and keeps exit 0.
-    cat >"${cdir}/fake-df" <<'STUB'
-#!/bin/sh
-printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
-printf '/dev/fake-rpi 29000000 28848448 151552 99%% /mnt/rpi-home\n'
-STUB
-    chmod +x "${cdir}/fake-df"
-    : >"$network_log"
-    snapshot_state "${cdir}/disk-before"
-    DOTFILES_DF_BIN="${cdir}/fake-df" run_doctor ||
-        fail "doctor failed on a low disk space warning"
-    grep -F '[WARN] disk: Low disk space on /mnt/rpi-home (/dev/fake-rpi): 148 MB available, 2048 MB recommended' \
-        "${cdir}/doctor.log" >/dev/null ||
-        fail "doctor omitted low disk space warning details"
-    grep -F '1 warn' "${cdir}/doctor.log" >/dev/null ||
-        fail "doctor summary omitted warn count"
-    snapshot_state "${cdir}/disk-after"
-    cmp "${cdir}/disk-before" "${cdir}/disk-after" ||
-        fail "low disk space check changed HOME or checkout"
-    [ ! -s "$network_log" ] || fail "low disk space check attempted network access"
 
     if PLAN_SCENARIO=fail run_doctor; then fail "doctor passed with FAIL"; fi
     grep -F '[FAIL] settings:codex:' "${cdir}/doctor.log" >/dev/null ||

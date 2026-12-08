@@ -57,8 +57,6 @@ source "$INSTALL_SCRIPT"
 source "${default_dotfiles_dir}/scripts/operation.sh"
 # shellcheck source=scripts/groups.sh
 source "${default_dotfiles_dir}/scripts/groups.sh"
-# shellcheck source=scripts/disk-cleanup.sh
-source "${default_dotfiles_dir}/scripts/disk-cleanup.sh"
 
 plan_file="$(mktemp)" || exit 1
 final_file="$(mktemp)" || {
@@ -249,42 +247,6 @@ skipped=0
 not_run=0
 refreshed=0
 failed_phases=()
-cleanup_done=false
-
-has_pending_work=false
-if [ "$mode" = upgrade ] || awk -F '\t' \
-    '($1 == "UPDATE" || $1 == "FAIL") && $3 == "update" { found = 1; exit }
-     END { exit(found ? 0 : 1) }' "$plan_file"; then
-    has_pending_work=true
-fi
-
-# When fast sync has no pending installs, let old-version cleanup reclaim space first.
-if [ "$has_pending_work" = false ] && disk_has_old_versions; then
-    refresh_phase "old tool versions" disk_cleanup_old_versions
-    cleanup_done=true
-fi
-
-# Verify free space on target filesystems before starting installs or upgrades.
-if ! disk_preflight_check; then
-    failed=$((failed + 1))
-    failed_phases+=("disk space preflight")
-    printf '[SUMMARY] applied=%s refreshed=%s unchanged=%s skipped=%s not_run=%s failed=%s remaining=%s\n' \
-        "$applied" "$refreshed" "$unchanged" "$skipped" "$not_run" "$failed" 0
-    printf '[FAILED] phases:'
-    printf ' %s;' "${failed_phases[@]}"
-    printf '\n'
-    while IFS=$'\t' read -r element operation cause status next; do
-        printf '[PROBLEM] %s: %s - %s (exit %s). Next: %s\n' \
-            "$element" "$operation" "$cause" "$status" "$next"
-    done <"$DOTFILES_OPERATION_FAILURES"
-    if [ -s "$DOTFILES_OPERATION_FAILURES" ]; then
-        echo "[LOG] ${DOTFILES_OPERATION_LOG}"
-    fi
-    echo "[RESULT] FAIL"
-    exit 1
-fi
-export DOTFILES_DISK_CHECKED=1
-
 while IFS=$'\t' read -r status category action message; do
     case "$status:$action" in
     PASS:none)
@@ -293,9 +255,6 @@ while IFS=$'\t' read -r status category action message; do
     SKIP:none)
         skipped=$((skipped + 1))
         echo "[SKIP] ${category}: ${message}"
-        ;;
-    WARN:none)
-        echo "[WARN] ${category}: ${message}"
         ;;
     UPDATE:update | FAIL:update)
         case "$category" in
@@ -339,11 +298,6 @@ if [ "$mode" = upgrade ]; then
     else
         skip_phase dev/runtimes/node "Node and agent tools"
         node_ready=false
-    fi
-
-    if disk_has_old_versions; then
-        refresh_phase "old tool versions" disk_cleanup_old_versions
-        cleanup_done=true
     fi
 
     if ! path_active agents/config/pi-packages; then
@@ -429,10 +383,6 @@ else
     if [ "$need_apps" = true ] && path_active apps; then
         refresh_phase "apps" "$GUI_APPS" install
     fi
-    if [ "$cleanup_done" = false ] && disk_has_old_versions; then
-        refresh_phase "old tool versions" disk_cleanup_old_versions
-        cleanup_done=true
-    fi
 fi
 
 remaining=0
@@ -455,7 +405,7 @@ if [ "$final_status" -eq 0 ]; then
     fi
     while IFS=$'\t' read -r status category action message; do
         case "$status" in
-        PASS | SKIP | WARN) ;;
+        PASS | SKIP) ;;
         *) remaining=$((remaining + 1)) ;;
         esac
     done <"$final_file"

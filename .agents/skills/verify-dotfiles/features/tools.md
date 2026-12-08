@@ -26,9 +26,6 @@ developer releases without editing that inventory.
 - The core tool refresh removes the retired Bitwarden CLI and its completion
   when the previous generated mise config still lists the tool.
 - `failure` retains previous Node and stops when downloads fail.
-- `cleanup` verifies each active managed version can launch before removing
-  unused old versions, keeps versions held by running processes or blocked by
-  process-inspection obstacles, and checks free disk space before installs.
 
 ## How to get to it (user POV)
 

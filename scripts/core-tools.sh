@@ -13,8 +13,6 @@ ${MISE_TRUSTED_CONFIG_PATHS:+:${MISE_TRUSTED_CONFIG_PATHS}}"
 source "${DOTFILES_DIR}/scripts/operation.sh"
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
-# shellcheck source=scripts/disk-cleanup.sh
-source "${DOTFILES_DIR}/scripts/disk-cleanup.sh"
 
 jq_run() {
     if [ -x "${JQ_BIN:-}" ]; then
@@ -664,7 +662,6 @@ main() {
             return 0
             ;;
         install | update)
-            disk_preflight_check || return 1
             # shellcheck source=bootstrap.d/07-node.sh
             source "$DOTFILES_DIR/bootstrap.d/07-node.sh"
             MISE_BIN="$MISE_BIN" install_mise || return 1
@@ -683,7 +680,6 @@ main() {
     case "$action" in
     plan) show_plan "$platform" ;;
     install | update)
-        disk_preflight_check || return 1
         # A failed uv update must not stop the tools; report it after.
         uv_update=0
         if [ "$action" = update ]; then
