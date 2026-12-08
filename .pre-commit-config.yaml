@@ -16,6 +16,12 @@ repos:
         priority: 0
   - repo: local
     hooks:
+      - id: no-shims
+        name: No shims outside shim-removal code
+        entry: bash scripts/check-no-shims.sh
+        language: system
+        files: '^(?!docs/|.*\.md$)'
+        priority: 0
       - id: architecture-map
         name: Generated architecture map is current
         entry: python3 scripts/build-architecture.py --check

@@ -169,7 +169,8 @@ def main():
     for hook in sorted(INPUTS):
         if not re.search(r"(?m)^        include_deleted: true$", stanzas.get(hook, "")):
             errors.append(f"{hook}: must select deleted inputs")
-    expected_hooks = {*INPUTS, "shellcheck", architecture}
+    # shellcheck and no-shims check each passed file; they have no fixture inputs.
+    expected_hooks = {*INPUTS, "shellcheck", "no-shims", architecture}
     for hook in sorted(hooks ^ expected_hooks):
         errors.append(f"{hook}: hook config and dependency inventory disagree")
     for hook in sorted(expected_hooks - selected("--all-files")):
