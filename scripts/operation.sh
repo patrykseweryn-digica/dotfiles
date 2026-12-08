@@ -208,7 +208,7 @@ operation_log_note() {
 operation_run() {
     local element="$1" operation="$2" class="$3" keep_stdout=false
     local optional=false limit log log_sink log_dir work output cleaned marker
-    local started started_at
+    local started started_at finished_at
     local status=0 command_pid watchdog_pid stopped="" diagnosis cause next
     local report=false
 
@@ -226,11 +226,20 @@ operation_run() {
         return 2
     fi
     shift
-    limit="$(operation_limit "$class")" || {
-        echo "[ERROR] operation_run: unknown class: $class" >&2
-        return 2
-    }
-    log="$(operation_log_path)"
+    if [ -n "${DOTFILES_OPERATION_TIMEOUT:-}" ]; then
+        limit="$DOTFILES_OPERATION_TIMEOUT"
+    else
+        case "$class" in
+        query) limit="$OPERATION_QUERY_LIMIT" ;;
+        fetch) limit="$OPERATION_FETCH_LIMIT" ;;
+        install) limit="$OPERATION_INSTALL_LIMIT" ;;
+        *)
+            echo "[ERROR] operation_run: unknown class: $class" >&2
+            return 2
+            ;;
+        esac
+    fi
+    log="${DOTFILES_OPERATION_LOG:-${TMPDIR:-/tmp}/dotfiles-operations-${EUID}.log}"
     log_sink="${DOTFILES_OPERATION_LOG_SINK:-$log}"
     work="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-operation.XXXXXX")" || {
         echo "[ERROR] ${element}: failed to create an operation directory" >&2
@@ -245,7 +254,11 @@ operation_run() {
     cleaned="${work}/cleaned"
     marker="${work}/timed-out"
     started=$SECONDS
-    started_at="$(operation_timestamp)"
+    if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+        printf -v started_at '%(%Y-%m-%dT%H:%M:%S)T' -1
+    else
+        started_at="$(date '+%Y-%m-%dT%H:%M:%S')"
+    fi
 
     {
         if [ "$keep_stdout" = true ]; then
@@ -293,13 +306,18 @@ operation_run() {
     *) log_dir=./ ;;
     esac
     if [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null; then
+        if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
+            printf -v finished_at '%(%Y-%m-%dT%H:%M:%S)T' -1
+        else
+            finished_at="$(date '+%Y-%m-%dT%H:%M:%S')"
+        fi
         {
             printf '==> %s %s: %s (started %s, exit %s, %s s)\n' \
-                "$(operation_timestamp)" "$element" "$operation" \
+                "$finished_at" "$element" "$operation" \
                 "$started_at" "$status" "$((SECONDS - started))"
             if [ "$report" = true ]; then
-                cat "$cleaned"
-            else
+                [ ! -s "$cleaned" ] || cat "$cleaned"
+            elif [ -s "$output" ]; then
                 operation_clean_output "$output"
             fi
         } >>"$log_sink" 2>/dev/null || true

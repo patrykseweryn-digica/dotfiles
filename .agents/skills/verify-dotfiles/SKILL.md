@@ -72,6 +72,9 @@ bash scripts/smoke-plugin-install.sh
 bash scripts/smoke-update-local.sh
 bash scripts/smoke-export.sh
 bash scripts/smoke-groups.sh
+bash scripts/smoke-groups-cli.sh
+bash scripts/smoke-groups-elements.sh
+bash scripts/smoke-groups-work-apps.sh
 ```
 
 These tests drive the public Just and GNU Make commands with disposable HOME

@@ -104,12 +104,44 @@ set_smoke_base_path() {
     fi
 }
 
+# Pre-resolve the current DOTFILES_ENV_FILE once into DIR and export the
+# groups.sh cache variables so child commands skip repeated Python resolve runs.
+# groups.sh automatically invalidates the cache if env, selection, or facts change.
+smoke_prime_selection_cache() {
+    local cache_dir="$1" cache_json env_vars repo_root
+    repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    mkdir -p "$cache_dir"
+    cache_json="${cache_dir}/resolved.json"
+    env_vars="$(
+        export DOTFILES_DIR="${DOTFILES_DIR:-$repo_root}"
+        export DOTFILES_RESOLVED_JSON_FILE="$cache_json"
+        unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
+            DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
+            DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
+            DOTFILES_RESOLVED_STATES_FILE DOTFILES_RESOLVED_CACHE_ENV
+        # shellcheck source=/dev/null
+        source "${repo_root}/scripts/groups.sh"
+        paths_load || exit 1
+        groups_export_cache
+        for var in DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
+            DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
+            DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
+            DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_STATES_FILE \
+            DOTFILES_RESOLVED_CACHE_ENV; do
+            printf 'export %s=%q\n' "$var" "${!var-}"
+        done
+    )" || return 1
+    eval "$env_vars"
+}
+
 # Select every top-level group, so that agent sync keeps every element of
-# the test inventories. Write the env file in DIR and export its path.
+# the test inventories. Write the env file in DIR, export its path, and prime
+# the resolved selection cache for child processes.
 use_full_selection() {
     DOTFILES_ENV_FILE="$1/all.env"
     export DOTFILES_ENV_FILE
     printf 'WORK_EMAIL=work@example.com\nDOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
+    smoke_prime_selection_cache "$1/selection-cache"
 }
 
 # Copy a directory tree into an isolated path using CoW clones when supported.
@@ -154,4 +186,106 @@ smoke_git_fixture_clone() {
         mkdir -p "$(dirname "$dest_dir")"
         smoke_copy_tree "$template_dir" "$dest_dir"
     fi
+}
+
+# Bash 3.2-portable bounded parallel runner for independent smoke test cases.
+# Usage:
+#   smoke_parallel_init "$tmp_dir/parallel" [max_jobs]
+#   smoke_parallel_add "case-label" command arg1 arg2
+#   smoke_parallel_wait
+SMOKE_PARALLEL_DIR=""
+SMOKE_PARALLEL_MAX=4
+SMOKE_PARALLEL_COUNT=0
+SMOKE_PARALLEL_ACTIVE_PIDS=()
+SMOKE_PARALLEL_ACTIVE_IDS=()
+SMOKE_PARALLEL_LABELS=()
+SMOKE_PARALLEL_LOGS=()
+SMOKE_PARALLEL_STATUSES=()
+
+smoke_parallel_init() {
+    SMOKE_PARALLEL_DIR="$1"
+    SMOKE_PARALLEL_MAX="${2:-${SMOKE_PARALLEL_JOBS:-4}}"
+    if [ -n "${SMOKE_PARALLEL_JOBS:-}" ] &&
+        [ "$SMOKE_PARALLEL_MAX" -gt "$SMOKE_PARALLEL_JOBS" ]; then
+        SMOKE_PARALLEL_MAX="$SMOKE_PARALLEL_JOBS"
+    fi
+    SMOKE_PARALLEL_COUNT=0
+    SMOKE_PARALLEL_ACTIVE_PIDS=()
+    SMOKE_PARALLEL_ACTIVE_IDS=()
+    SMOKE_PARALLEL_LABELS=()
+    SMOKE_PARALLEL_LOGS=()
+    SMOKE_PARALLEL_STATUSES=()
+    rm -rf "$SMOKE_PARALLEL_DIR"
+    mkdir -p "$SMOKE_PARALLEL_DIR"
+}
+
+_smoke_parallel_reap_done() {
+    local i pid id rc
+    local next_pids=() next_ids=()
+    for ((i = 0; i < ${#SMOKE_PARALLEL_ACTIVE_PIDS[@]}; i++)); do
+        pid="${SMOKE_PARALLEL_ACTIVE_PIDS[$i]}"
+        id="${SMOKE_PARALLEL_ACTIVE_IDS[$i]}"
+        if kill -0 "$pid" 2>/dev/null; then
+            next_pids+=("$pid")
+            next_ids+=("$id")
+        else
+            rc=0
+            wait "$pid" || rc=$?
+            SMOKE_PARALLEL_STATUSES[id]="$rc"
+        fi
+    done
+    SMOKE_PARALLEL_ACTIVE_PIDS=(${next_pids[@]+"${next_pids[@]}"})
+    SMOKE_PARALLEL_ACTIVE_IDS=(${next_ids[@]+"${next_ids[@]}"})
+}
+
+smoke_parallel_add() {
+    local label="$1"
+    shift
+    while [ "${#SMOKE_PARALLEL_ACTIVE_PIDS[@]}" -ge "$SMOKE_PARALLEL_MAX" ]; do
+        _smoke_parallel_reap_done
+        if [ "${#SMOKE_PARALLEL_ACTIVE_PIDS[@]}" -ge "$SMOKE_PARALLEL_MAX" ]; then
+            sleep 0.1
+        fi
+    done
+    local id="$SMOKE_PARALLEL_COUNT"
+    local log_file="${SMOKE_PARALLEL_DIR}/${id}.log"
+    SMOKE_PARALLEL_COUNT=$((SMOKE_PARALLEL_COUNT + 1))
+    SMOKE_PARALLEL_LABELS[id]="$label"
+    SMOKE_PARALLEL_LOGS[id]="$log_file"
+    SMOKE_PARALLEL_STATUSES[id]=""
+    (
+        "$@"
+    ) >"$log_file" 2>&1 &
+    SMOKE_PARALLEL_ACTIVE_PIDS+=("$!")
+    SMOKE_PARALLEL_ACTIVE_IDS+=("$id")
+}
+
+smoke_parallel_wait() {
+    local i pid id rc first_failure=0
+    for ((i = 0; i < ${#SMOKE_PARALLEL_ACTIVE_PIDS[@]}; i++)); do
+        pid="${SMOKE_PARALLEL_ACTIVE_PIDS[$i]}"
+        id="${SMOKE_PARALLEL_ACTIVE_IDS[$i]}"
+        rc=0
+        wait "$pid" || rc=$?
+        SMOKE_PARALLEL_STATUSES[id]="$rc"
+    done
+    SMOKE_PARALLEL_ACTIVE_PIDS=()
+    SMOKE_PARALLEL_ACTIVE_IDS=()
+
+    for ((i = 0; i < SMOKE_PARALLEL_COUNT; i++)); do
+        rc="${SMOKE_PARALLEL_STATUSES[$i]}"
+        if [ "$rc" -ne 0 ]; then
+            [ "$first_failure" -ne 0 ] || first_failure="$rc"
+            echo "[ERROR] Parallel smoke case '${SMOKE_PARALLEL_LABELS[$i]}' failed (exit ${rc}):" >&2
+            if [ -s "${SMOKE_PARALLEL_LOGS[$i]}" ]; then
+                cat "${SMOKE_PARALLEL_LOGS[$i]}" >&2
+            else
+                echo "  (no output)" >&2
+            fi
+        elif [ -s "${SMOKE_PARALLEL_LOGS[$i]}" ]; then
+            cat "${SMOKE_PARALLEL_LOGS[$i]}"
+        fi
+    done
+    rm -rf "$SMOKE_PARALLEL_DIR"
+    return "$first_failure"
 }

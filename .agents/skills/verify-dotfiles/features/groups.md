@@ -172,7 +172,9 @@ report skipped elements with `<path>` and their reason.
 
 Preconditions: dependencies from SKILL.md; run from the checkout root.
 
-- **Public commands.** Run `bash scripts/smoke-groups.sh`. In disposable
+- **Public commands.** Run `bash scripts/smoke-groups.sh`,
+  `bash scripts/smoke-groups-cli.sh`, `bash scripts/smoke-groups-elements.sh`,
+  and `bash scripts/smoke-groups-work-apps.sh`. In disposable
   HOME directories it drives `make install`, `make status`, `make sync`,
   and `make upgrade` with no setting, required nodes only, all groups,
   single-tool exclusions (`agents,-agents/tools/gnhf`), app exclusions

@@ -2,6 +2,7 @@
 set -eu
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/host-tools.sh
 source "${DOTFILES_DIR}/scripts/host-tools.sh"
 public_recipe_command "$DOTFILES_DIR"
 UPDATE_SCRIPT="${DOTFILES_DIR}/scripts/update-local.sh"
@@ -18,30 +19,27 @@ fail() {
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 # The machine group setting must not change fixture results.
-export DOTFILES_ENV_FILE="${tmp_dir}/all-groups.env"
-printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
-home_dir="${tmp_dir}/home"
-state_dir="${home_dir}/.state"
-action_log="${tmp_dir}/actions.log"
-mutation_log="${tmp_dir}/mutations.log"
-remote_dir="${tmp_dir}/remote.git"
-sync_repo="${tmp_dir}/sync-repo"
+use_full_selection "$tmp_dir"
+
+base_dir="${tmp_dir}/base"
+base_home="${base_dir}/home"
+base_state="${base_home}/.state"
+base_remote="${base_dir}/remote.git"
+base_sync_repo="${base_dir}/sync-repo"
 publisher_repo="${tmp_dir}/publisher"
-mkdir -p "$state_dir"
-: >"$action_log"
-: >"$mutation_log"
+mkdir -p "$base_state"
 
-git init --bare --quiet --initial-branch=master "$remote_dir"
-git init --quiet --initial-branch=master "$sync_repo"
-git -C "$sync_repo" config user.name "Smoke Test"
-git -C "$sync_repo" config user.email "smoke@example.com"
-touch "${sync_repo}/base"
-git -C "$sync_repo" add base
-git -C "$sync_repo" commit --quiet -m "test: initialize fixture"
-git -C "$sync_repo" remote add origin "$remote_dir"
-git -C "$sync_repo" push --quiet --set-upstream origin master
+git init --bare --quiet --initial-branch=master "$base_remote"
+git init --quiet --initial-branch=master "$base_sync_repo"
+git -C "$base_sync_repo" config user.name "Smoke Test"
+git -C "$base_sync_repo" config user.email "smoke@example.com"
+touch "${base_sync_repo}/base"
+git -C "$base_sync_repo" add base
+git -C "$base_sync_repo" commit --quiet -m "test: initialize fixture"
+git -C "$base_sync_repo" remote add origin "$base_remote"
+git -C "$base_sync_repo" push --quiet --set-upstream origin master
 
-git clone --quiet "$remote_dir" "$publisher_repo"
+git clone --quiet "$base_remote" "$publisher_repo"
 git -C "$publisher_repo" config user.name "Smoke Test"
 git -C "$publisher_repo" config user.email "smoke@example.com"
 touch "${publisher_repo}/upstream"
@@ -104,13 +102,13 @@ row PASS platform none "Platform supported"
 STUB
 
 # The caller's shell starts with an older Node, as on a long-lived session.
-mise_root="${home_dir}/.local/share/mise"
-old_node_bin="${mise_root}/installs/node/24.0.0/bin"
-mkdir -p "$old_node_bin" "${home_dir}/.local/bin"
-printf '#!/bin/sh\necho v24.0.0\n' >"${old_node_bin}/node"
-chmod +x "${old_node_bin}/node"
-printf '24.0.0\n' >"${mise_root}/current-node"
-cat >"${home_dir}/.local/bin/mise" <<'STUB'
+base_mise_root="${base_home}/.local/share/mise"
+base_old_node="${base_mise_root}/installs/node/24.0.0/bin"
+mkdir -p "$base_old_node" "${base_home}/.local/bin"
+printf '#!/bin/sh\necho v24.0.0\n' >"${base_old_node}/node"
+chmod +x "${base_old_node}/node"
+printf '24.0.0\n' >"${base_mise_root}/current-node"
+cat >"${base_home}/.local/bin/mise" <<'STUB'
 #!/bin/bash
 set -eu
 if [ "${1:-}" = --cd ]; then
@@ -148,7 +146,7 @@ uninstall)
 *) exit 90 ;;
 esac
 STUB
-chmod +x "${home_dir}/.local/bin/mise"
+chmod +x "${base_home}/.local/bin/mise"
 
 cat >"${tmp_dir}/sync-agents.sh" <<'STUB'
 #!/bin/bash
@@ -259,13 +257,8 @@ case "$1" in install | update) ;; *) exit 1 ;; esac
 STUB
 chmod +x "${tmp_dir}/state-plan.sh" "${tmp_dir}/sync-agents.sh" \
     "${tmp_dir}/agent-tools.sh" "${tmp_dir}/core-tools.sh" "${tmp_dir}/gui-apps.sh"
-touch "${state_dir}/export" "${state_dir}/export-skills" \
-    "${state_dir}/export-plugins"
 
 export OPERATION_LIB="${DOTFILES_DIR}/scripts/operation.sh"
-export SCENARIO_DIR="$tmp_dir"
-export HANG_PLUGIN_MEMBERSHIP=false
-operation_log="${home_dir}/.local/state/dotfiles/sync.log"
 
 assert_stopped() {
     local pid_file="$1" pid
@@ -279,15 +272,17 @@ assert_stopped() {
     fail "process $pid survived the time limit"
 }
 
-expect_log() {
-    grep -F -- "$1" "${tmp_dir}/update.log" >/dev/null || fail "$2"
+expect_log_in() {
+    grep -F -- "$2" "$1" >/dev/null || fail "$3"
 }
 
-run_recipe() {
-    local recipe="$1" fail_agent="${2:-false}" node_path="${3:-$old_node_bin}"
-    HOME="$home_dir" ACTION_LOG="$action_log" MUTATION_LOG="$mutation_log" \
+run_case_recipe() {
+    local cdir="$1" recipe="$2" fail_agent="${3:-false}"
+    local node_path="${4:-${cdir}/home/.local/share/mise/installs/node/24.0.0/bin}"
+    HOME="${cdir}/home" ACTION_LOG="${cdir}/actions.log" MUTATION_LOG="${cdir}/mutations.log" \
+        SCENARIO_DIR="$cdir" \
         PATH="${node_path}:$PATH" \
-        DOTFILES_DIR="$sync_repo" \
+        DOTFILES_DIR="${cdir}/sync-repo" \
         UPDATE_SCRIPT="$UPDATE_SCRIPT" \
         FAIL_AGENT_UPDATE="$fail_agent" \
         STATE_PLAN="${tmp_dir}/state-plan.sh" \
@@ -297,191 +292,234 @@ run_recipe() {
         GUI_APPS="${tmp_dir}/gui-apps.sh" \
         INSTALL_SCRIPT="${tmp_dir}/install.sh" \
         "${PUBLIC_RECIPE[@]}" "$recipe" \
-        >"${tmp_dir}/update.log" 2>&1
+        >"${cdir}/update.log" 2>&1
 }
 
-run_sync() {
-    run_recipe sync false "${1:-$old_node_bin}"
+case_dirty_and_stalled_fetch() {
+    local cdir="${tmp_dir}/case-fetch"
+    smoke_copy_tree "$base_dir" "$cdir"
+    local sync_repo="${cdir}/sync-repo"
+    local action_log="${cdir}/actions.log"
+    local mutation_log="${cdir}/mutations.log"
+    : >"$action_log"
+    : >"$mutation_log"
+
+    touch "${sync_repo}/dirty"
+    if run_case_recipe "$cdir" sync; then
+        fail "sync accepted a dirty checkout"
+    fi
+    [ ! -e "${sync_repo}/upstream" ] || fail "dirty sync pulled changes"
+    [ ! -s "$action_log" ] || fail "dirty sync started the update"
+    grep -Fx '[RESULT] FAIL' "${cdir}/update.log" >/dev/null ||
+        fail "dirty sync omitted its result"
+    rm "${sync_repo}/dirty"
+
+    # A stalled repository fetch stops sync before any environment change.
+    local origin_url stall
+    origin_url="$(git -C "$sync_repo" remote get-url origin)"
+    stall="sh -c echo% \$\$% >${cdir}/fetch.pid;% sleep% 300% &% echo% \$!% >${cdir}/fetch-child.pid;% wait"
+    git -C "$sync_repo" remote set-url origin "ext::${stall}"
+    if GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.ext.allow \
+        GIT_CONFIG_VALUE_0=always DOTFILES_OPERATION_TIMEOUT=1 run_case_recipe "$cdir" sync; then
+        fail "sync accepted a stalled repository fetch"
+    fi
+    git -C "$sync_repo" remote set-url origin "$origin_url"
+    assert_stopped "${cdir}/fetch.pid"
+    assert_stopped "${cdir}/fetch-child.pid"
+    [ ! -e "${sync_repo}/upstream" ] || fail "stalled fetch changed the checkout"
+    [ ! -s "$action_log" ] || fail "stalled fetch started the update"
+    expect_log_in "${cdir}/update.log" '[ERROR] dotfiles repo: fetch upstream failed' \
+        "stalled fetch omitted its element and operation"
+    expect_log_in "${cdir}/update.log" 'cause: timed out after 1 s' \
+        "stalled fetch omitted its cause"
+    grep -Fx '[RESULT] FAIL' "${cdir}/update.log" >/dev/null ||
+        fail "stalled fetch omitted its result"
 }
 
-run_upgrade() {
-    run_recipe upgrade "${1:-false}" "${2:-$old_node_bin}"
+case_stalled_upgrade_plugin() {
+    local cdir="${tmp_dir}/case-hang-upgrade"
+    smoke_copy_tree "$base_dir" "$cdir"
+    local home_dir="${cdir}/home"
+    local state_dir="${home_dir}/.state"
+    local action_log="${cdir}/actions.log"
+    local mutation_log="${cdir}/mutations.log"
+    local operation_log="${home_dir}/.local/state/dotfiles/sync.log"
+    : >"$action_log"
+    : >"$mutation_log"
+
+    # A stalled operation and a failed phase do not stop independent phases in upgrade.
+    if HANG_PLUGIN_MEMBERSHIP=true DOTFILES_OPERATION_TIMEOUT=1 \
+        run_case_recipe "$cdir" upgrade true; then
+        fail "upgrade accepted failed upstream updates"
+    fi
+    assert_stopped "${cdir}/plugin.pid"
+    assert_stopped "${cdir}/plugin-child.pid"
+    local marker action
+    for marker in settings mcp links hooks shell shell-auto-zsh skills; do
+        [ -f "${state_dir}/${marker}" ] ||
+            fail "independent category was not applied: $marker"
+    done
+    for action in 'core-tools update' 'agent-tools update' pi-packages-update \
+        skills-update push-plugins; do
+        grep -Fx "$action" "$action_log" >/dev/null ||
+            fail "independent phase was not attempted: $action"
+    done
+    # Status check detects sudo in core tools; upgrade must not force "no sudo".
+    grep -Fx 'core-tools sudo=detect' "$action_log" >/dev/null ||
+        fail "upgrade decided sudo instead of core tools: $(grep -F 'core-tools sudo=' "$action_log")"
+    if grep -Fx plugins-update "$action_log" >/dev/null; then
+        fail "dependent plugin versions ran after failed membership"
+    fi
+    expect_log_in "${cdir}/update.log" '[NOT RUN] plugin versions: requires plugin membership, which failed' \
+        "dependent phase omitted its reason"
+    expect_log_in "${cdir}/update.log" '[ERROR] claude plugin smoke@market: install plugin failed' \
+        "stalled operation omitted its element and operation"
+    expect_log_in "${cdir}/update.log" 'Cloning marketplace' \
+        "stalled operation omitted tool output"
+    expect_log_in "${cdir}/update.log" '[PROBLEM] claude plugin smoke@market: install plugin - timed out after 1 s' \
+        "summary omitted the stalled operation"
+    expect_log_in "${cdir}/update.log" '[PROBLEM] Node and agent tools: refresh - unknown cause (exit 1)' \
+        "summary omitted the unknown phase failure"
+    expect_log_in "${cdir}/update.log" "[LOG] ${operation_log}" "summary omitted the log"
+    grep -Fx '[FAILED] phases: Node and agent tools; plugin membership;' \
+        "${cdir}/update.log" >/dev/null ||
+        fail "upgrade summary omitted the failed phases"
+    grep -Fx '[RESULT] FAIL' "${cdir}/update.log" >/dev/null ||
+        fail "failed upgrade omitted its result"
+    grep -F 'Cloning marketplace' "$operation_log" >/dev/null ||
+        fail "operation log omitted tool output"
 }
 
-touch "${sync_repo}/dirty"
-if run_sync; then
-    fail "sync accepted a dirty checkout"
-fi
-[ ! -e "${sync_repo}/upstream" ] || fail "dirty sync pulled changes"
-[ ! -s "$action_log" ] || fail "dirty sync started the update"
-grep -Fx '[RESULT] FAIL' "${tmp_dir}/update.log" >/dev/null ||
-    fail "dirty sync omitted its result"
-rm "${sync_repo}/dirty"
+case_export_unreadable_and_converge() {
+    local cdir="${tmp_dir}/case-converge"
+    smoke_copy_tree "$base_dir" "$cdir"
+    local home_dir="${cdir}/home"
+    local state_dir="${home_dir}/.state"
+    local sync_repo="${cdir}/sync-repo"
+    local mise_root="${home_dir}/.local/share/mise"
+    local action_log="${cdir}/actions.log"
+    local mutation_log="${cdir}/mutations.log"
+    : >"$action_log"
+    : >"$mutation_log"
 
-# A stalled repository fetch stops sync before any environment change.
-origin_url="$(git -C "$sync_repo" remote get-url origin)"
-stall="sh -c echo% \$\$% >${tmp_dir}/fetch.pid;% sleep% 300% &% echo% \$!% >${tmp_dir}/fetch-child.pid;% wait"
-git -C "$sync_repo" remote set-url origin "ext::${stall}"
-if GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.ext.allow \
-    GIT_CONFIG_VALUE_0=always DOTFILES_OPERATION_TIMEOUT=1 run_sync; then
-    fail "sync accepted a stalled repository fetch"
-fi
-git -C "$sync_repo" remote set-url origin "$origin_url"
-assert_stopped "${tmp_dir}/fetch.pid"
-assert_stopped "${tmp_dir}/fetch-child.pid"
-[ ! -e "${sync_repo}/upstream" ] || fail "stalled fetch changed the checkout"
-[ ! -s "$action_log" ] || fail "stalled fetch started the update"
-expect_log '[ERROR] dotfiles repo: fetch upstream failed' \
-    "stalled fetch omitted its element and operation"
-expect_log 'cause: timed out after 1 s' "stalled fetch omitted its cause"
-grep -Fx '[RESULT] FAIL' "${tmp_dir}/update.log" >/dev/null ||
-    fail "stalled fetch omitted its result"
+    touch "${state_dir}/export" "${state_dir}/export-skills" \
+        "${state_dir}/export-plugins"
 
-# A local addition stops sync before any environment change.
-if run_sync; then
-    fail "sync accepted an unexported local addition"
-fi
-[ -e "${sync_repo}/upstream" ] || fail "sync did not pull upstream changes"
-[ ! -s "$action_log" ] || fail "EXPORT sync started changes"
-[ ! -s "$mutation_log" ] || fail "EXPORT sync changed the environment"
-expect_log '[BLOCKED] mcp: MCP has a local addition' \
-    "EXPORT omitted the MCP addition"
-expect_log '[BLOCKED] skills: Skills have a local addition' \
-    "EXPORT omitted the skill addition"
-expect_log "Run: ${SMOKE_RUNNER} export" "EXPORT omitted the next step"
-grep -Fx '[RESULT] EXPORT' "${tmp_dir}/update.log" >/dev/null ||
-    fail "sync omitted its export result"
-rm "${state_dir}/export" "${state_dir}/export-skills" \
-    "${state_dir}/export-plugins"
+    # A local addition stops sync before any environment change.
+    if run_case_recipe "$cdir" sync; then
+        fail "sync accepted an unexported local addition"
+    fi
+    [ -e "${sync_repo}/upstream" ] || fail "sync did not pull upstream changes"
+    [ ! -s "$action_log" ] || fail "EXPORT sync started changes"
+    [ ! -s "$mutation_log" ] || fail "EXPORT sync changed the environment"
+    expect_log_in "${cdir}/update.log" '[BLOCKED] mcp: MCP has a local addition' \
+        "EXPORT omitted the MCP addition"
+    expect_log_in "${cdir}/update.log" '[BLOCKED] skills: Skills have a local addition' \
+        "EXPORT omitted the skill addition"
+    expect_log_in "${cdir}/update.log" "Run: ${SMOKE_RUNNER} export" \
+        "EXPORT omitted the next step"
+    grep -Fx '[RESULT] EXPORT' "${cdir}/update.log" >/dev/null ||
+        fail "sync omitted its export result"
+    rm "${state_dir}/export" "${state_dir}/export-skills" \
+        "${state_dir}/export-plugins"
 
-touch "${state_dir}/unreadable-plugins"
-if run_sync; then fail "sync accepted unreliable plugin state"; fi
-[ ! -s "$action_log" ] || fail "unreadable plugin state started changes"
-[ ! -s "$mutation_log" ] || fail "unreadable plugin state changed the environment"
-expect_log '[BLOCKED] plugins: Unreadable or invalid Codex marketplace snapshot: demo' \
-    "sync did not name the unreadable plugin state"
-expect_log '[RESULT] FAIL' "sync omitted its failure result"
-rm "${state_dir}/unreadable-plugins"
+    touch "${state_dir}/unreadable-plugins"
+    if run_case_recipe "$cdir" sync; then fail "sync accepted unreliable plugin state"; fi
+    [ ! -s "$action_log" ] || fail "unreadable plugin state started changes"
+    [ ! -s "$mutation_log" ] || fail "unreadable plugin state changed the environment"
+    expect_log_in "${cdir}/update.log" '[BLOCKED] plugins: Unreadable or invalid Codex marketplace snapshot: demo' \
+        "sync did not name the unreadable plugin state"
+    expect_log_in "${cdir}/update.log" '[RESULT] FAIL' "sync omitted its failure result"
+    rm "${state_dir}/unreadable-plugins"
 
-# A stalled operation and a failed phase do not stop independent phases in upgrade.
-: >"$action_log"
-: >"$mutation_log"
-if HANG_PLUGIN_MEMBERSHIP=true DOTFILES_OPERATION_TIMEOUT=1 run_upgrade true; then
-    fail "upgrade accepted failed upstream updates"
-fi
-assert_stopped "${tmp_dir}/plugin.pid"
-assert_stopped "${tmp_dir}/plugin-child.pid"
-for marker in settings mcp links hooks shell shell-auto-zsh skills; do
-    [ -f "${state_dir}/${marker}" ] ||
-        fail "independent category was not applied: $marker"
-done
-for action in 'core-tools update' 'agent-tools update' pi-packages-update \
-    skills-update push-plugins; do
-    grep -Fx "$action" "$action_log" >/dev/null ||
-        fail "independent phase was not attempted: $action"
-done
-# Status check detects sudo in core tools; upgrade must not force "no sudo".
-grep -Fx 'core-tools sudo=detect' "$action_log" >/dev/null ||
-    fail "upgrade decided sudo instead of core tools: $(grep -F 'core-tools sudo=' "$action_log")"
-if grep -Fx plugins-update "$action_log" >/dev/null; then
-    fail "dependent plugin versions ran after failed membership"
-fi
-expect_log '[NOT RUN] plugin versions: requires plugin membership, which failed' \
-    "dependent phase omitted its reason"
-expect_log '[ERROR] claude plugin smoke@market: install plugin failed' \
-    "stalled operation omitted its element and operation"
-expect_log 'Cloning marketplace' "stalled operation omitted tool output"
-expect_log '[PROBLEM] claude plugin smoke@market: install plugin - timed out after 1 s' \
-    "summary omitted the stalled operation"
-expect_log '[PROBLEM] Node and agent tools: refresh - unknown cause (exit 1)' \
-    "summary omitted the unknown phase failure"
-expect_log "[LOG] ${operation_log}" "summary omitted the log"
-grep -Fx '[FAILED] phases: Node and agent tools; plugin membership;' \
-    "${tmp_dir}/update.log" >/dev/null ||
-    fail "upgrade summary omitted the failed phases"
-grep -Fx '[RESULT] FAIL' "${tmp_dir}/update.log" >/dev/null ||
-    fail "failed upgrade omitted its result"
-grep -F 'Cloning marketplace' "$operation_log" >/dev/null ||
-    fail "operation log omitted tool output"
+    # Pre-apply mcp once to match the previous upgrade retry check.
+    touch "${state_dir}/mcp"
+    : >"$action_log"
+    : >"$mutation_log"
+    DOTFILES_VERBOSE=1 run_case_recipe "$cdir" upgrade || fail "compatible upgrade failed"
+    [ ! -e "${mise_root}/installs/node/24.0.0" ] ||
+        fail "compatible upgrade did not remove unused old Node 24.0.0"
+    [ -x "${mise_root}/installs/node/26.0.0/bin/node" ] ||
+        fail "compatible upgrade did not keep active Node 26.0.0"
+    [ -f "${state_dir}/mcp" ] || fail "MCP adapter was not applied"
+    if grep -Fx 'push-mcp' "$action_log" >/dev/null; then
+        fail "compatible upgrade repeated the MCP apply"
+    fi
+    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
+        fail "compatible upgrade omitted its result"
+    local phase category action
+    for phase in PLAN FINAL; do
+        grep -Fx "[${phase}] [SKIP] system-tools: xclip requires sudo on linux-arm64" \
+            "${cdir}/update.log" >/dev/null ||
+            fail "verbose upgrade omitted SKIP reason from $phase"
+    done
+    for category in node tools; do
+        grep -F "[FINAL] [PASS] ${category}:" "${cdir}/update.log" >/dev/null ||
+            fail "verbose final check missed the refreshed Node: $category"
+    done
 
-: >"$action_log"
-: >"$mutation_log"
-DOTFILES_VERBOSE=1 run_upgrade || fail "compatible upgrade failed"
-[ ! -e "${mise_root}/installs/node/24.0.0" ] ||
-    fail "compatible upgrade did not remove unused old Node 24.0.0"
-[ -x "${mise_root}/installs/node/26.0.0/bin/node" ] ||
-    fail "compatible upgrade did not keep active Node 26.0.0"
-[ -f "${state_dir}/mcp" ] || fail "MCP adapter was not applied"
-if grep -Fx 'push-mcp' "$action_log" >/dev/null; then
-    fail "compatible upgrade repeated the MCP apply"
-fi
-grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
-    fail "compatible upgrade omitted its result"
-for phase in PLAN FINAL; do
-    grep -Fx "[${phase}] [SKIP] system-tools: xclip requires sudo on linux-arm64" \
-        "${tmp_dir}/update.log" >/dev/null ||
-        fail "verbose upgrade omitted SKIP reason from $phase"
-done
-for category in node tools; do
-    grep -F "[FINAL] [PASS] ${category}:" "${tmp_dir}/update.log" >/dev/null ||
-        fail "verbose final check missed the refreshed Node: $category"
-done
+    # Fast sync on an already-converged machine does zero upstream refreshes and stays quiet.
+    local current_node_bin="${mise_root}/installs/node/26.0.0/bin"
+    find "$home_dir" -path "${home_dir}/.local/state" -prune -o \
+        -type f -exec cksum {} + | sort \
+        >"${cdir}/home.before"
+    git -C "$sync_repo" diff --no-ext-diff HEAD >"${cdir}/repo.before"
+    : >"$action_log"
+    : >"$mutation_log"
+    run_case_recipe "$cdir" sync false "$current_node_bin" || fail "converged fast sync failed"
+    [ ! -s "$mutation_log" ] || fail "converged fast sync repeated mutations"
+    [ ! -s "$action_log" ] || fail "converged fast sync ran unexpected adapters: $(cat "$action_log")"
+    if grep -Fq '[PLAN] [PASS]' "${cdir}/update.log" ||
+        grep -Fq '[FINAL] [PASS]' "${cdir}/update.log"; then
+        fail "default sync printed verbose PASS rows"
+    fi
+    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
+        fail "converged fast sync omitted its result"
 
-# Fast sync on an already-converged machine does zero upstream refreshes and stays quiet.
-current_node_bin="${mise_root}/installs/node/26.0.0/bin"
-find "$home_dir" -path "${home_dir}/.local/state" -prune -o \
-    -type f -exec cksum {} \; | sort \
-    >"${tmp_dir}/home.before"
-git -C "$sync_repo" diff --no-ext-diff HEAD >"${tmp_dir}/repo.before"
-: >"$action_log"
-: >"$mutation_log"
-run_sync "$current_node_bin" || fail "converged fast sync failed"
-[ ! -s "$mutation_log" ] || fail "converged fast sync repeated mutations"
-[ ! -s "$action_log" ] || fail "converged fast sync ran unexpected adapters: $(cat "$action_log")"
-if grep -Fq '[PLAN] [PASS]' "${tmp_dir}/update.log" ||
-    grep -Fq '[FINAL] [PASS]' "${tmp_dir}/update.log"; then
-    fail "default sync printed verbose PASS rows"
-fi
-grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
-    fail "converged fast sync omitted its result"
+    # Fast sync with drifted settings or auto-zsh applies only those categories and skips upstream refresh.
+    rm "${state_dir}/settings" "${state_dir}/shell-auto-zsh"
+    : >"$action_log"
+    : >"$mutation_log"
+    run_case_recipe "$cdir" sync false "$current_node_bin" || fail "partial fast sync failed"
+    grep -Fx 'settings-install codex' "$action_log" >/dev/null ||
+        fail "partial fast sync did not apply drifted settings"
+    grep -Fx 'shell:auto-zsh' "$action_log" >/dev/null ||
+        fail "partial fast sync did not apply drifted auto-zsh"
+    if grep -E '^(core-tools|agent-tools|pi-packages-update|skills-update|plugins-update)' "$action_log" >/dev/null; then
+        fail "partial fast sync ran unexpected upstream refresh: $(cat "$action_log")"
+    fi
+    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
+        fail "partial fast sync omitted its result"
 
-# Fast sync with drifted settings or auto-zsh applies only those categories and skips upstream refresh.
-rm "${state_dir}/settings" "${state_dir}/shell-auto-zsh"
-: >"$action_log"
-: >"$mutation_log"
-run_sync "$current_node_bin" || fail "partial fast sync failed"
-grep -Fx 'settings-install codex' "$action_log" >/dev/null ||
-    fail "partial fast sync did not apply drifted settings"
-grep -Fx 'shell:auto-zsh' "$action_log" >/dev/null ||
-    fail "partial fast sync did not apply drifted auto-zsh"
-if grep -E '^(core-tools|agent-tools|pi-packages-update|skills-update|plugins-update)' "$action_log" >/dev/null; then
-    fail "partial fast sync ran unexpected upstream refresh: $(cat "$action_log")"
-fi
-grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
-    fail "partial fast sync omitted its result"
+    # Idempotent upgrade still queries upstream without changing converged files.
+    : >"$action_log"
+    : >"$mutation_log"
+    run_case_recipe "$cdir" upgrade false "$current_node_bin" || fail "idempotent upgrade failed"
+    [ ! -s "$mutation_log" ] || fail "second upgrade repeated mutations"
+    for action in 'core-tools update' 'agent-tools update' pi-packages-update skills-update \
+        plugins-update; do
+        grep -Fx "$action" "$action_log" >/dev/null ||
+            fail "second upgrade omitted upstream query: $action"
+    done
+    if grep -Fx push-plugins "$action_log" >/dev/null; then
+        fail "second upgrade repeated plugin membership install"
+    fi
+    find "$home_dir" -path "${home_dir}/.local/state" -prune -o \
+        -type f -exec cksum {} + | sort \
+        >"${cdir}/home.after"
+    git -C "$sync_repo" diff --no-ext-diff HEAD >"${cdir}/repo.after"
+    cmp "${cdir}/home.before" "${cdir}/home.after" ||
+        fail "second upgrade changed HOME"
+    cmp "${cdir}/repo.before" "${cdir}/repo.after" ||
+        fail "second upgrade changed checkout"
+    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
+        fail "idempotent upgrade omitted its result"
+}
 
-# Idempotent upgrade still queries upstream without changing converged files.
-: >"$action_log"
-: >"$mutation_log"
-run_upgrade false "$current_node_bin" || fail "idempotent upgrade failed"
-[ ! -s "$mutation_log" ] || fail "second upgrade repeated mutations"
-for action in 'core-tools update' 'agent-tools update' pi-packages-update skills-update \
-    plugins-update; do
-    grep -Fx "$action" "$action_log" >/dev/null ||
-        fail "second upgrade omitted upstream query: $action"
-done
-if grep -Fx push-plugins "$action_log" >/dev/null; then
-    fail "second upgrade repeated plugin membership install"
-fi
-find "$home_dir" -path "${home_dir}/.local/state" -prune -o \
-    -type f -exec cksum {} \; | sort \
-    >"${tmp_dir}/home.after"
-git -C "$sync_repo" diff --no-ext-diff HEAD >"${tmp_dir}/repo.after"
-cmp "${tmp_dir}/home.before" "${tmp_dir}/home.after" ||
-    fail "second upgrade changed HOME"
-cmp "${tmp_dir}/repo.before" "${tmp_dir}/repo.after" ||
-    fail "second upgrade changed checkout"
-grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
-    fail "idempotent upgrade omitted its result"
+smoke_parallel_init "${tmp_dir}/parallel" 3
+smoke_parallel_add "dirty-and-stalled-fetch" case_dirty_and_stalled_fetch
+smoke_parallel_add "stalled-upgrade-plugin" case_stalled_upgrade_plugin
+smoke_parallel_add "export-unreadable-converge" case_export_unreadable_and_converge
+smoke_parallel_wait
 
 echo "[INFO] local sync smoke test passed"

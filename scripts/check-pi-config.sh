@@ -15,5 +15,49 @@ if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$lock_sum" ]; then
     printf '%s\n' "$lock_sum" >"$stamp"
 fi
 
-npm --prefix "$pi_dir" run check
-npm --prefix "$pi_dir" test
+# Run typecheck, lint, formatting, and the three Node smoke suites in parallel.
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
+bin_dir="${pi_dir}/node_modules/.bin"
+
+pids=()
+labels=()
+logs=()
+
+run_check() {
+    local label="$1"
+    shift
+    local idx="${#pids[@]}"
+    local log_file="${tmp_dir}/${idx}.log"
+    labels+=("$label")
+    logs+=("$log_file")
+    (
+        cd "$DOTFILES_DIR"
+        "$@"
+    ) >"$log_file" 2>&1 &
+    pids+=("$!")
+}
+
+run_check "tsc" "$bin_dir/tsc" --project "${pi_dir}/tsconfig.json" --noEmit
+run_check "eslint" "$bin_dir/eslint" --config config/pi/eslint.config.mjs \
+    config/pi/extensions config/pi/eslint.config.mjs scripts/smoke-pi-*.mjs
+run_check "prettier" "$bin_dir/prettier" --check \
+    'config/pi/*.{json,mjs}' '!config/pi/settings.json' \
+    'config/pi/extensions/*.ts' 'config/pi/themes/*.json' 'scripts/smoke-pi-*.mjs'
+run_check "smoke-pi-title" node scripts/smoke-pi-title.mjs
+run_check "smoke-pi-config" node scripts/smoke-pi-config.mjs
+run_check "smoke-pi-pr-ci-watch" node scripts/smoke-pi-pr-ci-watch.mjs
+
+status=0
+for ((i = 0; i < ${#pids[@]}; i++)); do
+    rc=0
+    wait "${pids[$i]}" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        [ "$status" -ne 0 ] || status="$rc"
+        echo "[ERROR] Pi check '${labels[$i]}' failed (exit ${rc}):" >&2
+        cat "${logs[$i]}" >&2
+    elif [ -s "${logs[$i]}" ]; then
+        cat "${logs[$i]}"
+    fi
+done
+exit "$status"

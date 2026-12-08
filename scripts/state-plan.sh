@@ -373,7 +373,7 @@ if ! paths_cache_valid; then
     state_plan_resolved_file="$(mktemp)" || exit 1
     unset DOTFILES_RESOLVED_CACHE_ENV
     export DOTFILES_RESOLVED_JSON_FILE="$state_plan_resolved_file"
-    trap 'rm -f "$state_plan_resolved_file"' EXIT
+    trap 'rm -f "$state_plan_resolved_file" "${state_plan_resolved_file}.states"' EXIT
 fi
 paths_load || exit 1
 groups_export_cache

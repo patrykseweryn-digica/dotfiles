@@ -166,8 +166,9 @@ link_file() {
 deploy_symlink_target() {
     local source_path="$1"
     local target_path="$2"
+    local target_dir="${target_path%/*}"
 
-    mkdir -p "$(dirname "$target_path")"
+    [ -d "$target_dir" ] || mkdir -p "$target_dir"
     link_file "$source_path" "$target_path"
 }
 
@@ -437,7 +438,7 @@ main() {
     if ! paths_cache_valid; then
         DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
         unset DOTFILES_RESOLVED_CACHE_ENV
-        trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE"' EXIT
+        trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE" "${DOTFILES_RESOLVED_JSON_FILE}.states"' EXIT
     fi
     paths_load || return 1
     groups_export_cache

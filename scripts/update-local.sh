@@ -81,7 +81,7 @@ if ! paths_cache_valid; then
 fi
 DOTFILES_OPERATION_LOG="${DOTFILES_OPERATION_LOG:-$(operation_sync_log_path)}"
 export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_LOG
-trap 'rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES" ${resolved_file:+"$resolved_file"}' EXIT
+trap 'rm -f "$plan_file" "$final_file" "$DOTFILES_OPERATION_FAILURES" ${resolved_file:+"$resolved_file" "${resolved_file}.states"}' EXIT
 
 show_plan() {
     local label="$1" file="$2" show_all="${3:-false}"

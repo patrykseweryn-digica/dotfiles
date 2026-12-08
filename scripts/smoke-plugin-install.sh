@@ -1,13 +1,13 @@
 #!/bin/bash
 set -eu
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/host-tools.sh
 source "${repo}/scripts/host-tools.sh"
 task_dir="$(mktemp -d)"
 trap 'rm -rf "$task_dir"' EXIT
 set_smoke_base_path "$task_dir"
 # The machine group setting must not change fixture results.
-export DOTFILES_ENV_FILE="${task_dir}/all-groups.env"
-printf 'WORK_EMAIL=work@example.com\nDOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$DOTFILES_ENV_FILE"
+use_full_selection "$task_dir"
 just_bin="$(command -v just)"
 uv_bin="$(command -v uv)"
 # Disposable HOMEs share uv caches; a fresh Python download per HOME is flaky.
@@ -89,18 +89,16 @@ printf '{"skills":{}}\n' > "$task_dir/skills.json"
 printf 'local MCP state\n' > "$task_dir/mcp-sentinel"
 export PI_MCP_CONFIG="$task_dir/mcp-sentinel"
 export PLUGIN_TEST_DIR="$task_dir" PLUGIN_TEST_REPO="$repo"
-# All states and a repeat run on one platform; uname only differs elsewhere.
-for test_case in 'Linux-x86_64 empty' 'Linux-x86_64 partial' \
-    'Linux-x86_64 complete' 'Linux-x86_64 retry' \
-    'Linux-arm64 empty' 'Darwin-x86_64 empty' 'Darwin-arm64 empty'; do
-    platform="${test_case% *}"
-    state="${test_case#* }"
-    TEST_OS="${platform%-*}"
-    TEST_ARCH="${platform#*-}"
+
+run_plugin_case() {
+    local platform="$1" state="$2"
+    local TEST_OS="${platform%-*}" TEST_ARCH="${platform#*-}"
     export TEST_OS TEST_ARCH
-    runs='1 2'
+    local runs='1 2'
     [ "$platform" = Linux-x86_64 ] || runs=1
-    task_home="$task_dir/$platform $state home"
+    local case_dir="$task_dir/case-${platform}-${state}"
+    local task_home="$case_dir/$platform $state home"
+    local output="$case_dir/output"
     mkdir -p "$task_home/.codex"
     printf '{"installed":[]}\n' > "$task_home/.codex/plugins.json"
     printf '{"marketplaces":[]}\n' > "$task_home/.codex/marketplaces.json"
@@ -123,15 +121,16 @@ for test_case in 'Linux-x86_64 empty' 'Linux-x86_64 partial' \
             CLAUDE_MANIFEST="$task_dir/manifest.json" \
             PATH="$task_dir/stubs:${SMOKE_BASE_PATH}" \
             "$just_bin" --justfile "$task_dir/fixture/justfile" install \
-            > "$task_dir/output" 2>&1
+            > "$output" 2>&1
     }
     if [ "$state" = retry ]; then
         if FAIL_PLUGIN=true run_install; then echo 'Failed install passed' >&2; exit 1; fi
-        rg -q 'required@official' "$task_dir/output"
-        rg -q 'download interrupted' "$task_dir/output"
+        rg -q 'required@official' "$output"
+        rg -q 'download interrupted' "$output"
     fi
-    for _ in $runs; do
-        run_install || { cat "$task_dir/output" >&2; exit 1; }
+    local _run
+    for _run in $runs; do
+        run_install || { cat "$output" >&2; exit 1; }
         jq -e '.installed | any(.[]; .pluginId == "required@official" and .enabled)' \
             "$task_home/.codex/plugins.json" >/dev/null
     done
@@ -140,6 +139,18 @@ for test_case in 'Linux-x86_64 empty' 'Linux-x86_64 partial' \
     fi
     [ "$(rg -c '^plugin add required@official$' "$task_home/.codex/calls" || true)" = \
         "$([ "$state" = complete ] && echo '' || { [ "$state" = retry ] && echo 2 || echo 1; })" ]
+}
+
+# All states and a repeat run on one platform; uname only differs elsewhere.
+smoke_parallel_init "$task_dir/parallel" 7
+for test_case in 'Linux-x86_64 empty' 'Linux-x86_64 partial' \
+    'Linux-x86_64 complete' 'Linux-x86_64 retry' \
+    'Linux-arm64 empty' 'Darwin-x86_64 empty' 'Darwin-arm64 empty'; do
+    platform="${test_case% *}"
+    state="${test_case#* }"
+    smoke_parallel_add "${platform}-${state}" run_plugin_case "$platform" "$state"
 done
+smoke_parallel_wait
+
 [ "$(cat "$task_dir/mcp-sentinel")" = 'local MCP state' ]
 echo '[INFO] Full install plugin smoke test passed (external installers simulated)'

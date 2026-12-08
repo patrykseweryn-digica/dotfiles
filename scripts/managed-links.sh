@@ -32,7 +32,8 @@ managed_link_rows() {
             echo "[ERROR] Invalid managed-link declaration" >&2
             return 1
         fi
-        state="$(path_state "$path")" || return 1
+        _path_lookup "$path" || return 1
+        state="$_PATH_STATE"
         active=false
         [ "$state" != selected ] || active=true
         case "$mode:$active" in
@@ -42,6 +43,7 @@ managed_link_rows() {
         skipped:false) printf '%s|%s\n' "$path" "$target" ;;
         installed:false)
             if [ "$state" = not_selected ] &&
+                [ -L "${HOME}/${target}" ] &&
                 [ "$(readlink "${HOME}/${target}" 2>/dev/null)" = \
                     "${DOTFILES_DIR}/${source}" ]; then
                 printf '%s\n' "$path"
@@ -74,8 +76,9 @@ retired_link_targets() {
         \#* | "") continue ;;
         esac
         [ "$platform" = all ] || [ "$platform" = "$current_platform" ] || continue
-        if [ "$(readlink "${HOME}/${target}" 2>/dev/null)" = \
-            "${DOTFILES_DIR}/${source}" ]; then
+        if [ -L "${HOME}/${target}" ] &&
+            [ "$(readlink "${HOME}/${target}" 2>/dev/null)" = \
+                "${DOTFILES_DIR}/${source}" ]; then
             printf '%s\n' "${HOME}/${target}"
         fi
     done <"$RETIRED_LINKS_FILE"

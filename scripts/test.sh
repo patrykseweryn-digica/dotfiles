@@ -40,6 +40,12 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+# Bound per-hook inner fan-out during full-suite runs so concurrent prek hooks
+# do not oversubscribe CPU cores; single-hook runs keep full inner parallelism.
+if [ "${#prek_args[@]}" -eq 0 ] && [ -z "${SMOKE_PARALLEL_JOBS:-}" ]; then
+    export SMOKE_PARALLEL_JOBS=2
+fi
+
 if [ "$timings" -eq 1 ]; then
     exec python3 "${DOTFILES_DIR}/scripts/test-timings.py" \
         ${prek_args[@]+"${prek_args[@]}"}

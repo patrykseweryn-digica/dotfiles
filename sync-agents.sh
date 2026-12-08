@@ -69,7 +69,7 @@ pi Pi agents/harness/pi'
 # this in prepare_selected_agent_inventories; export, pull and preflight
 # commands see all runtimes.
 AGENT_RUNTIMES="codex claude pi"
-trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"} ${SYNC_RESOLVED_FILE:+"$SYNC_RESOLVED_FILE"}' EXIT
+trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"} ${SYNC_RESOLVED_FILE:+"$SYNC_RESOLVED_FILE" "${SYNC_RESOLVED_FILE}.states"}' EXIT
 STAGED_SKILLS_ROOT=""
 STAGED_SKILLS_HOME=""
 STAGED_SKILL_LOCK=""
@@ -1285,8 +1285,11 @@ check_marketplace_provider() {
     return 1
 }
 
+VALIDATED_MANIFEST_PATH=""
+VALIDATED_MANIFEST_BODY=""
+
 validate_plugin_manifest() {
-    local manifest_file="$1"
+    local manifest_file="$1" body="" result="" line foreign_codex="" foreign_claude=""
 
     if [ -n "${PLAN_VALIDATED_MANIFEST:-}" ] &&
         [ "$manifest_file" = "$PLAN_VALIDATED_MANIFEST" ]; then
@@ -1298,68 +1301,116 @@ validate_plugin_manifest() {
         return 1
     }
 
-    jq -e '
+    body="$(<"$manifest_file")"
+    if [ -n "$VALIDATED_MANIFEST_PATH" ] &&
+        [ "$manifest_file" = "$VALIDATED_MANIFEST_PATH" ] &&
+        [ "$body" = "$VALIDATED_MANIFEST_BODY" ]; then
+        return 0
+    fi
+
+    result="$(jq -r '
+        def foreign_names($runtime; $items):
+            [$items[] |
+            (.name | ascii_downcase) as $name |
+            ((.source // "") | ascii_downcase) as $source |
+            (if ($name == "claude-plugins-official" or
+                 $name == "anthropic-agent-skills" or
+                 ($source | test("(^|github[.]com[:/])anthropics/"))) then
+                "claude"
+             elif (($name | startswith("openai-")) or
+                   ($source | test("(^|github[.]com[:/])openai/"))) then
+                "codex"
+             else $runtime end) as $owner |
+            select($owner != $runtime) | .name] | unique | .[];
         ([.plugins[].claude] | map(select(. != null))) as $claude |
         ([.plugins[].codex] | map(select(. != null))) as $codex |
         (.codexMarketplaces // {}) as $codex_marketplaces |
-        (.marketplaces | type) == "object" and
-        ($codex_marketplaces | type) == "object" and
-        all($codex_marketplaces | to_entries[];
-            (.key | type) == "string" and (.key | length) > 0 and
-            (.value | type) == "string" and (.value | length) > 0
-        ) and
-        ((.codexMarketplaceSparsePaths // {}) | type) == "object" and
-        all((.codexMarketplaceSparsePaths // {}) | to_entries[];
-            .key as $name |
-            ($name | test("^[A-Za-z0-9_-]+$")) and
-            ($codex_marketplaces | has($name)) and
-            (.value | type) == "array" and (.value | length) > 0 and
-            (.value | length) == (.value | unique | length) and
-            all(.value[];
-                type == "string" and length > 0 and
-                (startswith("/") | not) and
-                (split("/") | index("..") == null)
-            )
-        ) and
-        ((.codexPlugins // []) | type) == "array" and
-        all((.codexPlugins // [])[];
-            type == "string" and contains("@")
-        ) and
-        (((.codexPlugins // []) | length) ==
-         ((.codexPlugins // []) | unique | length)) and
-        (.plugins | type) == "object" and
-        all(.plugins | to_entries[];
-            (.key | type) == "string" and (.key | length) > 0 and
-            (.value | type) == "object" and
-            ((.value | keys) - ["claude", "codex"] | length) == 0 and
-            (.value | length) > 0 and
-            (
-                .value.claude == null or
-                ((.value.claude | type) == "string" and
-                 (.value.claude | contains("@")))
+        if (
+            (.marketplaces | type) == "object" and
+            ($codex_marketplaces | type) == "object" and
+            all($codex_marketplaces | to_entries[];
+                (.key | type) == "string" and (.key | length) > 0 and
+                (.value | type) == "string" and (.value | length) > 0
             ) and
-            (
-                .value.codex == null or
-                ((.value.codex | type) == "string" and
-                 (.value.codex | startswith("plugin_")))
-            )
-        ) and
-        (($claude | length) == ($claude | unique | length)) and
-        (($codex | length) == ($codex | unique | length))
-    ' "$manifest_file" >/dev/null || {
+            ((.codexMarketplaceSparsePaths // {}) | type) == "object" and
+            all((.codexMarketplaceSparsePaths // {}) | to_entries[];
+                .key as $name |
+                ($name | test("^[A-Za-z0-9_-]+$")) and
+                ($codex_marketplaces | has($name)) and
+                (.value | type) == "array" and (.value | length) > 0 and
+                (.value | length) == (.value | unique | length) and
+                all(.value[];
+                    type == "string" and length > 0 and
+                    (startswith("/") | not) and
+                    (split("/") | index("..") == null)
+                )
+            ) and
+            ((.codexPlugins // []) | type) == "array" and
+            all((.codexPlugins // [])[];
+                type == "string" and contains("@")
+            ) and
+            (((.codexPlugins // []) | length) ==
+             ((.codexPlugins // []) | unique | length)) and
+            (.plugins | type) == "object" and
+            all(.plugins | to_entries[];
+                (.key | type) == "string" and (.key | length) > 0 and
+                (.value | type) == "object" and
+                ((.value | keys) - ["claude", "codex"] | length) == 0 and
+                (.value | length) > 0 and
+                (
+                    .value.claude == null or
+                    ((.value.claude | type) == "string" and
+                     (.value.claude | contains("@")))
+                ) and
+                (
+                    .value.codex == null or
+                    ((.value.codex | type) == "string" and
+                     (.value.codex | startswith("plugin_")))
+                )
+            ) and
+            (($claude | length) == ($claude | unique | length)) and
+            (($codex | length) == ($codex | unique | length))
+        ) then
+            (foreign_names("codex"; [
+                ($codex_marketplaces | to_entries[] | {name: .key, source: .value}),
+                ((.codexPlugins // [])[] | {name: split("@")[-1]})
+            ]) | "CODEX\t" + .),
+            (foreign_names("claude"; [
+                (.marketplaces | to_entries[] | {name: .key, source: (.value.repo // .value.url // "")}),
+                (.plugins[].claude // empty | {name: split("@")[-1]})
+            ]) | "CLAUDE\t" + .)
+        else
+            "INVALID"
+        end
+    ' "$manifest_file" 2>/dev/null)" || {
         echo "[ERROR] Invalid shared plugin manifest: $manifest_file" >&2
         return 1
     }
-    jq '[
-        ((.codexMarketplaces // {}) | to_entries[] |
-            {name: .key, source: .value}),
-        ((.codexPlugins // [])[] | {name: split("@")[-1]})
-    ]' "$manifest_file" | check_marketplace_provider codex || return 1
-    jq '[
-        (.marketplaces | to_entries[] |
-            {name: .key, source: (.value.repo // .value.url // "")}),
-        (.plugins[].claude // empty | {name: split("@")[-1]})
-    ]' "$manifest_file" | check_marketplace_provider claude
+
+    if [ "$result" = INVALID ]; then
+        echo "[ERROR] Invalid shared plugin manifest: $manifest_file" >&2
+        return 1
+    fi
+    if [ -n "$result" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+            CODEX$'\t'*) foreign_codex="${foreign_codex:+${foreign_codex}$'\n'}${line#CODEX$'\t'}" ;;
+            CLAUDE$'\t'*) foreign_claude="${foreign_claude:+${foreign_claude}$'\n'}${line#CLAUDE$'\t'}" ;;
+            esac
+        done <<<"$result"
+        if [ -n "$foreign_codex" ]; then
+            echo "[ERROR] Provider-specific marketplaces do not belong in codex:" >&2
+            printf '%s\n' "$foreign_codex" >&2
+            return 1
+        fi
+        if [ -n "$foreign_claude" ]; then
+            echo "[ERROR] Provider-specific marketplaces do not belong in claude:" >&2
+            printf '%s\n' "$foreign_claude" >&2
+            return 1
+        fi
+    fi
+    VALIDATED_MANIFEST_PATH="$manifest_file"
+    VALIDATED_MANIFEST_BODY="$body"
 }
 
 render_codex_remote_plugins() {
@@ -2712,20 +2763,33 @@ stage_skill_path() {
 # can run in parallel without sharing state.
 stage_skill_group() {
     local group_dir="$1" skills_cli="$2" stage_path="$3"
-    local group source install_source names install_name
+    local meta tag f1 f2 f3 source="" install_source="" names=""
     local group_skills missing unreadable="" name runtime_name skill_file
-    local problems
+    local problems actual_skills=""
+    local -a command_args=(add -g)
+    local -a expected_names=() item_pairs=()
 
-    group="$(cat "${group_dir}/group.json")" || return 1
-    source="$(jq -r '.[0].source' <<<"$group")"
-    install_source="$(jq -r '.[0].installSource' <<<"$group")"
-    names="$(jq -r 'map(.name) | join(", ")' <<<"$group")"
+    meta="$(jq -r '
+        "META\t" + .[0].source + "\t" + .[0].installSource + "\t" + (map(.name) | join(", ")),
+        (.[] | "ITEM\t" + .name + "\t" + .installName + "\t" + .runtimeName)
+    ' "${group_dir}/group.json")" || return 1
+    while IFS=$'\t' read -r tag f1 f2 f3; do
+        case "$tag" in
+        META)
+            source="$f1"
+            install_source="$f2"
+            names="$f3"
+            command_args+=("$install_source" --skill)
+            ;;
+        ITEM)
+            command_args+=("$f2")
+            expected_names+=("$f1")
+            item_pairs+=("${f1}"$'\t'"${f3}")
+            ;;
+        esac
+    done <<<"$meta"
     [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
         log_info "Staging current skills: $names (from $install_source)"
-    local -a command_args=(add -g "$install_source" --skill)
-    while IFS= read -r install_name; do
-        command_args+=("$install_name")
-    done < <(jq -r '.[].installName' <<<"$group")
     command_args+=(--agent codex -y --full-depth)
     # Staging uses a disposable HOME; a stopped clone leaves runtimes intact.
     # The CLI moves its lock to XDG_STATE_HOME when set; keep it in HOME.
@@ -2740,16 +2804,27 @@ stage_skill_group() {
 
     group_skills="${group_dir}/home/.agents/skills"
     mkdir -p "$group_skills" || return 1
-    jq -r '.[].name' "${group_dir}/group.json" |
-        sort -u >"${group_dir}/expected-skills" || return 1
+    if [ "${#expected_names[@]}" -gt 0 ]; then
+        printf '%s\n' "${expected_names[@]}" |
+            sort -u >"${group_dir}/expected-skills" || return 1
+    else
+        : >"${group_dir}/expected-skills"
+    fi
     write_live_skill_names "$group_skills" "${group_dir}/actual-skills" ||
         return 1
+    actual_skills=$'\n'"$(<"${group_dir}/actual-skills")"$'\n'
 
     missing="$(comm -23 "${group_dir}/expected-skills" \
         "${group_dir}/actual-skills")"
-    while IFS=$'\t' read -r name runtime_name; do
+    local pair
+    for pair in ${item_pairs[@]+"${item_pairs[@]}"}; do
+        name="${pair%%$'\t'*}"
+        runtime_name="${pair#*$'\t'}"
         [ -n "$name" ] || continue
-        grep -qxF "$name" "${group_dir}/actual-skills" || continue
+        case "$actual_skills" in
+        *$'\n'"${name}"$'\n'*) ;;
+        *) continue ;;
+        esac
         skill_file="${group_skills}/${name}/SKILL.md"
         if [ ! -r "$skill_file" ]; then
             unreadable="${unreadable}${unreadable:+$'\n'}${name}"
@@ -2759,8 +2834,7 @@ stage_skill_group() {
             set_staged_skill_runtime_name "$skill_file" "$runtime_name" ||
                 return 1
         fi
-    done < <(jq -r '.[] | [.name, .runtimeName] | @tsv' \
-        "${group_dir}/group.json")
+    done
 
     if [ -n "$missing" ] || [ -n "$unreadable" ]; then
         problems="$(printf '%s\n%s\n' "$missing" "$unreadable" |

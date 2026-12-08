@@ -23,7 +23,8 @@ also make it fail.
   such as `Codex MCP (agents/harness/codex): not selected`, and status
   plans no state of that runtime. `doctor.sh` resolves the selection once
   before planning and fails with exit 1 and stderr naming any invalid path
-  before running adapters. `bash scripts/smoke-groups.sh` drives path
+  before running adapters. `bash scripts/smoke-groups.sh` and
+  `bash scripts/smoke-groups-elements.sh` drive path
   skips, condition skips (headless Linux, screened SSH, `HAS_SUDO=false`,
   Linux vs Darwin), dependency skips (VS Code extensions, Codex harness
   exclusion), and invalid selections; `smoke-doctor.sh` selects every group.

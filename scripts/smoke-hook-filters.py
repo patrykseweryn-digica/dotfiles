@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatchcase
 from pathlib import Path
 from posixpath import normpath
@@ -44,7 +45,14 @@ SYNC_TEMPLATES = (
     "config/codex/settings.toml config/pi/settings.json"
 )
 LINKS = "config/managed-links.tsv .agents/AGENTS.md"
-MANAGED_LINK_HOOKS = {"install-dotfiles-smoke", "doctor-smoke", "install-groups-smoke"}
+MANAGED_LINK_HOOKS = {
+    "install-dotfiles-smoke",
+    "doctor-smoke",
+    "install-groups-smoke",
+    "install-groups-cli-smoke",
+    "install-groups-elements-smoke",
+    "install-groups-work-apps-smoke",
+}
 PLANNERS = f"{NODE} {DISK_CLEANUP} Makefile justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
 
 INPUTS = {
@@ -97,8 +105,18 @@ INPUTS = {
         scripts/smoke-disk-cleanup.sh scripts/sync-local.sh scripts/update-local.sh
         .agents/tool-versions.json""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
-        .env.example Makefile ssh.sh config/ssh/config config/ssh/work.conf
-        scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
+        Makefile scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
+        {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
+    "install-groups-cli-smoke": f"""{HOST} {INSTALL} {LINKS} .env.example Makefile justfile
+        scripts/smoke-groups-cli.sh {INSTALL_TREE_PACKAGE}""",
+    "install-groups-elements-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS}
+        {SYNC} {SYNC_TEMPLATES} Makefile config/claude/settings.json
+        scripts/codex-toml.py scripts/claude-herdr-hook.jq
+        scripts/smoke-groups-elements.sh scripts/sync-local.sh scripts/update-local.sh
+        {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
+    "install-groups-work-apps-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS}
+        sync-agents.sh Makefile Brewfile ssh.sh config/ssh/config config/ssh/work.conf
+        scripts/smoke-groups-work-apps.sh scripts/sync-local.sh scripts/update-local.sh
         {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
     "transactional-export-smoke": f"""{HOST} {SYNC} {AGENT_TOOLS} {AGENT_DATA}
         scripts/smoke-export.sh scripts/codex-toml.py scripts/claude-herdr-hook.jq
@@ -111,7 +129,7 @@ INPUTS = {
         config/managed-links.tsv config/install-tree.toml""",
     "menu-smoke": f"""scripts/smoke-menu.sh scripts/menu.sh {GROUPS}
         {INSTALL_TREE_PACKAGE} justfile Makefile""",
-    "install-tree-smoke": """scripts/smoke-install-tree.sh scripts/install-tree.py
+    "install-tree-smoke": f"""{HOST} scripts/smoke-install-tree.sh scripts/install-tree.py
         scripts/install_tree/*.py
         config/install-tree.toml config/managed-links.tsv Brewfile config/linux-apps.json
         .agents/tool-versions.json
@@ -173,16 +191,31 @@ def main():
     expected_hooks = {*INPUTS, "shellcheck", "no-shims", architecture}
     for hook in sorted(hooks ^ expected_hooks):
         errors.append(f"{hook}: hook config and dependency inventory disagree")
-    for hook in sorted(expected_hooks - selected("--all-files")):
-        errors.append(f"{hook}: skipped by --all-files")
 
     by_path = inputs_by_path(stanzas, errors)
-    for path, expected in sorted(by_path.items()):
-        for hook in sorted(expected - selected("--files", path)):
-            errors.append(f"{hook}: files filter misses {path}")
 
-    check_repo_layout_selection(errors)
-    docs = selected("--files", "README.md", "docs/agents/domain.md")
+    def check_path(item):
+        path, expected = item
+        missing = sorted(expected - selected("--files", path))
+        return [f"{hook}: files filter misses {path}" for hook in missing]
+
+    def check_layout():
+        layout_errors = []
+        check_repo_layout_selection(layout_errors)
+        return layout_errors
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        all_files_future = pool.submit(selected, "--all-files")
+        docs_future = pool.submit(selected, "--files", "README.md", "docs/agents/domain.md")
+        layout_future = pool.submit(check_layout)
+        path_results = list(pool.map(check_path, sorted(by_path.items())))
+
+    for hook in sorted(expected_hooks - all_files_future.result()):
+        errors.append(f"{hook}: skipped by --all-files")
+    for path_errors in path_results:
+        errors.extend(path_errors)
+    errors.extend(layout_future.result())
+    docs = docs_future.result()
     if docs != {architecture}:
         errors.append(
             f"Documentation must select only {architecture}; selected: {', '.join(sorted(docs)) or '(none)'}"

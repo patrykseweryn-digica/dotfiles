@@ -23,6 +23,9 @@ DOTFILES_RESOLVED_JSON=""
 DOTFILES_RESOLVED_STATES=""
 DOTFILES_RESOLVED_CACHE_KEY=""
 DOTFILES_RESOLVED_FILE_OWNER=false
+_DFS_G=0
+_PATH_STATE=""
+_PATH_REASON=""
 DOTFILES_ENV_SIG=""
 SELECTION_ARGS=()
 SELECTION_MIGRATE=false
@@ -271,15 +274,27 @@ groups_export_cache() {
         [ -n "$DOTFILES_RESOLVED_CACHE_KEY" ]; then
         export DOTFILES_RESOLVED_JSON_FILE
         export DOTFILES_RESOLVED_CACHE_ENV="$DOTFILES_RESOLVED_CACHE_KEY"
+        if [ -n "${DOTFILES_RESOLVED_STATES_FILE:-}" ] &&
+            [ -f "$DOTFILES_RESOLVED_STATES_FILE" ]; then
+            export DOTFILES_RESOLVED_STATES_FILE
+        else
+            unset DOTFILES_RESOLVED_STATES_FILE
+        fi
     else
-        unset DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_CACHE_ENV
+        unset DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_STATES_FILE \
+            DOTFILES_RESOLVED_CACHE_ENV
     fi
 }
 
-# Parse path, state, and reason lines from install-tree.py resolve JSON
+# Extract path, state, and reason from install-tree.py resolve JSON into
+# Bash 3.2-portable O(1) lookup assignments plus DOTFILES_RESOLVED_STATES,
 # without requiring jq (install.sh runs before jq is installed).
-paths_extract_states() {
-    awk '
+paths_extract_states_sh() {
+    awk -v q="'" '
+        function sq(s) {
+            gsub(q, q "\\" q q, s)
+            return s
+        }
         /"path": "/ {
             p = $0
             sub(/.*"path": "/, "", p)
@@ -294,7 +309,19 @@ paths_extract_states() {
             r = $0
             sub(/.*"reason": "/, "", r)
             sub(/".*/, "", r)
-            printf "%s\t%s\t%s\n", p, s, r
+            states = states p "\t" s "\t" r "\n"
+            k = p
+            gsub(/_/, "_u", k)
+            gsub(/\//, "_s", k)
+            gsub(/-/, "_d", k)
+            gsub(/\./, "_p", k)
+            if (k ~ /^[A-Za-z0-9_]+$/) {
+                printf "_DFS_%s=\"${_DFS_G}\t\"%s%s\t%s%s\n", k, q, sq(s), sq(r), q
+            }
+        }
+        END {
+            sub(/\n$/, "", states)
+            printf "DOTFILES_RESOLVED_STATES=%s%s%s\n", q, sq(states), q
         }
     '
 }
@@ -343,7 +370,7 @@ paths_cache_valid() {
 
 # Resolve every install tree node once and cache the JSON and state table.
 paths_load() {
-    local env_file gkey cache_key
+    local env_file gkey cache_key states_sh
     env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
     env_file_sig "$env_file"
     gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
@@ -372,7 +399,15 @@ paths_load() {
             [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
             [ -f "$DOTFILES_RESOLVED_JSON_FILE" ]; then
             DOTFILES_RESOLVED_JSON="$(<"$DOTFILES_RESOLVED_JSON_FILE")" || return 1
-            DOTFILES_RESOLVED_STATES="$(paths_extract_states <<<"$DOTFILES_RESOLVED_JSON")"
+            _DFS_G=$((_DFS_G + 1))
+            if [ -n "${DOTFILES_RESOLVED_STATES_FILE:-}" ] &&
+                [ -f "$DOTFILES_RESOLVED_STATES_FILE" ]; then
+                # shellcheck disable=SC1090
+                . "$DOTFILES_RESOLVED_STATES_FILE" || return 1
+            else
+                states_sh="$(paths_extract_states_sh <<<"$DOTFILES_RESOLVED_JSON")" || return 1
+                eval "$states_sh"
+            fi
             DOTFILES_RESOLVED_CACHE_KEY="$cache_key"
             DOTFILES_RESOLVED_FILE_OWNER=true
             return 0
@@ -392,62 +427,95 @@ paths_load() {
         DOTFILES_GROUPS_LOADED_KEY="$gkey"
     fi
     DOTFILES_RESOLVED_FILE_OWNER=false
+    states_sh="$(paths_extract_states_sh <<<"$DOTFILES_RESOLVED_JSON")" || return 1
+    _DFS_G=$((_DFS_G + 1))
     if [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
         [ -z "${DOTFILES_RESOLVED_CACHE_ENV:-}" ]; then
         printf '%s\n' "$DOTFILES_RESOLVED_JSON" >"$DOTFILES_RESOLVED_JSON_FILE" ||
             return 1
+        DOTFILES_RESOLVED_STATES_FILE="${DOTFILES_RESOLVED_JSON_FILE}.states"
+        printf '%s\n' "$states_sh" >"$DOTFILES_RESOLVED_STATES_FILE" ||
+            return 1
+        # shellcheck disable=SC1090
+        . "$DOTFILES_RESOLVED_STATES_FILE" || return 1
         DOTFILES_RESOLVED_FILE_OWNER=true
+    else
+        eval "$states_sh"
     fi
-    DOTFILES_RESOLVED_STATES="$(paths_extract_states <<<"$DOTFILES_RESOLVED_JSON")"
     DOTFILES_RESOLVED_CACHE_KEY="${gkey}|${DOTFILES_SELECTION_VALUE}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
+}
+
+# Look up one install tree path in O(1) without forks and store its state and
+# reason in _PATH_STATE and _PATH_REASON.
+_path_lookup() {
+    local target="$1" k var val rest p s r
+    paths_load || exit 1
+    k="${target//_/_u}"
+    k="${k//\//_s}"
+    k="${k//-/_d}"
+    k="${k//./_p}"
+    case "$k" in
+    '' | *[!A-Za-z0-9_]*)
+        while IFS=$'\t' read -r p s r; do
+            if [ "$p" = "$target" ]; then
+                _PATH_STATE="$s"
+                _PATH_REASON="$r"
+                return 0
+            fi
+        done <<<"$DOTFILES_RESOLVED_STATES"
+        return 1
+        ;;
+    esac
+    var="_DFS_${k}"
+    val="${!var-}"
+    case "$val" in
+    "${_DFS_G}"$'\t'*)
+        rest="${val#"${_DFS_G}"$'\t'}"
+        _PATH_STATE="${rest%%$'\t'*}"
+        _PATH_REASON="${rest#*$'\t'}"
+        return 0
+        ;;
+    esac
+    return 1
 }
 
 # Print the resolution state for one install tree path.
 path_state() {
-    local target="$1" rest
-    paths_load || exit 1
-    rest=$'\n'"$DOTFILES_RESOLVED_STATES"
-    rest="${rest#*$'\n'"${target}"$'\t'}"
-    [ "$rest" != $'\n'"$DOTFILES_RESOLVED_STATES" ] || return 1
-    printf '%s\n' "${rest%%$'\t'*}"
+    _path_lookup "$1" || return 1
+    printf '%s\n' "$_PATH_STATE"
 }
 
 # Print the resolution reason for one install tree path.
 path_reason() {
-    local target="$1" rest
-    paths_load || exit 1
-    rest=$'\n'"$DOTFILES_RESOLVED_STATES"
-    rest="${rest#*$'\n'"${target}"$'\t'}"
-    [ "$rest" != $'\n'"$DOTFILES_RESOLVED_STATES" ] || return 1
-    rest="${rest#*$'\t'}"
-    printf '%s\n' "${rest%%$'\n'*}"
+    _path_lookup "$1" || return 1
+    printf '%s\n' "$_PATH_REASON"
 }
 
 # Succeed when the install tree path is active: selected, with its machine
 # conditions met and its dependencies usable (ACTIVE_NODE_JQ).
 path_active() {
-    paths_load || exit 1
-    case $'\n'"$DOTFILES_RESOLVED_STATES" in
-    *$'\n'"$1"$'\t'selected$'\t'*) return 0 ;;
-    *$'\n'"$1"$'\t'*) return 1 ;;
-    *)
+    if ! _path_lookup "$1"; then
         echo "[ERROR] Unknown install tree path: $1" >&2
         exit 1
-        ;;
-    esac
+    fi
+    [ "$_PATH_STATE" = selected ]
 }
 
 # Print a skip message naming the install tree path and reason.
 path_skip_reason() {
-    local path="$1" reason
-    reason="$(path_reason "$path" 2>/dev/null || true)"
+    local path="$1" reason=""
+    if _path_lookup "$path"; then
+        reason="$_PATH_REASON"
+    fi
     printf '%s: %s\n' "$path" "${reason:-not selected}"
 }
 
 # Print a state plan row for an element skipped by its install tree path.
 path_skip_row() {
-    local category="$1" element="$2" path="$3" reason
-    reason="$(path_reason "$path" 2>/dev/null || true)"
+    local category="$1" element="$2" path="$3" reason=""
+    if _path_lookup "$path"; then
+        reason="$_PATH_REASON"
+    fi
     printf 'SKIP\t%s\tnone\t%s (%s): %s\n' \
         "$category" "$element" "$path" "${reason:-not selected}"
 }
@@ -554,7 +622,8 @@ selection_write() {
     unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
         DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
         DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
-        DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_CACHE_ENV
+        DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_STATES_FILE \
+        DOTFILES_RESOLVED_CACHE_ENV
     DOTFILES_GROUPS_LOADED_KEY=""
     DOTFILES_RESOLVED_JSON=""
     DOTFILES_RESOLVED_STATES=""

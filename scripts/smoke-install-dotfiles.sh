@@ -188,17 +188,17 @@ for arg in "$@"; do
     fi
     [ "$collect" = true ] && skills+=("$arg")
 done
-for skill in "${skills[@]}"; do
-    name=$(jq -r --arg name "$skill" '
-        .skills | to_entries[] |
-        select((.value.installName // .key) == $name) |
-        .key
-    ' "$SKILL_FIXTURE_LOCK")
-    [ -n "$name" ]
-    mkdir -p "$HOME/.agents/skills/$name"
-    printf '%s\n' '---' "name: $skill" '---' \
-        > "$HOME/.agents/skills/$name/SKILL.md"
-done
+if [ "${#skills[@]}" -gt 0 ]; then
+    while IFS=$'\t' read -r skill name; do
+        [ -n "$name" ]
+        mkdir -p "$HOME/.agents/skills/$name"
+        printf '%s\n' '---' "name: $skill" '---' \
+            > "$HOME/.agents/skills/$name/SKILL.md"
+    done < <(jq -r '
+        (.skills | to_entries | map({key: (.value.installName // .key), value: .key}) | from_entries) as $map |
+        $ARGS.positional[] | "\(.)\t\($map[.] // "")"
+    ' "$SKILL_FIXTURE_LOCK" --args "${skills[@]}")
+fi
 STUB
     chmod +x "${stub_dir}/skills"
     printf '#!/bin/sh\nexit 0\n' >"${stub_dir}/codex"
@@ -445,17 +445,17 @@ for arg in "$@"; do
     fi
     [ "$collect" = true ] && skills+=("$arg")
 done
-for skill in "${skills[@]}"; do
-    name=$(jq -r --arg name "$skill" '
-        .skills | to_entries[] |
-        select((.value.installName // .key) == $name) |
-        .key
-    ' "$SKILL_FIXTURE_LOCK")
-    [ -n "$name" ]
-    mkdir -p "$HOME/.agents/skills/$name"
-    printf '%s\n' '---' "name: $skill" '---' \
-        > "$HOME/.agents/skills/$name/SKILL.md"
-done
+if [ "${#skills[@]}" -gt 0 ]; then
+    while IFS=$'\t' read -r skill name; do
+        [ -n "$name" ]
+        mkdir -p "$HOME/.agents/skills/$name"
+        printf '%s\n' '---' "name: $skill" '---' \
+            > "$HOME/.agents/skills/$name/SKILL.md"
+    done < <(jq -r '
+        (.skills | to_entries | map({key: (.value.installName // .key), value: .key}) | from_entries) as $map |
+        $ARGS.positional[] | "\(.)\t\($map[.] // "")"
+    ' "$SKILL_FIXTURE_LOCK" --args "${skills[@]}")
+fi
 STUB
     chmod +x "${stub_dir}/skills"
     printf '#!/bin/sh\nexit 0\n' >"${stub_dir}/codex"
@@ -500,6 +500,7 @@ STUB
             export IS_LINUX=true
             export DOTFILES_PLATFORM=linux
         fi
+        smoke_prime_selection_cache "${tmp_dir}/selection-cache"
 
         if ! setup_dotfiles >"$sync_log" 2>&1; then
             cat "$sync_log" >&2
@@ -816,50 +817,72 @@ EOF
 }
 
 smoke_no_mistakes_config() {
-    local tmp_dir config agent
+    local tmp_dir
     tmp_dir="$(mktemp -d)"
-    config="${tmp_dir}/.no-mistakes/config.yaml"
-    mkdir -p "$(dirname "$config")"
-    for agent in auto claude '"claude"' ''; do
+
+    run_valid_agent() {
+        local idx="$1" agent="$2"
+        local case_home="${tmp_dir}/valid-${idx}"
+        local config="${case_home}/.no-mistakes/config.yaml"
+        mkdir -p "$(dirname "$config")"
         printf '# local comment\nci_timeout: 168h\n' >"$config"
         [ -z "$agent" ] || printf 'agent: %s\n' "$agent" >>"$config"
         chmod 640 "$config"
-        HOME="$tmp_dir" "$UV_BIN" run --no-project --script \
+        HOME="$case_home" "$UV_BIN" run --no-project --script \
             "$DOTFILES_DIR/scripts/no-mistakes-config.py"
         grep -Eq '^agent: "?codex"?$' "$config" || fail "agent not codex"
         grep -q '^# local comment$' "$config" || fail "comment lost"
         grep -q '^ci_timeout: 168h$' "$config" || fail "setting lost"
         [ "$(find "$config" -perm 640 | wc -l)" -eq 1 ] || fail "mode changed"
-        cp "$config" "${tmp_dir}/before.yaml"
-        HOME="$tmp_dir" "$UV_BIN" run --no-project --script \
+        cp "$config" "${case_home}/before.yaml"
+        HOME="$case_home" "$UV_BIN" run --no-project --script \
             "$DOTFILES_DIR/scripts/no-mistakes-config.py"
-        cmp "$config" "${tmp_dir}/before.yaml" || fail "repeat changed config"
-    done
-    for agent in 'agent: [' '- claude' $'agent: claude\nagent: auto'; do
+        cmp "$config" "${case_home}/before.yaml" || fail "repeat changed config"
+    }
+
+    run_invalid_agent() {
+        local idx="$1" agent="$2"
+        local case_home="${tmp_dir}/invalid-${idx}"
+        local config="${case_home}/.no-mistakes/config.yaml"
+        mkdir -p "$(dirname "$config")"
         printf '%s\n' "$agent" >"$config"
-        cp "$config" "${tmp_dir}/before.yaml"
-        if HOME="$tmp_dir" "$UV_BIN" run --no-project --script \
+        cp "$config" "${case_home}/before.yaml"
+        if HOME="$case_home" "$UV_BIN" run --no-project --script \
             "$DOTFILES_DIR/scripts/no-mistakes-config.py" \
-            >"${tmp_dir}/error.log" 2>&1; then
+            >"${case_home}/error.log" 2>&1; then
             fail "invalid config accepted"
         fi
-        cmp "$config" "${tmp_dir}/before.yaml" || fail "invalid config overwritten"
-    done
+        cmp "$config" "${case_home}/before.yaml" || fail "invalid config overwritten"
+    }
+
+    # Warm the script environment once so parallel workers hit the cached venv.
+    run_valid_agent 0 auto
+    smoke_parallel_init "${tmp_dir}/parallel" 6
+    smoke_parallel_add "valid-claude" run_valid_agent 1 claude
+    smoke_parallel_add "valid-quoted" run_valid_agent 2 '"claude"'
+    smoke_parallel_add "valid-missing" run_valid_agent 3 ''
+    smoke_parallel_add "invalid-list" run_invalid_agent 0 'agent: ['
+    smoke_parallel_add "invalid-seq" run_invalid_agent 1 '- claude'
+    smoke_parallel_add "invalid-dup" run_invalid_agent 2 $'agent: claude\nagent: auto'
+    smoke_parallel_wait
+
     rm -rf "$tmp_dir"
     echo '[INFO] no-mistakes scalar/missing agents, permissions, invalid YAML passed'
 }
 
-smoke_no_mistakes_config
-smoke_prek_replaces_pre_commit_hook
-smoke_public_menu
-smoke_jq_bootstrap
-smoke_node_activation_before_tools
-smoke_source_has_no_home_side_effect
-smoke_run_steps_preserve_errexit
-smoke_tmux_plugins_install_after_setup_dotfiles
-smoke_pi_drift_check
-smoke_pi_package_update
-run_case "Linux" ".config/Code/User" ""
-run_case "Darwin" "Library/Application Support/Code/User" "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
+smoke_parallel_init "${smoke_base_dir}/parallel" 6
+smoke_parallel_add "no-mistakes" smoke_no_mistakes_config
+smoke_parallel_add "prek-hook" smoke_prek_replaces_pre_commit_hook
+smoke_parallel_add "public-menu" smoke_public_menu
+smoke_parallel_add "jq-bootstrap" smoke_jq_bootstrap
+smoke_parallel_add "node-activation" smoke_node_activation_before_tools
+smoke_parallel_add "source-no-side-effect" smoke_source_has_no_home_side_effect
+smoke_parallel_add "steps-errexit" smoke_run_steps_preserve_errexit
+smoke_parallel_add "tmux-plugins" smoke_tmux_plugins_install_after_setup_dotfiles
+smoke_parallel_add "pi-drift" smoke_pi_drift_check
+smoke_parallel_add "pi-update" smoke_pi_package_update
+smoke_parallel_add "case-linux" run_case "Linux" ".config/Code/User" ""
+smoke_parallel_add "case-darwin" run_case "Darwin" "Library/Application Support/Code/User" "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
+smoke_parallel_wait
 
 echo "[INFO] install dotfiles smoke test passed"

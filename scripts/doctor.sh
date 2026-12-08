@@ -173,7 +173,7 @@ if ! paths_cache_valid; then
     resolved_file="$(mktemp)" || exit 1
     unset DOTFILES_RESOLVED_CACHE_ENV
     export DOTFILES_RESOLVED_JSON_FILE="$resolved_file"
-    trap 'rm -f "$resolved_file"' EXIT
+    trap 'rm -f "$resolved_file" "${resolved_file}.states"' EXIT
 fi
 if ! paths_load; then
     echo "[ERROR] Live machine failures detected" >&2
