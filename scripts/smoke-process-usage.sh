@@ -252,6 +252,67 @@ if [ "$(uname -s)" = Linux ]; then
         printf '[INFO] no unreadable process on this host\n'
     fi
 
+    # Zombie processes release exe/cwd/fd/maps and must not block cleanup as unreadable.
+    zombie_out="${tmp}/zombie.report"
+    if ! python3 - "${INSPECTOR}" "${DOTFILES_DIR}/scripts/disk-cleanup.sh" "${unused}" "${tmp}/zombie.sh.out" "${tmp}/zombie.sh.err" >"${zombie_out}" <<'PY'
+import subprocess, sys, time
+inspector, cleanup_sh, target, sh_out, sh_err = sys.argv[1:6]
+child = subprocess.Popen(["/bin/true"])
+zombie_pid = child.pid
+deadline = time.monotonic() + 5.0
+while time.monotonic() < deadline:
+    try:
+        with open(f"/proc/{zombie_pid}/status", encoding="utf-8", errors="replace") as fh:
+            if any(line.startswith("State:") and "Z" in line.split(":", 1)[1] for line in fh):
+                break
+    except OSError:
+        break
+    time.sleep(0.02)
+try:
+    py_res = subprocess.run(
+        [sys.executable, inspector, "--mode", "proc", "--", target],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    sh_res = subprocess.run(
+        [
+            "bash",
+            "-eu",
+            "-c",
+            'source "$1"; disk_inspect_processes_proc_shell "$2" "$3"',
+            "_",
+            cleanup_sh,
+            sh_out,
+            target,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    with open(sh_err, "w", encoding="utf-8") as fh:
+        fh.write(sh_res.stderr)
+    with open(sh_out, encoding="utf-8") as fh:
+        sh_stdout = fh.read()
+    needle = f"PID {zombie_pid})"
+    errors = []
+    if needle in py_res.stdout or needle in py_res.stderr:
+        errors.append(f"py-proc flagged zombie {zombie_pid}: out={py_res.stdout!r} err={py_res.stderr!r}")
+    if needle in sh_stdout or needle in sh_res.stderr:
+        errors.append(f"sh-proc flagged zombie {zombie_pid}: out={sh_stdout!r} err={sh_res.stderr!r}")
+    if errors:
+        print("\n".join(errors))
+        raise SystemExit(1)
+    print(f"OK zombie_pid={zombie_pid}")
+finally:
+    child.wait()
+PY
+    then
+        fail "zombie process check failed: $(cat "${zombie_out}")"
+    else
+        printf '[INFO] zombie process ignored (%s)\n' "$(cat "${zombie_out}")"
+    fi
+
     bash -c 'sleep 30; echo "'"${ver}"'/bin/tool"' >/dev/null 2>&1 &
     embedded_pid=$!
     sleep 0.2

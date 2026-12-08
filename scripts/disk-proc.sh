@@ -35,6 +35,27 @@ disk_find_binary() {
     return 1
 }
 
+# Return 0 when a Linux /proc/<pid> entry vanished or is zombie/dead.
+disk_proc_is_zombie_or_gone() {
+    local pid_dir="$1"
+    local line rest
+    [ -d "$pid_dir" ] || return 0
+    if [ -r "${pid_dir}/stat" ] &&
+        IFS= read -r line <"${pid_dir}/stat" 2>/dev/null; then
+        case "$line" in
+        *')'*)
+            rest="${line##*)}"
+            rest="${rest#"${rest%%[![:space:]]*}"}"
+            case "$rest" in
+            Z* | X* | x*) return 0 ;;
+            *) return 1 ;;
+            esac
+            ;;
+        esac
+    fi
+    [ ! -d "$pid_dir" ]
+}
+
 # Pure-POSIX/Bash Linux /proc process inspector (used when python3 is absent).
 disk_inspect_processes_proc_shell() {
     local out_file="$1"
@@ -58,13 +79,16 @@ disk_inspect_processes_proc_shell() {
             "cannot inspect current process under ${proc_root}" "$@" >"$out_file"
         return 0
     fi
-    if [ "${PPID:-0}" -gt 1 ] && [ -O "${proc_root}/${PPID}" ]; then
+    if [ "${PPID:-0}" -gt 1 ] && [ -O "${proc_root}/${PPID}" ] &&
+        ! disk_proc_is_zombie_or_gone "${proc_root}/${PPID}"; then
         if ! readlink "${proc_root}/${PPID}/exe" >/dev/null 2>&1 ||
             ! ls "${proc_root}/${PPID}/fd" >/dev/null 2>&1; then
-            disk_emit_unknown_paths \
-                "cannot inspect parent process ${proc_root}/${PPID}: Permission denied" \
-                "$@" >"$out_file"
-            return 0
+            if ! disk_proc_is_zombie_or_gone "${proc_root}/${PPID}"; then
+                disk_emit_unknown_paths \
+                    "cannot inspect parent process ${proc_root}/${PPID}: Permission denied" \
+                    "$@" >"$out_file"
+                return 0
+            fi
         fi
     fi
 
@@ -97,6 +121,9 @@ disk_inspect_processes_proc_shell() {
 
     for pid_dir in "${proc_root}"/[0-9]*; do
         [ -d "$pid_dir" ] || continue
+        if disk_proc_is_zombie_or_gone "$pid_dir"; then
+            continue
+        fi
         pid="${pid_dir##*/}"
         comm=""
         exe_target=""
@@ -144,6 +171,9 @@ disk_inspect_processes_proc_shell() {
                 proc_readable=true
             fi
         elif [ -L "${pid_dir}/exe" ]; then
+            if disk_proc_is_zombie_or_gone "$pid_dir"; then
+                continue
+            fi
             printf '[WARN] unreadable process %s (PID %s)\n' "$comm" "$pid" >&2
             proc_denied="cannot inspect ${pid_dir}/exe: Permission denied"
             if [ "$scope_proc" = true ] && [ "$pid" != "$$" ]; then
@@ -155,6 +185,9 @@ disk_inspect_processes_proc_shell() {
             proc_readable=true
             printf '%s\t%s\t%s\n' "$pid" "$comm" "$cwd_target" >>"$hits_file"
         elif [ -L "${pid_dir}/cwd" ]; then
+            if disk_proc_is_zombie_or_gone "$pid_dir"; then
+                continue
+            fi
             if [ -z "$proc_denied" ]; then
                 proc_denied="cannot inspect ${pid_dir}/cwd: Permission denied"
             fi
@@ -176,6 +209,9 @@ disk_inspect_processes_proc_shell() {
                 ' >>"$hits_file"
             fi
         elif [ -d "${pid_dir}/fd" ]; then
+            if disk_proc_is_zombie_or_gone "$pid_dir"; then
+                continue
+            fi
             proc_denied="cannot inspect ${pid_dir}/fd: Permission denied"
             if [ "$pid" != "$$" ]; then
                 printf '[WARN] unreadable process %s (PID %s)\n' "$comm" "$pid" >&2
@@ -200,6 +236,9 @@ disk_inspect_processes_proc_shell() {
                     ' >>"$hits_file"
             fi
         elif [ -e "${pid_dir}/maps" ] && [ -z "$proc_denied" ]; then
+            if disk_proc_is_zombie_or_gone "$pid_dir"; then
+                continue
+            fi
             proc_denied="cannot inspect ${pid_dir}/maps: Permission denied"
         fi
 

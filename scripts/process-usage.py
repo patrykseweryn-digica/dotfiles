@@ -114,6 +114,24 @@ def clean_field(text: str) -> str:
     return " ".join(text.replace("\t", " ").replace("\r", " ").splitlines()).strip()
 
 
+def proc_is_zombie_or_gone(pid_dir: str) -> bool:
+    if not os.path.isdir(pid_dir):
+        return True
+    try:
+        with open(
+            os.path.join(pid_dir, "stat"), encoding="utf-8", errors="replace"
+        ) as fh:
+            data = fh.read()
+        rparen = data.rfind(")")
+        if rparen != -1:
+            state = data[rparen + 1 :].lstrip()
+            if state:
+                return state[0] in ("Z", "X", "x")
+    except OSError:
+        return not os.path.isdir(pid_dir)
+    return not os.path.isdir(pid_dir)
+
+
 def inspect_via_proc(
     proc_root: str, targets: list[tuple[str, tuple[str, ...]]]
 ) -> tuple[dict[str, dict[int, str]], str | None]:
@@ -147,14 +165,18 @@ def inspect_via_proc(
     if my_ppid > 1:
         ppid_dir = os.path.join(proc_root, str(my_ppid))
         try:
-            if os.stat(ppid_dir).st_uid == my_uid:
+            if (
+                os.stat(ppid_dir).st_uid == my_uid
+                and not proc_is_zombie_or_gone(ppid_dir)
+            ):
                 os.readlink(os.path.join(ppid_dir, "exe"))
                 os.listdir(os.path.join(ppid_dir, "fd"))
         except PermissionError as exc:
-            return (
-                matches,
-                f"cannot inspect parent process {ppid_dir}: {exc.strerror or exc}",
-            )
+            if not proc_is_zombie_or_gone(ppid_dir):
+                return (
+                    matches,
+                    f"cannot inspect parent process {ppid_dir}: {exc.strerror or exc}",
+                )
         except OSError:
             pass
 
@@ -165,7 +187,7 @@ def inspect_via_proc(
     opaque: dict[int, str] = {}
 
     def note_unreadable() -> None:
-        if pid == my_pid:
+        if pid == my_pid or proc_is_zombie_or_gone(pid_dir):
             return
         warned[pid] = comm
         if same_user or os.geteuid() == 0:
@@ -179,6 +201,8 @@ def inspect_via_proc(
         try:
             pid_stat = os.stat(pid_dir)
         except OSError:
+            continue
+        if proc_is_zombie_or_gone(pid_dir):
             continue
 
         comm = ""
@@ -209,7 +233,11 @@ def inspect_via_proc(
 
         entries_in_path = path_entries(pid_dir)
         same_user = pid_stat.st_uid == my_uid
-        if entries_in_path is None and pid != my_pid:
+        if (
+            entries_in_path is None
+            and pid != my_pid
+            and not proc_is_zombie_or_gone(pid_dir)
+        ):
             warned[pid] = comm
         elif entries_in_path:
             for entry in entries_in_path:
@@ -250,7 +278,7 @@ def inspect_via_proc(
                 for raw_path, prefixes in targets:
                     if path_matches_prefixes(fd_target, prefixes):
                         matches[raw_path][pid] = comm
-            if saw_denied and pid != my_pid:
+            if saw_denied and pid != my_pid and not proc_is_zombie_or_gone(pid_dir):
                 warned[pid] = comm
                 if os.geteuid() == 0:
                     opaque[pid] = comm
@@ -258,6 +286,7 @@ def inspect_via_proc(
 
         proc_readable = False
         proc_denied: str | None = None
+        proc_gone = False
 
         # Inspect exe and cwd. Individual non-dumpable / AppArmor-confined
         # processes (e.g. ssh-agent, systemd --user) legitimately deny readlink
@@ -268,6 +297,9 @@ def inspect_via_proc(
                 resolved = os.readlink(link_path)
                 proc_readable = True
             except PermissionError as exc:
+                if proc_is_zombie_or_gone(pid_dir):
+                    proc_gone = True
+                    break
                 if proc_denied is None:
                     proc_denied = f"cannot inspect {link_path}: {exc.strerror or exc}"
                 note_unreadable()
@@ -278,12 +310,17 @@ def inspect_via_proc(
                 if path_matches_prefixes(resolved, prefixes):
                     matches[raw_path][pid] = comm
 
+        if proc_gone:
+            continue
+
         # Inspect open file descriptors.
         fd_dir = os.path.join(pid_dir, "fd")
         try:
             fd_names = os.listdir(fd_dir)
             proc_readable = True
         except PermissionError as exc:
+            if proc_is_zombie_or_gone(pid_dir):
+                continue
             if proc_denied is None:
                 proc_denied = f"cannot inspect {fd_dir}: {exc.strerror or exc}"
             note_unreadable()
@@ -295,6 +332,9 @@ def inspect_via_proc(
             try:
                 fd_target = os.readlink(os.path.join(fd_dir, fd_name))
             except PermissionError:
+                if proc_is_zombie_or_gone(pid_dir):
+                    proc_gone = True
+                    break
                 note_unreadable()
                 continue
             except OSError:
@@ -302,6 +342,9 @@ def inspect_via_proc(
             for raw_path, prefixes in targets:
                 if path_matches_prefixes(fd_target, prefixes):
                     matches[raw_path][pid] = comm
+
+        if proc_gone:
+            continue
 
         # Inspect memory-mapped files (shared libraries, binaries).
         maps_path = os.path.join(pid_dir, "maps")
@@ -320,6 +363,8 @@ def inspect_via_proc(
                         if path_matches_prefixes(mapped, prefixes):
                             matches[raw_path][pid] = comm
         except PermissionError as exc:
+            if proc_is_zombie_or_gone(pid_dir):
+                continue
             if proc_denied is None:
                 proc_denied = f"cannot inspect {maps_path}: {exc.strerror or exc}"
         except OSError:
