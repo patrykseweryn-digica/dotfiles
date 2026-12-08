@@ -33,10 +33,11 @@ unaligned=false
 
 init_status_colors() {
     groups_colors
-    COLOR_PASS="" COLOR_FAIL="" COLOR_UPDATE="" COLOR_EXPORT="" COLOR_SKIP=""
+    COLOR_PASS="" COLOR_FAIL="" COLOR_WARN="" COLOR_UPDATE="" COLOR_EXPORT="" COLOR_SKIP=""
     [ -n "$GROUPS_BOLD" ] || return 0
     COLOR_PASS=$'\033[32m'
     COLOR_FAIL=$'\033[31m'
+    COLOR_WARN=$'\033[33m'
     COLOR_UPDATE=$'\033[33m'
     COLOR_EXPORT=$'\033[36m'
     COLOR_SKIP=$'\033[2m'
@@ -47,6 +48,7 @@ print_row() {
     case "$status" in
     PASS) color="$COLOR_PASS" ;;
     FAIL) color="$COLOR_FAIL" ;;
+    WARN) color="$COLOR_WARN" ;;
     UPDATE) color="$COLOR_UPDATE" ;;
     EXPORT) color="$COLOR_EXPORT" ;;
     SKIP) color="$COLOR_SKIP" ;;
@@ -61,9 +63,9 @@ print_row() {
 
 run_plan() {
     local output status category action message
-    local -a fail_rows=() export_rows=() update_rows=() pass_rows=() skip_rows=()
+    local -a fail_rows=() warn_rows=() export_rows=() update_rows=() pass_rows=() skip_rows=()
     local -a tool_pass_rows=()
-    local pass_count=0 fail_count=0 update_count=0 export_count=0 skip_count=0
+    local pass_count=0 fail_count=0 warn_count=0 update_count=0 export_count=0 skip_count=0
     local need_update=false need_export=false
     local row
 
@@ -89,6 +91,10 @@ run_plan() {
             failed=true
             fail_count=$((fail_count + 1))
             fail_rows+=("$row")
+            ;;
+        WARN)
+            warn_count=$((warn_count + 1))
+            warn_rows+=("$row")
             ;;
         EXPORT)
             unaligned=true
@@ -118,6 +124,7 @@ run_plan() {
 
     for row in \
         ${fail_rows[@]+"${fail_rows[@]}"} \
+        ${warn_rows[@]+"${warn_rows[@]}"} \
         ${export_rows[@]+"${export_rows[@]}"} \
         ${update_rows[@]+"${update_rows[@]}"}; do
         IFS=$'\t' read -r status category message <<<"$row"
@@ -145,8 +152,13 @@ run_plan() {
         print_row "$status" "$category" "$message"
     done
 
-    printf 'Summary: %d passed, %d failed, %d update, %d export, %d skipped\n' \
-        "$pass_count" "$fail_count" "$update_count" "$export_count" "$skip_count"
+    if [ "$warn_count" -gt 0 ]; then
+        printf 'Summary: %d passed, %d failed, %d warn, %d update, %d export, %d skipped\n' \
+            "$pass_count" "$fail_count" "$warn_count" "$update_count" "$export_count" "$skip_count"
+    else
+        printf 'Summary: %d passed, %d failed, %d update, %d export, %d skipped\n' \
+            "$pass_count" "$fail_count" "$update_count" "$export_count" "$skip_count"
+    fi
     if [ "$need_export" = true ]; then
         echo "Run: ${DOTFILES_RUNNER:-just} export"
     fi

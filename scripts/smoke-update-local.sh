@@ -107,10 +107,18 @@ base_old_node="${base_mise_root}/installs/node/24.0.0/bin"
 mkdir -p "$base_old_node" "${base_home}/.local/bin"
 printf '#!/bin/sh\necho v24.0.0\n' >"${base_old_node}/node"
 chmod +x "${base_old_node}/node"
+# The session node must sit outside the old install, or PATH marks that
+# version in use and cleanup keeps it.
+base_path_node="${base_dir}/path-node"
+mkdir -p "$base_path_node"
+cp "${base_old_node}/node" "${base_path_node}/node"
 printf '24.0.0\n' >"${base_mise_root}/current-node"
 cat >"${base_home}/.local/bin/mise" <<'STUB'
 #!/bin/bash
 set -eu
+if [ "${1:-}" = --cd ]; then
+    shift 2
+fi
 root="$HOME/.local/share/mise"
 version=$(cat "$root/current-node")
 case "$1" in
@@ -118,6 +126,27 @@ which) printf '%s/installs/node/%s/bin/node\n' "$root" "$version" ;;
 env)
     [ "$2" = -s ] && [ "$3" = bash ]
     printf 'export PATH="%s/installs/node/%s/bin:$PATH"\n' "$root" "$version"
+    ;;
+ls)
+    printf '{"node":['
+    first=true
+    for dir in "$root/installs/node"/*; do
+        [ -d "$dir" ] || continue
+        ver="$(basename "$dir")"
+        active=false
+        [ "$ver" != "$version" ] || active=true
+        [ "$first" = true ] || printf ','
+        first=false
+        printf '{"version":"%s","install_path":"%s","installed":true,"active":%s}' \
+            "$ver" "$dir" "$active"
+    done
+    printf ']}\n'
+    ;;
+uninstall)
+    spec="$2"
+    ver="${spec#node@}"
+    [ "$ver" != "$spec" ]
+    rm -rf "$root/installs/node/$ver"
     ;;
 *) exit 90 ;;
 esac
@@ -254,7 +283,7 @@ expect_log_in() {
 
 run_case_recipe() {
     local cdir="$1" recipe="$2" fail_agent="${3:-false}"
-    local node_path="${4:-${cdir}/home/.local/share/mise/installs/node/24.0.0/bin}"
+    local node_path="${4:-${cdir}/path-node}"
     HOME="${cdir}/home" ACTION_LOG="${cdir}/actions.log" MUTATION_LOG="${cdir}/mutations.log" \
         SCENARIO_DIR="$cdir" \
         PATH="${node_path}:$PATH" \
@@ -412,23 +441,48 @@ case_export_unreadable_and_converge() {
     touch "${state_dir}/mcp"
     : >"$action_log"
     : >"$mutation_log"
-    DOTFILES_VERBOSE=1 run_case_recipe "$cdir" upgrade || fail "compatible upgrade failed"
+    probe="${cdir}/opaque-probe"
+    mkdir -p "$probe"
+    probe_line="$(python3 "${DOTFILES_DIR}/scripts/process-usage.py" --mode proc -- "$probe" 2>/dev/null || true)"
+    case "$probe_line" in
+    UNKNOWN*) live_opaque=true ;;
+    *) live_opaque=false ;;
+    esac
+    if [ "$live_opaque" = true ]; then
+        if DOTFILES_VERBOSE=1 run_case_recipe "$cdir" upgrade; then
+            fail "compatible upgrade exited 0 while a same-uid process was unreadable"
+        fi
+        [ -e "${mise_root}/installs/node/24.0.0" ] ||
+            fail "compatible upgrade removed old Node while process evidence was incomplete"
+        expect_log_in "${cdir}/update.log" 'unreadable process' \
+            "compatible upgrade did not name the unreadable process"
+        # Later sync cases need a tree with no old version left to judge.
+        rm -rf "${mise_root}/installs/node/24.0.0"
+    else
+        DOTFILES_VERBOSE=1 run_case_recipe "$cdir" upgrade || fail "compatible upgrade failed"
+        [ ! -e "${mise_root}/installs/node/24.0.0" ] ||
+            fail "compatible upgrade did not remove unused old Node 24.0.0"
+    fi
+    [ -x "${mise_root}/installs/node/26.0.0/bin/node" ] ||
+        fail "compatible upgrade did not keep active Node 26.0.0"
     [ -f "${state_dir}/mcp" ] || fail "MCP adapter was not applied"
     if grep -Fx 'push-mcp' "$action_log" >/dev/null; then
         fail "compatible upgrade repeated the MCP apply"
     fi
-    grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
-        fail "compatible upgrade omitted its result"
-    local phase category action
-    for phase in PLAN FINAL; do
-        grep -Fx "[${phase}] [SKIP] system-tools: xclip requires sudo on linux-arm64" \
-            "${cdir}/update.log" >/dev/null ||
-            fail "verbose upgrade omitted SKIP reason from $phase"
-    done
-    for category in node tools; do
-        grep -F "[FINAL] [PASS] ${category}:" "${cdir}/update.log" >/dev/null ||
-            fail "verbose final check missed the refreshed Node: $category"
-    done
+    local action phase category
+    if [ "$live_opaque" = false ]; then
+        grep -Fx '[RESULT] PASS' "${cdir}/update.log" >/dev/null ||
+            fail "compatible upgrade omitted its result"
+        for phase in PLAN FINAL; do
+            grep -Fx "[${phase}] [SKIP] system-tools: xclip requires sudo on linux-arm64" \
+                "${cdir}/update.log" >/dev/null ||
+                fail "verbose upgrade omitted SKIP reason from $phase"
+        done
+        for category in node tools; do
+            grep -F "[FINAL] [PASS] ${category}:" "${cdir}/update.log" >/dev/null ||
+                fail "verbose final check missed the refreshed Node: $category"
+        done
+    fi
 
     # Fast sync on an already-converged machine does zero upstream refreshes and stays quiet.
     local current_node_bin="${mise_root}/installs/node/26.0.0/bin"

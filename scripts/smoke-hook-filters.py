@@ -23,6 +23,8 @@ import tomllib
 # conditional branches. Do not derive this inventory from the files filters.
 HOST = "scripts/host-tools.sh"
 OPERATION = "scripts/operation.sh"
+DISK_CLEANUP = """scripts/disk-cleanup.sh scripts/disk-lsof.sh scripts/disk-proc.sh
+    scripts/disk-space.sh scripts/disk-versions.sh scripts/process-usage.py"""
 # scripts/groups.sh resolves the selection from the install tree and the
 # inventories that derive its skill, plugin and MCP elements.
 GROUPS = """scripts/groups.sh scripts/install-tree.py config/install-tree.toml
@@ -31,7 +33,7 @@ INSTALL_TREE_PACKAGE = "scripts/install_tree/*.py"
 NODE = f"{OPERATION} bootstrap.d/07-node.sh config/mise/config.toml"
 INSTALL = f"{OPERATION} install.sh bootstrap.d/*.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
 AGENT_TOOLS = (
-    f"{OPERATION} scripts/agent-tools.sh bootstrap.d/05-tools.sh {GROUPS}"
+    f"{OPERATION} {DISK_CLEANUP} scripts/agent-tools.sh bootstrap.d/05-tools.sh {GROUPS}"
 )
 AGENT_DATA = """.agents/mcp-servers.json .agents/plugin-manifest.json
 config/claude/settings.json config/codex/settings.toml
@@ -52,10 +54,10 @@ MANAGED_LINK_HOOKS = {
     "install-groups-elements-smoke",
     "install-groups-work-apps-smoke",
 }
-PLANNERS = f"{NODE} Makefile justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
+PLANNERS = f"{NODE} {DISK_CLEANUP} Makefile justfile scripts/doctor.sh scripts/state-plan.sh scripts/managed-links.sh scripts/work-identity.sh scripts/apps.sh config/linux-apps.json {GROUPS}"
 
 INPUTS = {
-    "tool-plan-smoke": f"""{HOST} {NODE} scripts/smoke-tool-plan.sh scripts/core-tools.sh
+    "tool-plan-smoke": f"""{HOST} {NODE} {DISK_CLEANUP} scripts/smoke-tool-plan.sh scripts/core-tools.sh
         bootstrap.d/*.sh {GROUPS} .agents/tool-versions.json Brewfile""",
     "zsh-plan-smoke": f"{HOST} scripts/smoke-zsh-plan.sh bootstrap.d/00-utils.sh bootstrap.d/02-zsh.sh",
     "ssh-zsh-smoke": f"{HOST} scripts/smoke-ssh-zsh.sh bootstrap.d/02-zsh.sh",
@@ -83,7 +85,7 @@ INPUTS = {
         .agents/mcp-servers.json .agents/plugin-manifest.json""",
     "plugin-install-smoke": f"""{HOST} {INSTALL} {SYNC} {AGENT_DATA} {PI_RESOURCES}
         scripts/smoke-plugin-install.sh scripts/codex-toml.py scripts/claude-herdr-hook.jq justfile""",
-    "skill-install-smoke": f"""{HOST} {SYNC} {AGENT_DATA} {PI_RESOURCES}
+    "skill-install-smoke": f"""{HOST} {SYNC} {DISK_CLEANUP} {AGENT_DATA} {PI_RESOURCES}
         scripts/smoke-skill-install.sh scripts/sync-local.sh scripts/update-local.sh
         scripts/codex-toml.py scripts/claude-herdr-hook.jq justfile""",
     "skill-docs-smoke": f"""{HOST} {SYNC} {SYNC_TEMPLATES} scripts/smoke-skill-docs.sh
@@ -98,8 +100,14 @@ INPUTS = {
         .agents/skill-lock.json .agents/tool-versions.json .gitignore config/claude/settings.json
         config/codex/settings.toml config/pi/*.json""",
     "operation-smoke": f"{OPERATION} scripts/smoke-operation.sh",
-    "local-update-smoke": f"""{HOST} {NODE} scripts/smoke-update-local.sh justfile
+    "local-update-smoke": f"""{HOST} {NODE} {DISK_CLEANUP} scripts/smoke-update-local.sh justfile
         {GROUPS} scripts/apps.sh config/linux-apps.json scripts/sync-local.sh scripts/update-local.sh""",
+    "disk-cleanup-smoke": f"""{HOST} {INSTALL} {PLANNERS} {DISK_CLEANUP}
+        scripts/smoke-disk-cleanup.sh scripts/smoke-disk-cleanup-hold.sh
+        scripts/smoke-disk-cleanup-inspect.sh scripts/smoke-disk-cleanup-lib.sh
+        scripts/smoke-disk-cleanup-upgrade.sh scripts/smoke-process-usage.sh
+        scripts/sync-local.sh scripts/update-local.sh
+        .agents/tool-versions.json""",
     "install-groups-smoke": f"""{HOST} {INSTALL} {AGENT_TOOLS} {PLANNERS} {LINKS} sync-agents.sh
         Makefile scripts/smoke-groups.sh scripts/sync-local.sh scripts/update-local.sh
         {INSTALL_TREE_PACKAGE} .agents/tool-versions.json""",
