@@ -12,6 +12,8 @@ ${MISE_TRUSTED_CONFIG_PATHS:+:${MISE_TRUSTED_CONFIG_PATHS}}"
 source "${DOTFILES_DIR}/scripts/operation.sh"
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
+# shellcheck source=scripts/disk-cleanup.sh
+source "${DOTFILES_DIR}/scripts/disk-cleanup.sh"
 
 validate_manifest() {
     jq -e --arg names "$DOTFILES_GROUP_NAMES" '
@@ -844,6 +846,7 @@ export-candidate)
     build_tool_export_candidate "$2" "$3"
     ;;
 install | update)
+    disk_preflight_check || exit 1
     # Also protect direct callers such as the local update workflow.
     # shellcheck source=bootstrap.d/07-node.sh
     source "$DOTFILES_DIR/bootstrap.d/07-node.sh"

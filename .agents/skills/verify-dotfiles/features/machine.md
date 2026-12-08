@@ -1,9 +1,10 @@
 # Machine check
 
 Build one offline, read-only plan without installing tools or copying
-credentials. Every category reports `PASS`, `SKIP`, `UPDATE`, `EXPORT`, or
-`FAIL`. `SKIP` records why no action applies. A `FAIL` row makes the command
-fail. An invalid selection, a malformed plan row, or a planner error
+credentials. Every category reports `PASS`, `SKIP`, `WARN`, `UPDATE`, `EXPORT`,
+or `FAIL`. `SKIP` records why no action applies. `WARN` records local warnings
+such as low disk space without failing the command. A `FAIL` row makes the
+command fail. An invalid selection, a malformed plan row, or a planner error
 also make it fail.
 
 ## Sub-features
@@ -39,7 +40,9 @@ Preconditions: repository dependencies; retain before/after evidence.
   isolated public `just status` (`make status` without just) drives the
   shared plan through matching, skip, update, export and failure states.
   Require the summary to report differences for `UPDATE` and `EXPORT`,
-  without a nonzero exit. The test checks
+  without a nonzero exit. Also require `WARN` for low local disk space without
+  network access, exiting zero and naming the filesystem and available MB. The
+  test checks
   `SKIP` reasons, broken links, missing tools, invalid Node, and disabled hooks.
   The real adapters name MCP, skill, and plugin additions without printing
   marketplace URLs. An invalid skill lock must fail the plan. A secret sentinel

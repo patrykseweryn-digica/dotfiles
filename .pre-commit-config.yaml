@@ -30,8 +30,8 @@ repos:
           plugin-manifest|skill-lock)\.json|
           Brewfile|\.agents/tool-versions\.json|
           bootstrap\.d/[^/]*\.sh|config/mise/.+|
-          scripts/(?:core-tools\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
-          operation\.sh|
+          scripts/(?:core-tools\.sh|disk-cleanup\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
+          operation\.sh|process-usage\.py|
           smoke-tool-plan\.sh))$
         name: Tool install plan smoke test
         description: Ensure Linux/macOS CLI tool install planning stays portable
@@ -268,9 +268,9 @@ repos:
           config/pi/(?:AGENTS\.md|
           billion-context\.json|models\.json|settings\.json)|
           config/pi/extensions/[^/]*|config/pi/themes/[^/]*|
-          scripts/(?:claude-herdr-hook\.jq|codex-toml\.py|groups\.sh|
+          scripts/(?:claude-herdr-hook\.jq|codex-toml\.py|disk-cleanup\.sh|groups\.sh|
           install-tree\.py|
-          host-tools\.sh|operation\.sh|smoke-skill-install\.sh|sync-local\.sh|
+          host-tools\.sh|operation\.sh|process-usage\.py|smoke-skill-install\.sh|sync-local\.sh|
           update-local\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Required skill installation smoke test
@@ -311,8 +311,8 @@ repos:
         files: >-
           (?x)^(?:config/install-tree\.toml|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
-          bootstrap\.d/05-tools\.sh|scripts/(?:agent-tools\.sh|
-          groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
+          bootstrap\.d/05-tools\.sh|scripts/(?:agent-tools\.sh|disk-cleanup\.sh|
+          groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|process-usage\.py|
           smoke-codex-native\.sh))$
         name: Codex native installer smoke test
         entry: bash scripts/smoke-codex-native.sh
@@ -373,9 +373,9 @@ repos:
           config/pi/themes/[^/]*|config/ruff/.+|
           config/summarize/config\.json|scripts/(?:agent-tools\.sh|apps\.sh|
           claude-herdr-hook\.jq|
-          codex-toml\.py|doctor\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
+          codex-toml\.py|disk-cleanup\.sh|doctor\.sh|groups\.sh|install-tree\.py|host-tools\.sh|
           managed-links\.sh|
-          operation\.sh|smoke-doctor\.sh|state-plan\.sh|sync-local\.sh|
+          operation\.sh|process-usage\.py|smoke-doctor\.sh|state-plan\.sh|sync-local\.sh|
           update-local\.sh|work-identity\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Live machine doctor smoke test
@@ -400,12 +400,30 @@ repos:
           (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|\.agents/(?:mcp-servers|
           plugin-manifest|skill-lock)\.json|
           justfile|bootstrap\.d/07-node\.sh|config/mise/.+|
-          scripts/(?:apps\.sh|groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
-          smoke-update-local\.sh|
+          scripts/(?:apps\.sh|disk-cleanup\.sh|groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
+          process-usage\.py|smoke-update-local\.sh|
           sync-local\.sh|update-local\.sh))$
         name: Local state update smoke test
         description: Verify planned partial updates and idempotent convergence
         entry: ./scripts/smoke-update-local.sh
+        language: system
+        pass_filenames: false
+        include_deleted: true
+        priority: 0
+      - id: disk-cleanup-smoke
+        files: >-
+          (?x)^(?:config/install-tree\.toml|config/linux-apps\.json|
+          \.agents/(?:mcp-servers|plugin-manifest|skill-lock|tool-versions)\.json|
+          (?:Makefile|install\.sh|justfile)|bootstrap\.d/[^/]*\.sh|config/mise/.+|
+          scripts/(?:apps\.sh|disk-cleanup\.sh|doctor\.sh|groups\.sh|host-tools\.sh|
+          install-tree\.py|managed-links\.sh|operation\.sh|process-usage\.py|
+          smoke-disk-cleanup\.sh|state-plan\.sh|sync-local\.sh|update-local\.sh|
+          work-identity\.sh))$
+        name: Disk space and old-version cleanup smoke test
+        description: >-
+          Verify disk space preflight, offline low-space status warning, launch
+          checks, and process-aware old-version cleanup
+        entry: bash scripts/smoke-disk-cleanup.sh
         language: system
         pass_filenames: false
         include_deleted: true
@@ -427,9 +445,9 @@ repos:
           config/pi/AGENTS\.md|config/ruff/.+|config/ssh/(?:config|work\.conf)|
           config/summarize/config\.json|
           scripts/install_tree/.+\.py|
-          scripts/(?:agent-tools\.sh|apps\.sh|core-tools\.sh|doctor\.sh|groups\.sh|
+          scripts/(?:agent-tools\.sh|apps\.sh|core-tools\.sh|disk-cleanup\.sh|doctor\.sh|groups\.sh|
           install-tree\.py|host-tools\.sh|
-          managed-links\.sh|operation\.sh|smoke-groups\.sh|state-plan\.sh|
+          managed-links\.sh|operation\.sh|process-usage\.py|smoke-groups\.sh|state-plan\.sh|
           sync-local\.sh|update-local\.sh|work-identity\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Install groups smoke test
@@ -451,8 +469,8 @@ repos:
           bootstrap\.d/05-tools\.sh|config/claude/settings\.json|
           config/codex/settings\.toml|
           config/pi/(?:billion-context\.json|models\.json|settings\.json)|
-          scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|codex-toml\.py|
-          groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|
+          scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|codex-toml\.py|disk-cleanup\.sh|
+          groups\.sh|install-tree\.py|host-tools\.sh|operation\.sh|process-usage\.py|
           smoke-export\.sh))$
         types: [] # Include the tracked symlink inputs.
         name: Transactional export smoke test
@@ -506,9 +524,9 @@ repos:
           plugin-manifest|skill-lock)\.json|
           sync-agents\.sh|\.agents/tool-versions\.json|
           bootstrap\.d/(?:05-tools\.sh|07-node\.sh)|config/mise/.+|
-          scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|groups\.sh|
+          scripts/(?:agent-tools\.sh|claude-herdr-hook\.jq|disk-cleanup\.sh|groups\.sh|
           install-tree\.py|
-          host-tools\.sh|operation\.sh|smoke-agent-tools\.sh))$
+          host-tools\.sh|operation\.sh|process-usage\.py|smoke-agent-tools\.sh))$
         name: Agent tools smoke test
         description: Verify agent tool version policy
         entry: ./scripts/smoke-agent-tools.sh

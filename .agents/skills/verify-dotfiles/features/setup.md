@@ -56,8 +56,24 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   checks repeat orchestration and unchanged HOME with updater stubs.
   This does not prove real download reuse or installer idempotence.
   The caller starts with an older Node; the final check after `upgrade`
-  must see the Node and npm CLIs that the refresh installed. A converged
-  `sync` makes no upstream refresh.
+  must see the Node and npm CLIs that the refresh installed, and `upgrade`
+  must clean up the unused older Node. A converged `sync` makes no upstream
+  refresh.
+- **Disk space and old-version cleanup.** Run
+  `bash scripts/smoke-disk-cleanup.sh`. It drives public `just sync`,
+  `just upgrade`, and `just status` in isolated HOME fixtures. Verify:
+  insufficient free space on the target filesystem blocks `sync` and `upgrade`
+  before installs and names the mountpoint/filesystem; new versions pass a
+  launch check before old versions are deleted; successful `upgrade` leaves
+  only the active version of managed mise tools (Node, core, npm) and native
+  versioned tools (Claude Code, Cursor CLI) while leaving unmanaged tools and
+  user files intact; failed upgrades or broken new binaries preserve the
+  previous working version; old versions held by a running process (or when
+  process inspection hits an obstacle) stay intact, processes are never killed,
+  independent phases continue, the report names tool, version, process+PID or
+  obstacle, and next step, and the command exits non-zero; a follow-up `sync`
+  or `upgrade` after process exit removes the leftover version without
+  re-downloading; `status` warns on low local disk space without network.
 - **Block on a local Codex plugin.** Run `bash scripts/smoke-doctor.sh`.
   The public `just sync` fetches from a local Git checkout and uses the real
   planner. Require `EXPORT`, the plugin name, and no changes to fixture HOME,

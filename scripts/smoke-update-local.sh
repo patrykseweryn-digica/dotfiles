@@ -113,6 +113,9 @@ printf '24.0.0\n' >"${mise_root}/current-node"
 cat >"${home_dir}/.local/bin/mise" <<'STUB'
 #!/bin/bash
 set -eu
+if [ "${1:-}" = --cd ]; then
+    shift 2
+fi
 root="$HOME/.local/share/mise"
 version=$(cat "$root/current-node")
 case "$1" in
@@ -120,6 +123,27 @@ which) printf '%s/installs/node/%s/bin/node\n' "$root" "$version" ;;
 env)
     [ "$2" = -s ] && [ "$3" = bash ]
     printf 'export PATH="%s/installs/node/%s/bin:$PATH"\n' "$root" "$version"
+    ;;
+ls)
+    printf '{"node":['
+    first=true
+    for dir in "$root/installs/node"/*; do
+        [ -d "$dir" ] || continue
+        ver="$(basename "$dir")"
+        active=false
+        [ "$ver" != "$version" ] || active=true
+        [ "$first" = true ] || printf ','
+        first=false
+        printf '{"version":"%s","install_path":"%s","installed":true,"active":%s}' \
+            "$ver" "$dir" "$active"
+    done
+    printf ']}\n'
+    ;;
+uninstall)
+    spec="$2"
+    ver="${spec#node@}"
+    [ "$ver" != "$spec" ]
+    rm -rf "$root/installs/node/$ver"
     ;;
 *) exit 90 ;;
 esac
@@ -281,7 +305,7 @@ run_sync() {
 }
 
 run_upgrade() {
-    run_recipe upgrade "${1:-false}" "$old_node_bin"
+    run_recipe upgrade "${1:-false}" "${2:-$old_node_bin}"
 }
 
 touch "${sync_repo}/dirty"
@@ -383,6 +407,10 @@ grep -F 'Cloning marketplace' "$operation_log" >/dev/null ||
 : >"$action_log"
 : >"$mutation_log"
 DOTFILES_VERBOSE=1 run_upgrade || fail "compatible upgrade failed"
+[ ! -e "${mise_root}/installs/node/24.0.0" ] ||
+    fail "compatible upgrade did not remove unused old Node 24.0.0"
+[ -x "${mise_root}/installs/node/26.0.0/bin/node" ] ||
+    fail "compatible upgrade did not keep active Node 26.0.0"
 [ -f "${state_dir}/mcp" ] || fail "MCP adapter was not applied"
 if grep -Fx 'push-mcp' "$action_log" >/dev/null; then
     fail "compatible upgrade repeated the MCP apply"
@@ -435,7 +463,7 @@ grep -Fx '[RESULT] PASS' "${tmp_dir}/update.log" >/dev/null ||
 # Idempotent upgrade still queries upstream without changing converged files.
 : >"$action_log"
 : >"$mutation_log"
-run_upgrade || fail "idempotent upgrade failed"
+run_upgrade false "$current_node_bin" || fail "idempotent upgrade failed"
 [ ! -s "$mutation_log" ] || fail "second upgrade repeated mutations"
 for action in 'core-tools update' 'agent-tools update' pi-packages-update skills-update \
     plugins-update; do

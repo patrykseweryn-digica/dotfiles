@@ -19,6 +19,8 @@ NODE_CHECK="${NODE_CHECK:-${DOTFILES_DIR}/bootstrap.d/07-node.sh}"
 source "${DOTFILES_DIR}/scripts/managed-links.sh"
 # shellcheck source=work-identity.sh
 source "${DOTFILES_DIR}/scripts/work-identity.sh"
+# shellcheck source=disk-cleanup.sh
+source "${DOTFILES_DIR}/scripts/disk-cleanup.sh"
 # shellcheck source=bootstrap.d/02-zsh.sh
 source "${DOTFILES_DIR}/bootstrap.d/02-zsh.sh"
 
@@ -65,7 +67,7 @@ validate_plan() {
             continue
         fi
         case "$status" in
-        PASS | SKIP | UPDATE | EXPORT | FAIL) ;;
+        PASS | SKIP | WARN | UPDATE | EXPORT | FAIL) ;;
         *)
             echo "[ERROR] Invalid state plan status" >&2
             failed=true
@@ -80,8 +82,8 @@ validate_plan() {
             continue
             ;;
         esac
-        if [ "$status" = SKIP ] && [ "$action" != none ]; then
-            echo "[ERROR] SKIP cannot request an action" >&2
+        if { [ "$status" = SKIP ] || [ "$status" = WARN ]; } && [ "$action" != none ]; then
+            echo "[ERROR] ${status} cannot request an action" >&2
             failed=true
             continue
         fi
@@ -361,6 +363,7 @@ plan_all() {
     plan_work_identity || return
     plan_shell || return
     plan_node || return
+    plan_disk_space || return
     plan_platform
 }
 
