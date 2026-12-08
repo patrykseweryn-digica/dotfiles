@@ -10,7 +10,6 @@
       "commands": [
         "fzf"
       ],
-      "group": "core",
       "name": "fzf",
       "scope": "core",
       "versionPolicy": "latest"
@@ -19,7 +18,6 @@
       "commands": [
         "bat"
       ],
-      "group": "core",
       "name": "bat",
       "scope": "core",
       "versionPolicy": "latest",
@@ -34,7 +32,6 @@
       "commands": [
         "rg"
       ],
-      "group": "core",
       "name": "ripgrep",
       "scope": "core",
       "versionPolicy": "latest",
@@ -49,7 +46,6 @@
       "commands": [
         "fd"
       ],
-      "group": "core",
       "name": "fd",
       "scope": "core",
       "versionPolicy": "latest",
@@ -64,7 +60,6 @@
       "commands": [
         "jq"
       ],
-      "group": "core",
       "name": "jq",
       "scope": "core",
       "versionPolicy": "latest"
@@ -73,7 +68,6 @@
       "commands": [
         "tmux"
       ],
-      "group": "core",
       "name": "tmux",
       "scope": "core",
       "versionPolicy": "latest"
@@ -82,7 +76,6 @@
       "commands": [
         "nvim"
       ],
-      "group": "core",
       "mise": "aqua:neovim/neovim",
       "name": "neovim",
       "scope": "core",
@@ -92,7 +85,6 @@
       "commands": [
         "git-lfs"
       ],
-      "group": "core",
       "name": "git-lfs",
       "scope": "core",
       "versionPolicy": "latest",
@@ -107,7 +99,6 @@
       "commands": [
         "shfmt"
       ],
-      "group": "core",
       "name": "shfmt",
       "scope": "core",
       "versionPolicy": "latest"
@@ -116,7 +107,6 @@
       "commands": [
         "hadolint"
       ],
-      "group": "core",
       "name": "hadolint",
       "scope": "core",
       "versionPolicy": "latest"
@@ -125,7 +115,6 @@
       "commands": [
         "eza"
       ],
-      "group": "core",
       "name": "eza",
       "scope": "core",
       "versionPolicy": "latest"
@@ -134,7 +123,6 @@
       "commands": [
         "delta"
       ],
-      "group": "core",
       "name": "delta",
       "scope": "core",
       "versionPolicy": "latest",
@@ -149,7 +137,6 @@
       "commands": [
         "zoxide"
       ],
-      "group": "core",
       "name": "zoxide",
       "scope": "core",
       "versionPolicy": "latest",
@@ -161,7 +148,6 @@
       "commands": [
         "carapace"
       ],
-      "group": "core",
       "mise": "aqua:carapace-sh/carapace-bin",
       "name": "carapace",
       "scope": "core",
@@ -171,7 +157,6 @@
       "commands": [
         "tldr"
       ],
-      "group": "core",
       "name": "tealdeer",
       "scope": "core",
       "versionPolicy": "latest"
@@ -180,7 +165,6 @@
       "commands": [
         "lazygit"
       ],
-      "group": "core",
       "name": "lazygit",
       "scope": "core",
       "versionPolicy": "latest"
@@ -189,7 +173,6 @@
       "commands": [
         "gpg"
       ],
-      "group": "core",
       "name": "gnupg",
       "packages": {
         "apt": "gnupg",
@@ -205,7 +188,6 @@
       "commands": [
         "xclip"
       ],
-      "group": "core",
       "name": "xclip",
       "packages": {
         "apt": "xclip",
@@ -224,7 +206,6 @@
       "commands": [
         "pre-commit"
       ],
-      "group": "core",
       "mise": "pypi:pre-commit",
       "name": "pre-commit",
       "scope": "core",
@@ -234,7 +215,6 @@
       "commands": [
         "pipx"
       ],
-      "group": "core",
       "mise": "pypi:pipx",
       "name": "pipx",
       "scope": "core",
@@ -244,7 +224,6 @@
       "commands": [
         "prek"
       ],
-      "group": "core",
       "name": "prek",
       "scope": "core",
       "versionPolicy": "latest"
@@ -253,7 +232,6 @@
       "commands": [
         "gh"
       ],
-      "group": "core",
       "name": "gh",
       "scope": "core",
       "versionPolicy": "latest",
@@ -269,7 +247,6 @@
       "commands": [
         "shellcheck"
       ],
-      "group": "core",
       "name": "shellcheck",
       "scope": "core",
       "versionPolicy": "latest"
@@ -278,7 +255,6 @@
       "commands": [
         "pnpm"
       ],
-      "group": "agents",
       "name": "pnpm",
       "scope": "core",
       "versionPolicy": "latest",
@@ -292,7 +268,6 @@
     {
       "channel": "latest",
       "command": "pi",
-      "group": "agents",
       "installer": "npm",
       "name": "Pi",
       "package": "@earendil-works/pi-coding-agent"
@@ -300,14 +275,12 @@
     {
       "channel": "latest",
       "command": "codex",
-      "group": "agents",
       "installer": "codex-native",
       "name": "Codex"
     },
     {
       "channel": "latest",
       "command": "claude",
-      "group": "agents",
       "installer": "claude-native",
       "name": "Claude Code",
       "package": "@anthropic-ai/claude-code",
@@ -320,7 +293,6 @@
     {
       "channel": "latest",
       "command": "skills",
-      "group": "agents",
       "installer": "npm",
       "name": "Skill manager",
       "package": "skills"
@@ -328,7 +300,6 @@
     {
       "channel": "latest",
       "command": "summarize",
-      "group": "agents",
       "installer": "npm",
       "name": "Summarize",
       "package": "@steipete/summarize"
@@ -336,7 +307,6 @@
     {
       "channel": "latest",
       "command": "gnhf",
-      "group": "agents",
       "installer": "npm",
       "name": "gnhf",
       "package": "gnhf",
@@ -345,7 +315,6 @@
     {
       "channel": "latest",
       "command": "acpx",
-      "group": "agents",
       "installer": "npm",
       "name": "acpx",
       "package": "acpx"
@@ -353,7 +322,6 @@
     {
       "channel": "latest",
       "command": "backpass",
-      "group": "agents",
       "installer": "npm",
       "name": "Backpass",
       "package": "backpass"
@@ -361,7 +329,6 @@
     {
       "channel": "latest",
       "command": "lavish-axi",
-      "group": "agents",
       "installer": "npm",
       "name": "Lavish AXI",
       "package": "lavish-axi"
@@ -369,7 +336,6 @@
     {
       "channel": "latest",
       "command": "gh-axi",
-      "group": "agents",
       "installer": "npm",
       "name": "GitHub AXI",
       "package": "gh-axi"
@@ -377,7 +343,6 @@
     {
       "channel": "latest",
       "command": "chrome-devtools-axi",
-      "group": "agents",
       "installer": "npm",
       "name": "Chrome DevTools AXI",
       "package": "chrome-devtools-axi"
@@ -385,7 +350,6 @@
     {
       "channel": "latest",
       "command": "tasks-axi",
-      "group": "agents",
       "installer": "npm",
       "name": "Tasks AXI",
       "package": "tasks-axi"
@@ -393,7 +357,6 @@
     {
       "channel": "latest",
       "command": "quota-axi",
-      "group": "agents",
       "installer": "npm",
       "name": "Quota AXI",
       "package": "quota-axi"
@@ -401,7 +364,6 @@
     {
       "channel": "latest",
       "command": "typescript-language-server",
-      "group": "agents",
       "installer": "npm",
       "name": "TypeScript language server",
       "package": "typescript-language-server"
@@ -409,7 +371,6 @@
     {
       "channel": "latest",
       "command": "herdr",
-      "group": "agents",
       "installer": "herdr-native",
       "name": "Herdr",
       "update": [
@@ -420,14 +381,12 @@
     {
       "channel": "latest",
       "command": "treehouse",
-      "group": "agents",
       "installer": "treehouse-native",
       "name": "Treehouse"
     },
     {
       "channel": "latest",
       "command": "no-mistakes",
-      "group": "agents",
       "installer": "no-mistakes-native",
       "name": "no-mistakes",
       "update": [
@@ -438,7 +397,6 @@
     {
       "channel": "latest",
       "command": "agent",
-      "group": "agents",
       "installer": "cursor-native",
       "name": "Cursor CLI",
       "update": [
@@ -449,7 +407,6 @@
     {
       "channel": "latest",
       "command": "grok",
-      "group": "agents",
       "installer": "grok-native",
       "name": "Grok Build",
       "update": [
@@ -461,7 +418,6 @@
       "commands": [
         "typos"
       ],
-      "group": "core",
       "mise": "aqua:crate-ci/typos",
       "name": "typos",
       "scope": "core",
@@ -472,7 +428,6 @@
       "commands": [
         "hyperfine"
       ],
-      "group": "core",
       "mise": "aqua:sharkdp/hyperfine",
       "name": "hyperfine",
       "scope": "core",
@@ -483,7 +438,6 @@
       "commands": [
         "watchexec"
       ],
-      "group": "core",
       "mise": "aqua:watchexec/watchexec",
       "name": "watchexec",
       "scope": "core",
@@ -494,7 +448,6 @@
       "commands": [
         "vale"
       ],
-      "group": "core",
       "mise": "aqua:errata-ai/vale",
       "name": "vale",
       "scope": "core",
@@ -507,7 +460,6 @@
       ],
       "channel": "0.51.3",
       "command": "ast-grep",
-      "group": "agents",
       "installer": "npm",
       "name": "ast-grep",
       "package": "@ast-grep/cli"
@@ -515,7 +467,6 @@
     {
       "channel": "latest",
       "command": "just",
-      "group": "core",
       "installer": "uv",
       "name": "rust-just",
       "package": "rust-just"
@@ -523,7 +474,6 @@
     {
       "channel": "latest",
       "command": "yt-dlp",
-      "group": "agents",
       "installer": "uv",
       "name": "yt-dlp",
       "package": "yt-dlp"
@@ -538,7 +488,6 @@
         "cmake-genparsers",
         "ctest-to"
       ],
-      "group": "agents",
       "installer": "uv",
       "name": "cmakelang",
       "package": "cmakelang"
@@ -552,7 +501,6 @@
         "pyreverse",
         "symilar"
       ],
-      "group": "agents",
       "installer": "uv",
       "name": "pylint",
       "package": "pylint"
@@ -565,7 +513,6 @@
         "fallow-lsp",
         "fallow-mcp"
       ],
-      "group": "agents",
       "installer": "npm",
       "name": "fallow",
       "package": "fallow"
@@ -573,7 +520,6 @@
     {
       "channel": "4.26.3",
       "command": "gh-dash",
-      "group": "agents",
       "installer": "gh-extension",
       "name": "gh-dash",
       "package": "dlvhdr/gh-dash"

@@ -206,7 +206,6 @@ cat >"${base_checkout}/.agents/tool-versions.json" <<'JSON'
     {
       "channel": "latest",
       "command": "known-cli",
-      "group": "agents",
       "installer": "npm",
       "name": "known-cli",
       "package": "known-cli"
@@ -782,7 +781,7 @@ case_preflight_rollback_and_apply() {
     ' "$plugin_manifest" >/dev/null || fail "plugin membership export failed"
     jq -e '
         [.tools[] | select(.package == "portable-cli")] == [{
-          channel: "latest", command: "portable-cli", group: "agents",
+          channel: "latest", command: "portable-cli",
           installer: "npm", name: "portable-cli", package: "portable-cli"
         }] and
         ([.tools[].command] | index("manual-tool")) == null

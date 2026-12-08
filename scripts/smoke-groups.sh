@@ -1,9 +1,9 @@
 #!/bin/bash
-# Drive public Make commands with these selections: no setting (migrates to
-# required nodes, dev/lint, dev/hooks and work/identity), required nodes
-# only, all groups, single-element exclusions, an unknown path, and an
-# excluded required node. Old DOTFILES_GROUPS settings migrate once. Install,
-# sync, upgrade, status, and agent plans skip by install tree path.
+# Drive public Make commands with these selections: no setting (required
+# nodes only), required nodes only, all groups, stale DOTFILES_GROUPS beside
+# DOTFILES_SELECTION, single-element exclusions, an unknown path, and an
+# excluded required node. Install, sync, upgrade, status, and agent plans
+# skip by install tree path, and zero legacy group references remain.
 set -eu
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -524,11 +524,9 @@ case_tool_install_and_invalids() {
     fi
     echo "[INFO] install: single excluded tool skips by path and Node runs without agents"
 
-    # Invalid selections and old settings fail before any machine change.
+    # Invalid selections fail before any machine change.
     write_env "${cdir}/unknown.env" 'DOTFILES_SELECTION="dev, gaming"'
     write_env "${cdir}/required.env" 'DOTFILES_SELECTION=agents,-cli/files/bat'
-    write_env "${cdir}/old-unknown.env" 'DOTFILES_GROUPS="core, gaming"'
-    write_env "${cdir}/old-no-core.env" 'DOTFILES_GROUPS=agents'
     run_bad_install() {
         local cn="$1"
         HOME="${cdir}/${cn}-home" \
@@ -542,7 +540,7 @@ case_tool_install_and_invalids() {
             >"${cdir}/${cn}.log" 2>&1
     }
     local case_name
-    for case_name in unknown required old-unknown old-no-core; do
+    for case_name in unknown required; do
         mkdir -p "${cdir}/${case_name}-home"
         : >"$calls"
         cp "${cdir}/${case_name}.env" "${cdir}/before.env"
@@ -561,68 +559,183 @@ case_tool_install_and_invalids() {
         "unknown path error omitted the groups command"
     expect_log_file "${cdir}/required.log" '[ERROR] cli/files/bat is required; it cannot be excluded' \
         "excluded required node error is unclear"
-    expect_log_file "${cdir}/old-unknown.log" '[ERROR] Unknown install group "gaming" in DOTFILES_GROUPS' \
-        "unknown old group error is unclear"
-    expect_log_file "${cdir}/old-unknown.log" 'Use: core, agents, desktop' \
-        "unknown old group error omitted valid groups"
-    expect_log_file "${cdir}/old-no-core.log" '[ERROR] DOTFILES_GROUPS must include core' \
-        "old setting without core error is unclear"
     echo "[INFO] install: invalid selections fail before changes"
 }
 
-case_migration() {
-    local cdir="${tmp_dir}/case-migration"
+case_stale_groups_and_no_legacy_refs() {
+    local cdir="${tmp_dir}/case-stale-and-legacy"
     local calls="${cdir}/calls.log"
+    local repo_dir="$DOTFILES_DIR"
     mkdir -p "$cdir"
-    # Each old group setting migrates once, keeps its install steps, and prints
-    # the new selection.
-    local old selection steps case_name name
-    while IFS='|' read -r old selection steps; do
-        case_name="old-${old//,/-}"
-        write_env "${cdir}/${case_name}.env" "DOTFILES_GROUPS=${old}"
-        mkdir -p "${cdir}/${case_name}-home"
-        : >"$calls"
-        HOME="${cdir}/${case_name}-home" \
+
+    # test_no_legacy_group_setting_or_desktop_group_remains
+    "$tree_python" - "$DOTFILES_DIR" <<'PY' || fail "legacy group references remain in runtime files"
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+tracked = subprocess.check_output(
+    ["git", "-C", str(root), "ls-files", "-z"], text=True
+).split("\0")
+
+runtime_files = []
+for rel in tracked:
+    if not rel:
+        continue
+    if rel.startswith("scripts/smoke-"):
+        continue
+    if rel in {
+        "install.sh",
+        "sync-agents.sh",
+        "ssh.sh",
+        "Makefile",
+        "justfile",
+        ".env.example",
+        "config/install-tree.toml",
+        "config/managed-links.tsv",
+        "config/linux-apps.json",
+    } or rel.startswith(("bootstrap.d/", "scripts/install_tree/")) or (
+        rel.startswith("scripts/") and rel.endswith((".sh", ".py"))
+    ) or (rel.startswith(".agents/") and rel.endswith(".json")):
+        runtime_files.append(rel)
+
+forbidden = (
+    "DOTFILES_GROUPS",
+    "DOTFILES_GROUP_NAMES",
+    "group_selected",
+    "old_groups",
+    "selection_migrate",
+    "GROUP_BRANCHES",
+    "OLD_GROUPS",
+    "OLD_SETTING",
+    "DOTFILES_SELECTED_GROUPS",
+)
+
+errors = []
+if (root / "scripts/install_tree/legacy.py").exists():
+    errors.append("scripts/install_tree/legacy.py still exists")
+
+for rel in sorted(runtime_files):
+    text = (root / rel).read_text(encoding="utf-8", errors="replace")
+    for token in forbidden:
+        if token in text:
+            errors.append(f"{rel}: contains legacy symbol {token}")
+
+tools_data = json.loads((root / ".agents/tool-versions.json").read_text(encoding="utf-8"))
+for entry in tools_data.get("tools", []):
+    if "group" in entry:
+        errors.append(f".agents/tool-versions.json: tool {entry.get('name')} still declares legacy group")
+
+if errors:
+    sys.stderr.write("\n".join(errors) + "\n")
+    sys.exit(1)
+PY
+    echo "[INFO] static: zero runtime legacy group settings or migration symbols remain"
+
+    # test_sync_ignores_stale_dotfiles_groups_when_selection_is_set
+    smoke_copy_tree "$base_git" "${cdir}/git"
+    local checkout="${cdir}/git/checkout"
+    local publisher="${cdir}/git/publisher"
+    git -C "$checkout" remote set-url origin "${cdir}/git/remote.git"
+    git -C "$publisher" remote set-url origin "${cdir}/git/remote.git"
+
+    local stale_env="${cdir}/stale.env"
+    local stale_only_env="${cdir}/stale-only.env"
+    local stale_home="${cdir}/stale-home"
+    write_env "$stale_env" 'DOTFILES_SELECTION=' 'DOTFILES_GROUPS=core,agents,desktop'
+    write_env "$stale_only_env" 'DOTFILES_GROUPS=core,agents,desktop'
+    cp "$stale_env" "${cdir}/stale-before.env"
+    cp "$stale_only_env" "${cdir}/stale-only-before.env"
+    seed_node_home "$stale_home"
+    (
+        export HOME="$stale_home" DOTFILES_ENV_FILE="$stale_env"
+        export PATH="${stub_dir}:${SMOKE_BASE_PATH}" DOTFILES_SKIP_SSH=true
+        # shellcheck source=/dev/null
+        source "${DOTFILES_DIR}/install.sh"
+        update_managed_links >/dev/null
+        configure_mise_env_profile >/dev/null
+    )
+
+    run_stale_cmd() {
+        local env_file="$1" recipe="$2" log_file="$3" target_dir="$checkout"
+        [ "$recipe" != status ] || target_dir="$repo_dir"
+        HOME="$stale_home" \
             PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
-            CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
-            GROUPS_TEST_REPO="$DOTFILES_DIR" \
-            DOTFILES_ENV_FILE="${cdir}/${case_name}.env" \
-            DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
+            CALLS_LOG="$calls" GROUPS_CASE=stale \
+            DOTFILES_DIR="$target_dir" \
+            DOTFILES_ENV_FILE="$env_file" \
             DOTFILES_SKIP_SSH=true \
-            "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" install \
-            >"${cdir}/install.log" 2>&1 || {
-            cat "${cdir}/install.log" >&2
-            fail "install with DOTFILES_GROUPS=${old} failed"
-        }
-        expect_log_file "${cdir}/install.log" "[INFO] Migrated DOTFILES_GROUPS=${old} to DOTFILES_SELECTION=${selection}" \
-            "DOTFILES_GROUPS=${old} did not print the migrated selection"
-        [ "$(grep -E '^DOTFILES_(GROUPS|SELECTION)=' "${cdir}/${case_name}.env")" = \
-            "DOTFILES_SELECTION=${selection}" ] ||
-            fail "DOTFILES_GROUPS=${old} did not migrate to ${selection}"
-        for name in $steps; do
-            grep -Fx "step $name" "$calls" >/dev/null ||
-                fail "DOTFILES_GROUPS=${old} lost install step: $name"
-        done
-        cp "${cdir}/${case_name}.env" "${cdir}/before.env"
-        HOME="${cdir}/${case_name}-home" \
-            PATH="${stub_dir}:${SMOKE_BASE_PATH}" \
-            CALLS_LOG="$calls" GROUPS_CASE="$case_name" \
-            GROUPS_TEST_REPO="$DOTFILES_DIR" \
-            DOTFILES_ENV_FILE="${cdir}/${case_name}.env" \
-            DOTFILES_SCREEN="${DOTFILES_SCREEN:-yes}" \
-            DOTFILES_SKIP_SSH=true \
-            "$MAKE_BIN" --no-print-directory -C "${tmp_dir}/fixture" install \
-            >"${cdir}/install.log" 2>&1 || fail "second install after migration failed"
-        reject_log_file "${cdir}/install.log" 'Migrated' "install migrated DOTFILES_GROUPS=${old} twice"
-        cmp -s "${cdir}/${case_name}.env" "${cdir}/before.env" ||
-            fail "second install rewrote the migrated env file"
-    done <<'CASES'
-core|dev/lint,dev/hooks,work/identity|cli-tools
-core,agents|dev,agents,work/identity|cli-tools node developer-tools agent-config
-core,desktop|editors/vscode,dev/lint,dev/hooks,apps,work/identity|cli-tools fonts macos-apps
-core,agents,desktop|editors/vscode,dev,agents,apps,work/identity|cli-tools node fonts agent-config
-CASES
-    echo "[INFO] install: old group settings migrate once"
+            DOTFILES_VERBOSE=1 \
+            UPDATE_SCRIPT="${repo_dir}/scripts/update-local.sh" \
+            INSTALL_SCRIPT="${repo_dir}/install.sh" \
+            STATE_PLAN="${repo_dir}/scripts/state-plan.sh" \
+            CORE_TOOLS="${stub_dir}/core-tools" \
+            SYNC_AGENTS="${stub_dir}/sync-agents" \
+            AGENT_TOOLS="${stub_dir}/agent-tools" \
+            GUI_APPS="${stub_dir}/gui-apps" \
+            "$MAKE_BIN" --no-print-directory -C "$repo_dir" "$recipe" \
+            >"$log_file" 2>&1
+    }
+
+    : >"$calls"
+    run_stale_cmd "$stale_env" status "${cdir}/status.log" || {
+        cat "${cdir}/status.log" >&2
+        fail "status with DOTFILES_SELECTION= and stale DOTFILES_GROUPS failed"
+    }
+    expect_log_file "${cdir}/status.log" '[SKIP] mcp: MCP (agents/mcp): not selected' \
+        "status did not ignore stale DOTFILES_GROUPS when DOTFILES_SELECTION= is set"
+    expect_log_file "${cdir}/status.log" '[SKIP] apps: Applications (apps): not selected' \
+        "status did not skip apps under DOTFILES_SELECTION="
+    expect_log_file "${cdir}/status.log" "[SKIP] links: ${vscode_settings_target} (editors/vscode/settings): not selected" \
+        "status did not skip desktop editor link under DOTFILES_SELECTION="
+    reject_log_file "${cdir}/status.log" 'Migrated' "status printed legacy migration output"
+    cmp -s "$stale_env" "${cdir}/stale-before.env" || fail "status modified .env"
+
+    : >"$calls"
+    run_stale_cmd "$stale_env" sync "${cdir}/sync.log" || {
+        cat "${cdir}/sync.log" >&2
+        fail "sync with DOTFILES_SELECTION= and stale DOTFILES_GROUPS failed"
+    }
+    expect_log_file "${cdir}/sync.log" '[RESULT] PASS' "sync with stale DOTFILES_GROUPS did not pass"
+    reject_log_file "${cdir}/sync.log" 'Migrated' "sync printed legacy migration output"
+    if grep -vE '^(core-tools plan|sync-agents --quiet state-plan|agent-tools plan|gui-apps plan)$' "$calls"; then
+        fail "sync ran an unselected adapter from stale DOTFILES_GROUPS"
+    fi
+    cmp -s "$stale_env" "${cdir}/stale-before.env" || fail "sync modified .env"
+
+    git -C "$publisher" commit --quiet --allow-empty -m "test: stale groups upgrade"
+    git -C "$publisher" push --quiet
+    : >"$calls"
+    run_stale_cmd "$stale_env" upgrade "${cdir}/upgrade.log" || {
+        cat "${cdir}/upgrade.log" >&2
+        fail "upgrade with DOTFILES_SELECTION= and stale DOTFILES_GROUPS failed"
+    }
+    expect_log_file "${cdir}/upgrade.log" '[SKIP] Pi packages (agents/config/pi-packages): not selected' \
+        "upgrade did not ignore stale DOTFILES_GROUPS"
+    expect_log_file "${cdir}/upgrade.log" '[SKIP] apps (apps): not selected' \
+        "upgrade did not skip apps with stale DOTFILES_GROUPS"
+    expect_log_file "${cdir}/upgrade.log" '[RESULT] PASS' "upgrade with stale DOTFILES_GROUPS did not pass"
+    reject_log_file "${cdir}/upgrade.log" 'Migrated' "upgrade printed legacy migration output"
+    if grep -vE '^(core-tools (plan|update)|sync-agents --quiet state-plan|agent-tools (plan|update)|gui-apps plan)$' "$calls"; then
+        fail "upgrade ran an unselected adapter from stale DOTFILES_GROUPS"
+    fi
+    cmp -s "$stale_env" "${cdir}/stale-before.env" || fail "upgrade modified .env"
+
+    # Even without DOTFILES_SELECTION, a stale DOTFILES_GROUPS key is ignored.
+    : >"$calls"
+    run_stale_cmd "$stale_only_env" status "${cdir}/stale-only-status.log" || {
+        cat "${cdir}/stale-only-status.log" >&2
+        fail "status with only stale DOTFILES_GROUPS failed"
+    }
+    expect_log_file "${cdir}/stale-only-status.log" '[SKIP] mcp: MCP (agents/mcp): not selected' \
+        "status acted on stale DOTFILES_GROUPS without DOTFILES_SELECTION"
+    reject_log_file "${cdir}/stale-only-status.log" 'Migrated' \
+        "status migrated stale DOTFILES_GROUPS"
+    cmp -s "$stale_only_env" "${cdir}/stale-only-before.env" ||
+        fail "status rewrote stale-only .env"
+    echo "[INFO] status/sync/upgrade: stale DOTFILES_GROUPS is ignored when DOTFILES_SELECTION governs"
 }
 
 case_sync_and_invalid_selections() {
@@ -790,6 +903,7 @@ case_sync_and_invalid_selections() {
     git -C "$publisher" commit --quiet --allow-empty -m "test: last upstream"
     git -C "$publisher" push --quiet
     write_env "${cdir}/none.env"
+    cp "${cdir}/none.env" "${cdir}/none-before.env"
     : >"$calls"
     run_sync_in none || {
         cat "${cdir}/sync.log" >&2
@@ -798,9 +912,11 @@ case_sync_and_invalid_selections() {
     expect_log_file "${cdir}/sync.log" '[SKIP] Pi packages (agents/config/pi-packages): not selected' \
         "upgrade without a setting did not skip unselected agent paths"
     expect_log_file "${cdir}/sync.log" '[RESULT] PASS' "upgrade without a setting did not pass"
-    expect_log_file "${cdir}/sync.log" '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
-        "upgrade without a setting did not migrate it"
-    echo "[INFO] upgrade: no setting migrates and skips unselected paths"
+    reject_log_file "${cdir}/sync.log" 'Migrated' \
+        "upgrade without a setting printed a legacy migration message"
+    cmp -s "${cdir}/none.env" "${cdir}/none-before.env" ||
+        fail "upgrade without a setting modified the env file"
+    echo "[INFO] upgrade: no setting uses required nodes only and skips unselected paths"
 }
 
 case_single_excluded_and_partial_agents() {
@@ -1071,9 +1187,8 @@ PYWRAP
         export DOTFILES_DIR DOTFILES_ENV_FILE="$cache_env"
         export INSTALL_TREE_PYTHON="${cdir}/python-all-counter"
         export DOTFILES_PLATFORM=linux DOTFILES_SCREEN=yes HAS_SUDO=false
-        unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
-            DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
-            DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
+        unset DOTFILES_SELECTION_CACHE_ENV DOTFILES_SELECTION_CACHE_SIG \
+            DOTFILES_SELECTION_CACHE_VALUE \
             DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_STATES_FILE \
             DOTFILES_RESOLVED_CACHE_ENV
         # shellcheck source=scripts/groups.sh
@@ -1121,7 +1236,7 @@ PYWRAP
 smoke_parallel_init "${tmp_dir}/parallel" 6
 smoke_parallel_add "install-and-doctor" case_install_and_doctor
 smoke_parallel_add "tool-install-and-invalids" case_tool_install_and_invalids
-smoke_parallel_add "migration" case_migration
+smoke_parallel_add "stale-groups-and-no-legacy-refs" case_stale_groups_and_no_legacy_refs
 smoke_parallel_add "sync-and-invalids" case_sync_and_invalid_selections
 smoke_parallel_add "single-excluded-and-partial" case_single_excluded_and_partial_agents
 smoke_parallel_add "cache-and-git-isolation" case_cache_and_git_isolation

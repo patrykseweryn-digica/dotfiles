@@ -143,7 +143,7 @@ echo "[INFO] Linux: a former mise npm Codex is replaced"
 printf 'DOTFILES_SELECTION=editors,dev,agents,apps,work\n' >"$task_dir/all-groups.env"
 manifest="$task_dir/tools.json"
 printf '%s\n' '{"tools":[{"name":"Codex","command":"codex",' \
-    '"installer":"codex-native","channel":"latest","group":"agents"}]}' \
+    '"installer":"codex-native","channel":"latest"}]}' \
     >"$manifest"
 codex_plan() {
     env AGENT_TOOL_VERSIONS="$manifest" PATH="$1" \

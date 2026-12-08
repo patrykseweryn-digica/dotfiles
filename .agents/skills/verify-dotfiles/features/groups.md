@@ -15,8 +15,8 @@ report skipped elements with `<path>` and their reason.
   `-<path>` for an exclusion. `.env.example` omits `DOTFILES_SELECTION=`:
   a missing key triggers first-install choice, while a present empty
   `DOTFILES_SELECTION=` installs required nodes only.
-- `first-install`: when `install` runs without a `DOTFILES_SELECTION` (or
-  legacy `DOTFILES_GROUPS`) key, on an interactive terminal it runs
+- `first-install`: when `install` runs without a `DOTFILES_SELECTION` key,
+  on an interactive terminal it runs
   `scripts/install-tree.py pick --first-install` (exit `0` writes the
   normalized selection and installs; exit `2` writes nothing and exits `1`;
   exit `1` on `InvalidTree`/`PickerUnavailable` writes nothing and exits `1`).
@@ -28,16 +28,8 @@ report skipped elements with `<path>` and their reason.
   elements added later. An exclusion removes a descendant. The most
   specific path wins. Required nodes are always selected, cannot be
   excluded, and are never stored. A branch whose elements are all required
-  counts as required.
-- `old groups`: core is always selected; `agents` when an element below
-  `agents` is selected; `desktop` when an element below `editors/vscode`
-  or `apps` is selected.
-- `migration`: without `DOTFILES_SELECTION`, the old `DOTFILES_GROUPS`
-  setting is translated: `core` or none -> `dev/lint,dev/hooks`; `agents`
-  -> `agents,dev`; `desktop` -> `editors/vscode,apps`; every old setting
-  also `work/identity`. `install`, `sync`, `enable` and `disable` write it
-  once and print `[INFO] Migrated ... to DOTFILES_SELECTION=...`.
-  `groups` and `status` translate it without writing.
+  counts as required. Stale `DOTFILES_GROUPS` keys in `.env` are ignored;
+  only `DOTFILES_SELECTION` governs every command.
 - `commands`: `just groups` shows the tree: marks ✓ ○ ~ !, "n of m" per
   branch, and a reason for skipped nodes (`needs a screen`, `needs sudo`,
   `macOS only`, `Linux only`, `requires <path>`). It expands a branch only
@@ -58,8 +50,8 @@ report skipped elements with `<path>` and their reason.
   with exit `1` and `[ERROR]` (`PickerUnavailable`). `enable` of a path
   that is already selected prints one `[INFO]` line and still runs install.
 - `validation` rejects an unknown path, a path both selected and excluded,
-  an excluded required node, or an invalid old setting before any change:
-  before install steps, the sync fetch, status planning and env writes.
+  or an excluded required node before any change: before install steps, the
+  sync fetch, status planning and env writes.
 - `facts`: `screen` means an installed graphical session
   (`/usr/share/xsessions` or `/usr/share/wayland-sessions`), ignoring SSH
   session env vars; macOS always has one. `sudo` uses `HAS_SUDO` or
@@ -197,12 +189,18 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   installing or updating `gnhf`, while keeping sibling tools. Excluding
   individual agent categories must skip only those categories and phases by
   install tree path. Non-interactive install without a setting writes
-  `DOTFILES_SELECTION=` (required nodes only); sync without a setting writes
-  the migrated selection. Each old setting (`core`, `core,agents`,
-  `core,desktop`, all three) must migrate as listed, keep its install steps,
-  and migrate only once. Invalid old settings must fail. Status without a
-  setting in a HOME with all groups installed must print one `groups` path
-  notice per installed unselected link path and pass.
+  `DOTFILES_SELECTION=` (required nodes only); `status`, `sync`, and
+  `upgrade` without a setting use required nodes only without modifying
+  `.env`. Stale legacy keys
+  (`test_sync_ignores_stale_dotfiles_groups_when_selection_is_set`): when
+  `.env` contains `DOTFILES_SELECTION=` beside a stale
+  `DOTFILES_GROUPS=core,agents,desktop`, `status`, `sync`, and `upgrade`
+  follow only `DOTFILES_SELECTION` and leave `.env` unchanged. Static guard
+  (`test_no_legacy_group_setting_or_desktop_group_remains`): zero runtime
+  references to `DOTFILES_GROUPS`, `DOTFILES_GROUP_NAMES`, `group_selected`,
+  or `old_groups` remain in repository scripts and inventories. Status
+  without a setting in a HOME with all groups installed must print one
+  `groups` path notice per installed unselected link path and pass.
   Harness exclusion
   (`test_excluding_codex_harness_skips_codex_config_skills_plugins_and_mcp`):
   with `agents,-agents/harness/codex`, real `sync-agents.sh` under
@@ -220,8 +218,7 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   It also drives `make groups`, `make enable` and `make disable` on a
   fixture env file: branch selection, exclusion, the most specific path,
   conditions and dependencies, in-place writes, tree order, duplicate
-  lines, and invalid commands that leave the file unchanged, also with an
-  old setting waiting for migration.
+  lines, and invalid commands that leave the file unchanged.
   A Python pseudo-terminal drives the full-screen curses picker for
   `enable` and `disable` without a path: expanding branches, toggling a
   child, keeping a required node selected on toggle, showing `[~]`,
@@ -262,11 +259,10 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
 - **Menu.** Run `bash scripts/smoke-menu.sh`. It checks the nine
   top-level rows, "n of m" alignment, the 80-column limit, colors, an
   invalid selection, and Make parity with `just --list`.
-- **Tool groups.** Run `bash scripts/smoke-tool-plan.sh`. It rejects a tool
-  without a group, skips a single excluded core tool (`dev,-dev/lint/shellcheck`)
-  and unselected optional core tools by install tree path, installs
-  required `dev/runtimes/pnpm` completions on required-only machines, and
-  requires `gh` in core.
+- **Tool groups.** Run `bash scripts/smoke-tool-plan.sh`. It skips a single
+  excluded core tool (`dev,-dev/lint/shellcheck`) and unselected optional
+  core tools by install tree path, installs required `dev/runtimes/pnpm`
+  completions on required-only machines, and requires `gh` in core.
 - **Install tree.** Run `bash scripts/smoke-install-tree.sh`. It converts
   the real tree to JSON and checks the pstack skill paths. Then it runs
   `check`, `generate links --check`, and `generate brewfile --check` on

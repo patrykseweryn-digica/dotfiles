@@ -431,10 +431,8 @@ main() {
         export PATH="${HOME}/.local/bin:${PATH}"
     fi
     # On first install (missing DOTFILES_SELECTION), choose a selection before
-    # any machine change. Reject an invalid selection and migrate any old
-    # group setting once.
+    # any machine change.
     selection_first_install || return 1
-    selection_migrate || return 1
     if ! paths_cache_valid; then
         DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
         unset DOTFILES_RESOLVED_CACHE_ENV
@@ -450,7 +448,6 @@ main() {
     echo "[INFO] Sudo available: ${HAS_SUDO}"
     echo "[INFO] Install directory: ${INSTALL_DIR}"
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
-    echo "[INFO] Install groups: ${DOTFILES_SELECTED_GROUPS}"
     RUN_STEP_RESULTS=()
 
     # Install tools. Required steps abort; optional failures are summarized.

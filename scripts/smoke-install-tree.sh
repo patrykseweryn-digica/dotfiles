@@ -131,7 +131,8 @@ case_checkout_checks() {
         --selection 'agents,-agents/tools/gnhf' --env-file fixture.env \
         >"${work}/resolved.json"
     jq -e --slurpfile tree "${work}/tree.json" '
-        .selection == "agents,-agents/tools/gnhf"
+        (keys | sort) == ["facts", "nodes", "selection"]
+        and .selection == "agents,-agents/tools/gnhf"
         and .facts == {screen: false, sudo: false, platform: "linux"}
         and ([.nodes[].path] == [$tree[0].nodes[].path])
         and all(.nodes[];
@@ -239,9 +240,13 @@ case_checkout_checks() {
     expect_resolve_error ghost/path ghost/path
     expect_resolve_error -shell/zsh shell/zsh
 
-    # Every selection-taking command accepts a leading exclusion value.
+    # Every selection-taking command accepts a leading exclusion value,
+    # and legacy --groups is gone.
     install_tree select --selection -agents/tools/gnhf >/dev/null ||
         fail "select must accept a leading exclusion"
+    if install_tree resolve --groups core >/dev/null 2>&1; then
+        fail "resolve must reject removed --groups flag"
+    fi
 
     # test_picker_without_tty_fails_with_picker_unavailable
     local pick_out pick_first_rc=0 pick_first_out pick_bad
@@ -480,7 +485,7 @@ fault_group_tools_links_apps() {
     local fixture drift_out drift_rc
     new_fixture tool-without-node
     edit_json .agents/tool-versions.json \
-        '.tools += [{name: "fixture-tool", scope: "core", group: "core"}]'
+        '.tools += [{name: "fixture-tool", scope: "core"}]'
     expect_error 'tool "fixture-tool" has no tree node'
 
     new_fixture tool-node-without-entry

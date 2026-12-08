@@ -24,11 +24,11 @@ jq -e '
     fail "core inventory is not fully provisioned by mise"
 jq -e '
     def tool($name): .tools[] | select(.name == $name);
-    (tool("gh") | .scope == "core" and .group == "core") and
-    (tool("shellcheck") | .scope == "core" and .group == "core") and
-    (tool("rust-just") | .group == "core" and .installer == "uv") and
-    (tool("pnpm") | .scope == "core" and .group == "agents") and
-    (tool("gnupg") | .group == "core" and .commands == ["gpg"] and
+    (tool("gh") | .scope == "core") and
+    (tool("shellcheck") | .scope == "core") and
+    (tool("rust-just") | .installer == "uv") and
+    (tool("pnpm") | .scope == "core") and
+    (tool("gnupg") | .commands == ["gpg"] and
         .packages.brew == "gnupg" and .packages.apt == "gnupg")
 ' "$INVENTORY" >/dev/null ||
     fail "gh, shellcheck, pnpm and gnupg are not in the tool inventory"
@@ -421,12 +421,6 @@ STUB
         fail "core inventory accepted a custom GitHub source"
     fi
 
-    local missing_group="$cdir/missing-group.json"
-    jq 'del(.tools[0].group)' "$INVENTORY" >"$missing_group"
-    if TOOL_INVENTORY="$missing_group" CORE_TOOLS_OS=Darwin CORE_TOOLS_ARCH=arm64 \
-        "$CORE_TOOLS" plan >/dev/null 2>&1; then
-        fail "core inventory accepted a tool without a group"
-    fi
 }
 
 case_groups_uv_and_bootstrap() {
@@ -434,40 +428,26 @@ case_groups_uv_and_bootstrap() {
     setup_case_home "$cdir"
     : >"$MISE_LOG"
 
-    # A core-scope tool of an unselected group is skipped by name and group.
-    local grouped="$cdir/grouped.json"
-    jq '.tools += [{"commands": ["demo-viewer"], "group": "desktop",
-        "name": "demo-viewer", "scope": "core", "versionPolicy": "latest"}]' \
-        "$INVENTORY" >"$grouped"
     printf 'DOTFILES_SELECTION=\n' >"$cdir/core.env"
     (
         export DOTFILES_ENV_FILE="$cdir/core.env"
         DOTFILES_PLATFORM=linux HAS_SUDO=false \
             smoke_prime_selection_cache "$cdir/core-cache"
-        TOOL_INVENTORY="$grouped" \
-            CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
-            "$CORE_TOOLS" plan >"$cdir/grouped-plan"
-        grep -Fx $'SKIP\ttools\tnone\tdemo-viewer skipped: group desktop is not selected' \
-            "$cdir/grouped-plan" >/dev/null ||
-            fail "core-only plan did not skip a desktop tool by group"
-        grep -F $'gh is available through mise' "$cdir/grouped-plan" \
+        CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
+            "$CORE_TOOLS" plan >"$cdir/core-plan"
+        grep -F $'gh is available through mise' "$cdir/core-plan" \
             >/dev/null || fail "core-only plan omitted gh"
         : >"$MISE_LOG"
-        TOOL_INVENTORY="$grouped" \
-            CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
-            MISE_CORE_TOOLS_FILE="$cdir/grouped.toml" \
+        CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
+            MISE_CORE_TOOLS_FILE="$cdir/core.toml" \
             ZSH_COMPLETION_DIR="$cdir/core-zfunc" \
             "$CORE_TOOLS" install >/dev/null
-        if grep -F demo-viewer "$MISE_LOG" "$cdir/grouped.toml"; then
-            fail "core-only install provisioned a desktop tool"
-        fi
-        grep -Fx '"gh" = "latest"' "$cdir/grouped.toml" \
+        grep -Fx '"gh" = "latest"' "$cdir/core.toml" \
             >/dev/null || fail "core-only install omitted gh"
         grep -Fx 'uv tool install rust-just' "$MISE_LOG" >/dev/null ||
             fail "core-only install omitted latest just through uv"
         : >"$MISE_LOG"
-        TOOL_INVENTORY="$grouped" \
-            CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=x86_64 CORE_TOOLS_HAS_SUDO=false \
+        CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=x86_64 CORE_TOOLS_HAS_SUDO=false \
             "$CORE_TOOLS" update >/dev/null
         grep -Fx 'uv tool install --upgrade rust-just' "$MISE_LOG" >/dev/null ||
             fail "core-only update did not upgrade just through uv"
@@ -483,8 +463,7 @@ case_groups_uv_and_bootstrap() {
                 '{install_prefix: $prefix, install_layout: $layout}' >"$uv_receipt"
         }
         run_core_uv_update() {
-            TOOL_INVENTORY="$grouped" \
-                CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=x86_64 CORE_TOOLS_HAS_SUDO=false \
+            CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=x86_64 CORE_TOOLS_HAS_SUDO=false \
                 "$CORE_TOOLS" "$@" >"$cdir/uv-update.log" 2>&1
         }
         write_uv_receipt "$HOME/.local/bin" flat
@@ -528,7 +507,7 @@ case_groups_uv_and_bootstrap() {
         local action
         for action in install update; do
             DOTFILES_RUNNER=make UV_EXIT_CODE=29 \
-                TOOL_INVENTORY="$grouped" CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=x86_64 \
+                CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=x86_64 \
                 CORE_TOOLS_HAS_SUDO=false "$CORE_TOOLS" "$action" >/dev/null
         done
         if grep -F rust-just "$MISE_LOG"; then
@@ -537,9 +516,9 @@ case_groups_uv_and_bootstrap() {
         [ -f "$cdir/core-zfunc/_gh" ] && [ -f "$cdir/core-zfunc/_pnpm" ] ||
             fail "required-only install omitted gh or pnpm completions"
         grep -Fx $'SKIP\ttools\tnone\tshellcheck (dev/lint/shellcheck): not selected' \
-            "$cdir/grouped-plan" >/dev/null ||
+            "$cdir/core-plan" >/dev/null ||
             fail "required-only plan did not skip dev/lint/shellcheck by install tree path"
-        if grep -F '"shellcheck"' "$cdir/grouped.toml"; then
+        if grep -F '"shellcheck"' "$cdir/core.toml"; then
             fail "required-only install provisioned optional dev/lint/shellcheck"
         fi
     )
@@ -562,10 +541,6 @@ case_groups_uv_and_bootstrap() {
     fi
     grep -Fx '"shfmt" = "latest"' "$cdir/no-shellcheck.toml" >/dev/null ||
         fail "sibling core tool shfmt was dropped by single exclusion"
-    TOOL_INVENTORY="$grouped" \
-        CORE_TOOLS_OS=Linux CORE_TOOLS_ARCH=arm64 CORE_TOOLS_HAS_SUDO=false \
-        "$CORE_TOOLS" plan | grep -F 'demo-viewer is available through mise' \
-        >/dev/null || fail "plan with all groups skipped a desktop tool"
 
     if CORE_TOOLS_OS=Plan9 CORE_TOOLS_ARCH=arm64 \
         "$CORE_TOOLS" plan >/dev/null 2>&1; then

@@ -132,15 +132,21 @@ def self_check() -> list[str]:
     if not check_public_imports(
         "from install_tree.contract import Public\n",
         "<probe:submodule>",
-        allowed_modules={"install_tree", "install_tree.legacy"},
+        allowed_modules={"install_tree"},
     ):
         errors.append("self-check failed: contract submodule import was not rejected")
-    if check_public_imports(
+    if not check_public_imports(
         "from install_tree.legacy import Public\n",
         "<probe:legacy>",
-        allowed_modules={"install_tree", "install_tree.legacy"},
+        allowed_modules={"install_tree"},
     ):
-        errors.append("self-check failed: legacy bridge import was rejected")
+        errors.append("self-check failed: legacy bridge import was not rejected")
+    if check_public_imports(
+        "from install_tree import load_tree\n",
+        "<probe:public>",
+        allowed_modules={"install_tree"},
+    ):
+        errors.append("self-check failed: public contract import was rejected")
     return errors
 
 
@@ -154,7 +160,7 @@ def main() -> None:
         check_public_imports(
             cli.read_text(),
             str(cli.relative_to(ROOT)),
-            allowed_modules={"install_tree", "install_tree.legacy"},
+            allowed_modules={"install_tree"},
         )
     )
     for path in sorted(PACKAGE_DIR.glob("*.py")):

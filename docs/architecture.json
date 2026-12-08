@@ -4,9 +4,15 @@
     "macOS"
   ],
   "install_groups": [
-    "core",
+    "shell",
+    "git",
+    "ssh",
+    "cli",
+    "editors",
+    "dev",
     "agents",
-    "desktop"
+    "apps",
+    "work"
   ],
   "commands": {
     "install": [
@@ -306,8 +312,12 @@
       ],
       "inventory": {
         "tools_by_group": {
-          "agents": 26,
-          "core": 28
+          "agents": 18,
+          "cli": 14,
+          "dev": 14,
+          "editors": 1,
+          "git": 5,
+          "shell": 2
         },
         "tools": [
           {
@@ -372,7 +382,7 @@
           },
           {
             "name": "TypeScript language server",
-            "group": "agents"
+            "group": "dev"
           },
           {
             "name": "acpx",
@@ -380,51 +390,51 @@
           },
           {
             "name": "ast-grep",
-            "group": "agents"
+            "group": "dev"
           },
           {
             "name": "bat",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "carapace",
-            "group": "core"
+            "group": "shell"
           },
           {
             "name": "cmakelang",
-            "group": "agents"
+            "group": "dev"
           },
           {
             "name": "delta",
-            "group": "core"
+            "group": "git"
           },
           {
             "name": "eza",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "fallow",
-            "group": "agents"
+            "group": "dev"
           },
           {
             "name": "fd",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "fzf",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "gh",
-            "group": "core"
+            "group": "git"
           },
           {
             "name": "gh-dash",
-            "group": "agents"
+            "group": "git"
           },
           {
             "name": "git-lfs",
-            "group": "core"
+            "group": "git"
           },
           {
             "name": "gnhf",
@@ -432,27 +442,27 @@
           },
           {
             "name": "gnupg",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "hadolint",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "hyperfine",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "jq",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "lazygit",
-            "group": "core"
+            "group": "git"
           },
           {
             "name": "neovim",
-            "group": "core"
+            "group": "editors"
           },
           {
             "name": "no-mistakes",
@@ -460,71 +470,71 @@
           },
           {
             "name": "pipx",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "pnpm",
-            "group": "agents"
+            "group": "dev"
           },
           {
             "name": "pre-commit",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "prek",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "pylint",
-            "group": "agents"
+            "group": "dev"
           },
           {
             "name": "ripgrep",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "rust-just",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "shellcheck",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "shfmt",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "tealdeer",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "tmux",
-            "group": "core"
+            "group": "shell"
           },
           {
             "name": "typos",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "vale",
-            "group": "core"
+            "group": "dev"
           },
           {
             "name": "watchexec",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "xclip",
-            "group": "core"
+            "group": "cli"
           },
           {
             "name": "yt-dlp",
-            "group": "agents"
+            "group": "cli"
           },
           {
             "name": "zoxide",
-            "group": "core"
+            "group": "cli"
           }
         ],
         "node": {

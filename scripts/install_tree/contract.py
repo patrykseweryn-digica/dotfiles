@@ -195,10 +195,6 @@ class InvalidSelection(Exception):  # noqa: N818 - fixed public contract
         return self.message
 
 
-class UnknownInstallPath(InvalidSelection):
-    """Internal legacy error type until issue #115 removes the bridge."""
-
-
 @dataclass
 class PickerUnavailable(Exception):  # noqa: N818 - fixed public contract
     reason: str
@@ -622,17 +618,14 @@ def _typed_node(node: _RawNode) -> InstallNode:
     )
 
 
-def load_tree_parts(
-    root: Path, *, check_inventories: bool
-) -> tuple[list[_RawNode], InstallTree]:
-    """Internal legacy bridge until issue #115 removes raw nodes."""
+def load_tree(root: Path, *, check_inventories: bool = True) -> InstallTree:
     raw_nodes, errors = _build_tree(root)
     if check_inventories:
         errors += _check_tree(root, raw_nodes)
     if errors:
         raise InvalidTree(tuple(f"{_TREE}: {error}" for error in errors))
     nodes = tuple(_typed_node(node) for node in raw_nodes)
-    return raw_nodes, _LoadedTree(
+    return _LoadedTree(
         nodes=nodes,
         by_path=MappingProxyType({node.path: node for node in nodes}),
         system_packages=MappingProxyType(_read_system_packages(root)),
@@ -640,13 +633,8 @@ def load_tree_parts(
     )
 
 
-def load_tree(root: Path) -> InstallTree:
-    _, tree = load_tree_parts(root, check_inventories=True)
-    return tree
-
-
 class TreeResolver:
-    """Internal legacy bridge until issue #115 removes resolver access."""
+    """Internal resolver core shared by contract and picker."""
 
     def __init__(self, tree: InstallTree, entries: Mapping[InstallPath, bool]):
         self.tree = tree
@@ -756,7 +744,7 @@ def parse_selection(tree: InstallTree, raw: str, env_file: str) -> Selection:
         include = not word.startswith("-")
         path = InstallPath(word.removeprefix("-"))
         if path not in tree.by_path:
-            raise UnknownInstallPath(f'Unknown install tree path "{path}" in {where}')
+            raise InvalidSelection(f'Unknown install tree path "{path}" in {where}')
         if entries.get(path, include) != include:
             raise InvalidSelection(f'"{path}" is both selected and excluded in {where}')
         if not include and resolver.required(path):
@@ -775,7 +763,7 @@ def change_selection(
 ) -> Selection:
     resolver = TreeResolver(tree, selection.entries)
     if path not in tree.by_path:
-        raise UnknownInstallPath(f'Unknown install tree path "{path}"')
+        raise InvalidSelection(f'Unknown install tree path "{path}"')
     if action is SelectionAction.DISABLE and resolver.required(path):
         raise InvalidSelection(f"{path} is required; it cannot be disabled")
     entries = {
@@ -884,18 +872,7 @@ def _admin_command(
 def resolve_tree(
     tree: InstallTree, selection: Selection, facts: MachineFacts
 ) -> ResolvedTree:
-    return resolve_tree_with(
-        tree, selection, facts, TreeResolver(tree, selection.entries)
-    )
-
-
-def resolve_tree_with(
-    tree: InstallTree,
-    selection: Selection,
-    facts: MachineFacts,
-    resolver: TreeResolver,
-) -> ResolvedTree:
-    """Internal legacy bridge that reuses an existing resolver."""
+    resolver = TreeResolver(tree, selection.entries)
     nodes = []
     for node in tree.nodes:
         chosen, total = resolver.count(node.path)

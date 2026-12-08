@@ -169,7 +169,7 @@ reject_log_file() {
 }
 
 group_lines_of() {
-    grep -E '^[[:space:]]*(export[[:space:]]+)?DOTFILES_(GROUPS|SELECTION)=' "$1"
+    grep -E '^[[:space:]]*(export[[:space:]]+)?DOTFILES_SELECTION=' "$1"
 }
 
 expect_row_in() {
@@ -224,7 +224,7 @@ case_groups_show_and_rules() {
     mkdir -p "$home"
     : >"$calls"
 
-    # Without a setting, groups shows the translated selection and writes nothing.
+    # Without a setting, groups shows required nodes only and writes nothing.
     write_env "$group_env"
     cp "$group_env" "${cdir}/before.env"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" groups ||
@@ -232,13 +232,13 @@ case_groups_show_and_rules() {
     expect_log_file "$log" 'Install tree - ' "make groups printed no title"
     local row
     for row in '✓ shell +[0-9]+ of [0-9]+ +required' '○ agents +0 of [0-9]+ +AI agents' \
-        '○ apps +0 of [0-9]+ +Applications' '✓   work/identity +Employer.*'; do
+        '○ apps +0 of [0-9]+ +Applications' '○ work +0 of [0-9]+ +Employer'; do
         expect_row_in "$log" "$row" "no setting"
     done
-    expect_log_file "$log" '[INFO] no DOTFILES_GROUPS setting migrates on the next install or sync to:' \
-        "make groups did not announce the migration"
+    reject_log_file "$log" 'migrates on the next install or sync' \
+        "make groups printed a legacy migration notice"
     cmp -s "$group_env" "${cdir}/before.env" || fail "make groups wrote the env file"
-    echo "[INFO] groups: the tree shows the translated old setting"
+    echo "[INFO] groups: no setting shows required nodes only"
 
     # Selection rules: a branch selects its descendants, an exclusion removes
     # one, and the most specific path wins.
@@ -284,22 +284,21 @@ case_enable_disable_cli() {
     local log="${cdir}/group.log"
     mkdir -p "$home"
 
-    # The first old group line keeps its position; other lines stay unchanged.
-    printf '%s\n' 'EMAIL=test@example.com' '# Install groups' 'DOTFILES_GROUPS=' \
+    # The first selection line keeps its position; other lines stay unchanged.
+    printf '%s\n' 'EMAIL=test@example.com' '# Install groups' 'DOTFILES_SELECTION=' \
         'WORK_EMAIL=work@example.com' 'EDITOR=vim' >"$group_env"
     : >"$calls"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" enable path=agents || {
         cat "$log" >&2
         fail "make enable agents failed"
     }
-    [ "$(sed -n 3p "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,work/identity' ] ||
-        fail "make enable agents did not migrate and replace the setting in place"
+    [ "$(sed -n 3p "$group_env")" = 'DOTFILES_SELECTION=agents' ] ||
+        fail "make enable agents did not replace the setting in place"
     [ "$(sed -n '1,2p;4,5p' "$group_env")" = "$(printf '%s\n' \
         'EMAIL=test@example.com' '# Install groups' \
         'WORK_EMAIL=work@example.com' 'EDITOR=vim')" ] ||
         fail "make enable changed other env lines"
-    expect_log_file "$log" '[INFO] Migrated no DOTFILES_GROUPS setting to DOTFILES_SELECTION=dev/lint,dev/hooks,work/identity' \
-        "make enable did not print the migration"
+    reject_log_file "$log" 'Migrated' "make enable printed a legacy migration message"
     grep -Fx 'step agent-config' "$calls" >/dev/null ||
         fail "make enable agents did not install the agents group"
     grep -Fx 'step macos-apps' "$calls" >/dev/null &&
@@ -309,7 +308,7 @@ case_enable_disable_cli() {
     : >"$calls"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" enable path=apps ||
         fail "make enable apps failed"
-    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
+    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=agents,apps' ] ||
         fail "make enable apps did not keep the tree order"
     grep -Fx 'step macos-apps' "$calls" >/dev/null ||
         fail "make enable apps did not install the apps group"
@@ -319,26 +318,26 @@ case_enable_disable_cli() {
         fail "enabling a selected path failed"
     expect_log_file "$log" '[INFO] agents is already selected' \
         "make enable did not report a selected path"
-    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
+    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=agents,apps' ] ||
         fail "enabling a selected path changed the setting"
     echo "[INFO] enable: a second path keeps tree order"
 
     : >"$calls"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" disable path=agents/mcp/exa ||
         fail "make disable of an element failed"
-    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,-agents/mcp/exa,apps,work/identity' ] ||
+    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=agents,-agents/mcp/exa,apps' ] ||
         fail "make disable did not exclude one element"
     [ ! -s "$calls" ] || fail "make disable ran an install"
     expect_log_file "$log" 'Installed elements of agents/mcp/exa stay on this machine' \
         "make disable did not say that installed elements stay"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" enable path=agents/mcp ||
         fail "make enable of a subgroup failed"
-    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,agents,apps,work/identity' ] ||
+    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=agents,apps' ] ||
         fail "enabling a subgroup did not drop the exclusion below it"
     : >"$calls"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" disable path=agents ||
         fail "make disable agents failed"
-    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=dev/lint,dev/hooks,apps,work/identity' ] ||
+    [ "$(group_lines_of "$group_env")" = 'DOTFILES_SELECTION=apps' ] ||
         fail "make disable agents did not remove the branch"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" disable path=agents/mcp/exa ||
         fail "disabling an unselected path failed"
@@ -347,7 +346,7 @@ case_enable_disable_cli() {
 
     # An exported duplicate setting collapses into the first line.
     printf '%s\n' 'EMAIL=test@example.com' 'WORK_EMAIL=work@example.com' \
-        'export DOTFILES_SELECTION="apps"' 'DOTFILES_GROUPS=core' 'EDITOR=vim' \
+        'export DOTFILES_SELECTION="apps"' 'EDITOR=vim' \
         'DOTFILES_SELECTION=apps' >"$group_env"
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" disable path=apps ||
         fail "disable with duplicate lines failed"
@@ -385,23 +384,21 @@ case_invalid_group_commands() {
         fail "make disable without a TTY modified .env"
     [ ! -s "$calls" ] || fail "make disable without a TTY ran install"
 
-    # Invalid commands leave the env file and the machine unchanged, also
-    # when an old setting waits for migration.
+    # Invalid commands leave the env file and the machine unchanged.
     local setting args
-    for setting in 'DOTFILES_SELECTION=agents' 'DOTFILES_GROUPS=core,agents'; do
-        write_env "$group_env" "$setting"
-        cp "$group_env" "${cdir}/group-before.env"
-        for args in 'disable path=git' 'disable path=cli/files/bat' \
-            'enable path=gaming' 'disable path=gaming'; do
-            : >"$calls"
-            # shellcheck disable=SC2086
-            if run_group_cmd_in "$home" "$group_env" "$calls" "$log" $args; then
-                fail "make $args passed"
-            fi
-            cmp -s "$group_env" "${cdir}/group-before.env" ||
-                fail "make $args changed the env file with ${setting}"
-            [ ! -s "$calls" ] || fail "make $args ran an install"
-        done
+    setting='DOTFILES_SELECTION=agents'
+    write_env "$group_env" "$setting"
+    cp "$group_env" "${cdir}/group-before.env"
+    for args in 'disable path=git' 'disable path=cli/files/bat' \
+        'enable path=gaming' 'disable path=gaming'; do
+        : >"$calls"
+        # shellcheck disable=SC2086
+        if run_group_cmd_in "$home" "$group_env" "$calls" "$log" $args; then
+            fail "make $args passed"
+        fi
+        cmp -s "$group_env" "${cdir}/group-before.env" ||
+            fail "make $args changed the env file with ${setting}"
+        [ ! -s "$calls" ] || fail "make $args ran an install"
     done
     run_group_cmd_in "$home" "$group_env" "$calls" "$log" disable path=git || true
     expect_log_file "$log" '[ERROR] git is required; it cannot be disabled' \

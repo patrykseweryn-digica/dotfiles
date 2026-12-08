@@ -44,7 +44,7 @@ tool_platform() {
 }
 
 validate_inventory() {
-    jq_run -e --arg names "$DOTFILES_GROUP_NAMES" '
+    jq_run -e '
         def valid_platforms:
             type == "array" and length > 0 and
             all(.[]; test("^(darwin|linux)-(arm64|x86_64)$"));
@@ -72,7 +72,6 @@ validate_inventory() {
                 (startswith("/") | not) and
                 (split("/") | index("..") == null))));
         (.tools | type == "array" and length > 0) and
-        all(.tools[]; '"$GROUP_VALID_JQ"') and
         all(.tools[] | select(.scope == "core");
             (.name | command_name) and
             (.commands | type == "array" and length > 0 and
@@ -115,7 +114,6 @@ validate_inventory() {
 system_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" \
         --argjson resolved "$DOTFILES_RESOLVED_JSON" '
         '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "system") |
@@ -138,7 +136,6 @@ system_tool_rows() {
 mise_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" \
         --argjson resolved "$DOTFILES_RESOLVED_JSON" '
         '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core") |
@@ -154,7 +151,6 @@ write_mise_config() {
     mkdir -p "$(dirname "$MISE_CORE_TOOLS_FILE")"
     candidate=$(mktemp "${MISE_CORE_TOOLS_FILE}.XXXXXX") || return 1
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" \
         --argjson resolved "$DOTFILES_RESOLVED_JSON" '
         '"$TOOL_TREE_JQ"'
         (["[tools]"] + [
@@ -319,7 +315,6 @@ mise_command_available() {
 completion_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" \
         --argjson resolved "$DOTFILES_RESOLVED_JSON" '
         '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core" and has("zshCompletion")) |
@@ -513,18 +508,17 @@ run_system_tools() {
     [ "$failed" = false ]
 }
 
-# Print name, install tree path, reason, and legacy group for skipped tools.
+# Print name, install tree path, and reason for skipped tools.
 skipped_tool_rows() {
     local platform="$1"
     jq_run -r --arg platform "$platform" \
-        --arg groups "$DOTFILES_SELECTED_GROUPS" \
         --argjson resolved "$DOTFILES_RESOLVED_JSON" '
         '"$TOOL_TREE_JQ"'
         .tools[] | select(.scope == "core" or .scope == "system") |
         if .scope == "system" and tool_node != null and
             tool_node.state == "condition_unmet" and
             tool_node.admin_command == null then
-            [.name, tool_node.path, tool_node.reason, .group] | @tsv
+            [.name, tool_node.path, tool_node.reason] | @tsv
         else
             select(((.platforms // ["darwin-arm64", "darwin-x86_64",
                 "linux-arm64", "linux-x86_64"]) | index($platform)) != null) |
@@ -533,40 +527,31 @@ skipped_tool_rows() {
                   tool_node.state == "condition_unmet" and
                   tool_node.admin_command != null) | not)) |
             [.name, (tool_node.path // "-"),
-             (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
-             .group] | @tsv
+             (if (tool_node.reason // "") != "" then tool_node.reason else "-" end)] | @tsv
         end
     ' "$TOOL_INVENTORY"
 }
 
 log_skipped_tools() {
-    local platform="$1" name node_path reason group
-    while IFS=$'\t' read -r name node_path reason group; do
+    local platform="$1" name node_path reason
+    while IFS=$'\t' read -r name node_path reason; do
         [ -n "$name" ] || continue
-        if [ "$node_path" != - ]; then
-            [ "$reason" != - ] || reason="not selected"
-            printf '[SKIP] %s (%s): %s\n' "$name" "$node_path" "$reason"
-        else
-            printf '[SKIP] %s: %s\n' "$name" "$(group_skip_reason "$group")"
-        fi
+        [ "$reason" != - ] || reason="not selected"
+        printf '[SKIP] %s (%s): %s\n' "$name" "$node_path" "$reason"
     done < <(skipped_tool_rows "$platform")
 }
 
 show_plan() {
-    local platform="$1" name source command_name status group outdated
+    local platform="$1" name source command_name status outdated
     local node_path reason
     local commands apt dnf pacman brew requires
     load_mise_plan_cache
     MISE_PLAN_AVAILABLE_CMDS=$'\n'
-    while IFS=$'\t' read -r name node_path reason group; do
+    while IFS=$'\t' read -r name node_path reason; do
         [ -n "$name" ] || continue
-        if [ "$node_path" != - ]; then
-            [ "$reason" != - ] || reason="not selected"
-            printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
-                "$name" "$node_path" "$reason"
-        else
-            group_skip_row tools "$name" "$group"
-        fi
+        [ "$reason" != - ] || reason="not selected"
+        printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
+            "$name" "$node_path" "$reason"
     done < <(skipped_tool_rows "$platform")
     while IFS=$'\t' read -r name source command_name; do
         status=INSTALL

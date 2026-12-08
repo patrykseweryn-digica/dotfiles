@@ -7,7 +7,7 @@ Run the affected recipes after each change; `just test` runs them all.
 - [Tool inventory and updates](tools.md): latest tools without repo rewrites.
 - [Machine check](machine.md): live drift, safe diagnostics and read-only checks.
 - [Install groups](groups.md): per-machine selection of install tree paths, the
-  resolver, migration, and the tree declaration.
+  resolver, picker, and the tree declaration.
 - [Commit hooks](hooks.md): staged-file selection and full-suite coverage.
 - Command menu: run `just` and `make` on an 80-column terminal, with
   `NO_COLOR=1`, piped, and `PATH=/usr/bin:/bin make help` without `just`.

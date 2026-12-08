@@ -8,8 +8,8 @@
   install-tree.py check    Compare the tree with the inventories.
   install-tree.py resolve  Print every node's typed resolution as JSON.
   install-tree.py generate Generate derived artifacts (links, brewfile).
-  install-tree.py select   Validate the selection; print the old groups and
-                           the selection, optionally after enable or disable.
+  install-tree.py select   Validate the selection; print the normalized
+                           selection, optionally after enable or disable.
   install-tree.py show     Print the tree status (tree) or the top-level
                            groups (menu).
   install-tree.py pick     Open the full-screen terminal picker and print
@@ -51,11 +51,6 @@ from install_tree import (
     pick_selection,
     resolve_tree,
 )
-from install_tree.legacy import (
-    LegacyResolverCore,
-    UnknownInstallPath,
-    load_legacy_tree,
-)
 
 # SELECTION RULES
 #   - Selecting a branch selects all its descendants, also future ones.
@@ -66,19 +61,6 @@ from install_tree.legacy import (
 #   - An unknown path, or a path both selected and excluded, is an error.
 
 SETTING = "DOTFILES_SELECTION"
-OLD_SETTING = "DOTFILES_GROUPS"
-OLD_GROUPS = ("core", "agents", "desktop")
-# Old group -> selected paths. Every old setting also selects MIGRATED.
-MIGRATION = {
-    "core": ("dev/lint", "dev/hooks"),
-    "agents": ("agents", "dev"),
-    "desktop": ("editors/vscode", "apps"),
-}
-MIGRATED = ("work/identity",)
-# Old group -> branches. Install and sync still ask for old groups until
-# each step reads its own node: an old group is selected when any element
-# below one of its branches is selected. Core is always selected.
-GROUP_BRANCHES = {"agents": ("agents",), "desktop": ("editors/vscode", "apps")}
 CONDITION_TEXT = {
     Condition.SCREEN: "needs a screen",
     Condition.SUDO: "needs sudo",
@@ -98,79 +80,99 @@ def command(*words):
     return " ".join((os.environ.get("DOTFILES_RUNNER") or "just", *words))
 
 
+def _selection_hint(error):
+    return (
+        f". Run: {command('groups')}"
+        if str(error).startswith("Unknown install tree path ")
+        else ""
+    )
+
+
 def parse_with_hint(tree, text, env_file):
     try:
         return parse_selection(tree, text, env_file)
     except InvalidSelection as error:
-        hint = (
-            f". Run: {command('groups')}"
-            if isinstance(error, UnknownInstallPath)
-            else ""
+        raise SelectionError(f"{error}{_selection_hint(error)}") from None
+
+
+def change_with_hint(tree, selection, action, path):
+    """Return the selection after `enable` or `disable` of one path."""
+    try:
+        return change_selection(
+            tree,
+            selection,
+            SelectionAction(action),
+            InstallPath(path),
         )
-        raise SelectionError(f"{error}{hint}") from None
+    except InvalidSelection as error:
+        raise SelectionError(f"{error}{_selection_hint(error)}") from None
 
 
-def migrate_groups(tree, text, where):
-    """Translate an old group setting into selection entries."""
-    groups = [word for word in re.split(r"[\s,]+", text.strip()) if word]
-    for group in groups:
-        if group not in OLD_GROUPS:
-            raise SelectionError(
-                f'Unknown install group "{group}" in {OLD_SETTING} ({where}). '
-                f"Use: {', '.join(OLD_GROUPS)}"
-            )
-    if groups and "core" not in groups:
-        raise SelectionError(f"{OLD_SETTING} must include core ({where}): {text}")
-    paths = [path for group in groups or ["core"] for path in MIGRATION[group]]
-    return parse_selection(tree, ",".join([*paths, *MIGRATED]), where)
+def node_dict(node):
+    """Serialize one typed InstallNode for `install-tree.py json`."""
+    parent = str(node.path).rpartition("/")[0] or None
+    return {
+        "path": node.path,
+        "parent": parent,
+        "label": node.label,
+        "required": node.required,
+        "branch": node.branch,
+        "conditions": [condition.value for condition in node.conditions],
+        "requires": list(node.requires),
+        "tools": list(node.tools),
+        "links": list(node.links),
+        "casks": list(node.casks),
+        "files": list(node.files),
+        "skill": node.skill,
+        "plugin": node.plugin,
+        "mcp": node.mcp,
+    }
 
 
-class LegacyResolver(LegacyResolverCore):
-    """Adapt legacy commands to the typed resolver until issue #115."""
+def _tree_metadata(tree):
+    """Compute descendant element lists and effective required flags."""
+    elements = {node.path: [] for node in tree.nodes}
+    for node in tree.nodes:
+        if node.branch:
+            continue
+        ancestor = str(node.path).rpartition("/")[0]
+        while ancestor:
+            elements[InstallPath(ancestor)].append(node.path)
+            ancestor = ancestor.rpartition("/")[0]
 
-    def status(self, path):
-        """Return (state, reason): on, off, partial, condition or requires."""
-        resolution = self.resolution(path)
-        state, reason = describe_state(resolution.state)
-        if state == "not_selected":
-            return "off", ""
-        if state == "condition_unmet":
-            return "condition", reason
-        if state == "dependency_unmet":
-            return "requires", reason
-        if resolution.total_elements > resolution.chosen_elements:
-            return "partial", ""
-        return "on", ""
+    required = {}
 
-    # Selection ----------------------------------------------------------
+    def is_required(path):
+        if path in required:
+            return required[path]
+        current = str(path)
+        while current:
+            if tree.by_path[InstallPath(current)].required:
+                required[path] = True
+                return True
+            current = current.rpartition("/")[0]
+        descendants = elements[path]
+        value = bool(descendants) and all(is_required(other) for other in descendants)
+        required[path] = value
+        return value
 
-    def parse(self, text, env_file):
-        return parse_with_hint(self.tree, text, env_file)
+    for node in tree.nodes:
+        is_required(node.path)
+    return elements, required
 
-    def migrate(self, text, where):
-        return migrate_groups(self.tree, text, where)
 
-    def change(self, action, path):
-        """Return the entries after `enable` or `disable` of one path."""
-        try:
-            return change_selection(
-                self.tree,
-                self.selection,
-                SelectionAction(action),
-                InstallPath(path),
-            )
-        except InvalidSelection as error:
-            hint = f". Run: {command('groups')}" if isinstance(
-                error, UnknownInstallPath
-            ) else ""
-            raise SelectionError(f"{error}{hint}") from None
-
-    def old_groups(self):
-        groups = ["core"]
-        for group, branches in GROUP_BRANCHES.items():
-            if any(self.count(branch)[0] for branch in branches):
-                groups.append(group)
-        return groups
+def _node_status(resolution):
+    """Return (state, reason): on, off, partial, condition or requires."""
+    state, reason = describe_state(resolution.state)
+    if state == "not_selected":
+        return "off", ""
+    if state == "condition_unmet":
+        return "condition", reason
+    if state == "dependency_unmet":
+        return "requires", reason
+    if resolution.total_elements > resolution.chosen_elements:
+        return "partial", ""
+    return "on", ""
 
 
 class Styles:
@@ -184,24 +186,24 @@ MARKS = {"on": "✓", "off": "○", "partial": "~", "condition": "!", "requires"
 WIDTH = 79
 
 
-def render_rows(resolver, paths, styles):
+def render_rows(by_path, elements, required, paths, styles):
     """Return aligned rows: mark, path, count and a note, within WIDTH."""
     rows = []
     for path in paths:
-        state, reason = resolver.status(path)
-        depth = path.count("/")
-        if resolver.elements[path]:
-            chosen, total = resolver.count(path)
-            count = f"{chosen} of {total}"
+        resolution = by_path[path]
+        state, reason = _node_status(resolution)
+        depth = str(path).count("/")
+        if elements[path]:
+            count = f"{resolution.chosen_elements} of {resolution.total_elements}"
         else:
             count = ""
         if reason:
             note = reason
-        elif resolver.required(path):
+        elif required[path]:
             note = "required"
         else:
-            note = resolver.nodes[path]["label"]
-        rows.append((state, "  " * depth + path, count, note))
+            note = resolution.node.label
+        rows.append((state, "  " * depth + str(path), count, note))
     name_width = max(len(row[1]) for row in rows)
     count_width = max(len(row[2]) for row in rows)
     lines = []
@@ -217,22 +219,23 @@ def render_rows(resolver, paths, styles):
     return lines
 
 
-def tree_paths(resolver):
+def tree_paths(tree, by_path, elements):
     """Return the paths `groups` shows: top-level groups, and the children
     of each shown branch whose descendants differ in status."""
     shown = []
     children = {}
-    for path in resolver.order:
-        children.setdefault(path.rpartition("/")[0], []).append(path)
+    for node in tree.nodes:
+        parent = str(node.path).rpartition("/")[0]
+        children.setdefault(parent, []).append(node.path)
 
     def mixed(path):
-        below = [*resolver.elements[path], *children.get(path, [])]
-        return len({resolver.status(other) for other in below}) > 1
+        below = [*elements[path], *children.get(str(path), [])]
+        return len({_node_status(by_path[other]) for other in below}) > 1
 
     def visit(path):
         shown.append(path)
         if mixed(path):
-            for child in children[path]:
+            for child in children[str(path)]:
                 visit(child)
 
     for path in children[""]:
@@ -240,20 +243,28 @@ def tree_paths(resolver):
     return shown
 
 
-def show(resolver, view, styles):
-    top = [path for path in resolver.order if "/" not in path]
-    chosen = sum(resolver.count(path)[0] for path in top)
-    total = sum(resolver.count(path)[1] for path in top)
+def show(tree, resolved, view, styles):
+    by_path = {resolution.node.path: resolution for resolution in resolved.nodes}
+    elements, required = _tree_metadata(tree)
+    top = [node.path for node in tree.nodes if "/" not in str(node.path)]
+    chosen = sum(by_path[path].chosen_elements for path in top)
+    total = sum(by_path[path].total_elements for path in top)
     if view == "menu":
         print(
             f"{styles.bold}dotfiles - {chosen} of {total} elements selected{styles.reset}"
         )
-        print("\n".join(render_rows(resolver, top, styles)))
+        print("\n".join(render_rows(by_path, elements, required, top, styles)))
         return
     print(
         f"{styles.bold}Install tree - {chosen} of {total} elements selected{styles.reset}"
     )
-    print("\n".join(render_rows(resolver, tree_paths(resolver), styles)))
+    print(
+        "\n".join(
+            render_rows(
+                by_path, elements, required, tree_paths(tree, by_path, elements), styles
+            )
+        )
+    )
     print(f"\nChange: {command('enable', '<path>')}, {command('disable', '<path>')}")
 
 
@@ -303,17 +314,8 @@ def resolved_payload(resolved):
         if resolution.node.mcp is not None:
             entry["mcp"] = resolution.node.mcp
         nodes.append(entry)
-    chosen_by_path = {
-        resolution.node.path: resolution.chosen_elements
-        for resolution in resolved.nodes
-    }
-    groups = ["core"]
-    for group, branches in GROUP_BRANCHES.items():
-        if any(chosen_by_path.get(branch, 0) for branch in branches):
-            groups.append(group)
     return {
         "selection": resolved.selection.format(),
-        "groups": " ".join(groups),
         "facts": {
             "screen": resolved.facts.screen,
             "sudo": resolved.facts.sudo,
@@ -323,12 +325,9 @@ def resolved_payload(resolved):
     }
 
 
-def resolve(root, raw_selection, env_file, raw_groups=None):
+def resolve(root, raw_selection, env_file):
     tree = load_tree(root)
-    if raw_selection is not None:
-        selection = parse_with_hint(tree, raw_selection, env_file)
-    else:
-        selection = migrate_groups(tree, raw_groups or "", env_file)
+    selection = parse_with_hint(tree, raw_selection, env_file)
     return resolve_tree(tree, selection, MachineFacts.detect(os.environ))
 
 
@@ -340,7 +339,7 @@ ARTIFACT_FILES = {
 
 def run_generate(root, kind_name, check):
     kind = ArtifactKind(kind_name)
-    _, tree = load_legacy_tree(root, check_inventories=False)
+    tree = load_tree(root, check_inventories=False)
     expected = generate_artifact(kind, root, tree)
     if not check:
         sys.stdout.write(expected)
@@ -563,9 +562,7 @@ def main():
     commands.add_parser("json", parents=[root])
     commands.add_parser("check", parents=[root])
     selection = argparse.ArgumentParser(add_help=False, parents=[root])
-    setting = selection.add_mutually_exclusive_group(required=True)
-    setting.add_argument("--selection", help=f"the {SETTING} value")
-    setting.add_argument("--groups", help=f"an old {OLD_SETTING} value to migrate")
+    selection.add_argument("--selection", required=True, help=f"the {SETTING} value")
     selection.add_argument("--env-file", default="the env file", help="for errors")
     commands.add_parser("resolve", parents=[selection])
     pick_parser = commands.add_parser("pick", parents=[root])
@@ -618,9 +615,7 @@ def main():
     if args.command == "resolve":
         try:
             json.dump(
-                resolved_payload(
-                    resolve(args.root, args.selection, args.env_file, args.groups)
-                ),
+                resolved_payload(resolve(args.root, args.selection, args.env_file)),
                 sys.stdout,
                 indent=2,
             )
@@ -655,34 +650,31 @@ def main():
         return
 
     try:
-        nodes, tree = load_legacy_tree(
+        tree = load_tree(
             args.root, check_inventories=args.command in ("json", "check")
         )
     except InvalidTree as error:
         sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
     if args.command == "json":
-        json.dump({"nodes": nodes}, sys.stdout, indent=2)
+        json.dump(
+            {"nodes": [node_dict(node) for node in tree.nodes]}, sys.stdout, indent=2
+        )
         print()
     if args.command in ("json", "check"):
         return
-    facts = MachineFacts.detect(os.environ) if args.command == "show" else None
-    resolver = LegacyResolver(nodes, tree, facts)
     try:
-        if args.selection is not None:
-            selection = resolver.parse(args.selection, args.env_file)
-        else:
-            selection = resolver.migrate(args.groups, args.env_file)
-        resolver.load(selection)
+        selection = parse_with_hint(tree, args.selection, args.env_file)
         if args.command == "select":
-            print(f"groups\t{' '.join(resolver.old_groups())}")
-            print(f"before\t{resolver.selection.format()}")
+            print(f"before\t{selection.format()}")
             if args.enable or args.disable:
                 action = "enable" if args.enable else "disable"
-                resolver.load(resolver.change(action, args.enable or args.disable))
-                print(f"groups\t{' '.join(resolver.old_groups())}")
-            print(f"selection\t{resolver.selection.format()}")
+                selection = change_with_hint(
+                    tree, selection, action, args.enable or args.disable
+                )
+            print(f"selection\t{selection.format()}")
         elif args.command == "show":
-            show(resolver, args.view, Styles(args.color))
+            resolved = resolve_tree(tree, selection, MachineFacts.detect(os.environ))
+            show(tree, resolved, args.view, Styles(args.color))
     except SelectionError as error:
         sys.exit(f"[ERROR] {error}")
 

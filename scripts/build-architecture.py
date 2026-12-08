@@ -80,23 +80,35 @@ def build_graph():
     plugin_source = ".agents/plugin-manifest.json"
     link_source = "config/managed-links.tsv"
     node_source = "config/mise/config.toml"
-    group_source = "scripts/groups.sh"
+    tree_source = "config/install-tree.toml"
     platform_source = "scripts/state-plan.sh"
-    groups = capture(
-        r'^DOTFILES_GROUP_NAMES="([^"]+)"', read(group_source), group_source
-    ).split()
+    tree_text = read(tree_source)
+    tree_sections = re.split(r'(?m)^\["([^"]+)"\]$', tree_text)
+    ordered_tree_paths = tree_sections[1::2]
+    tree_paths = set(ordered_tree_paths)
+    groups = [path for path in ordered_tree_paths if "/" not in path]
+    if not groups:
+        raise ValueError(f"Cannot resolve install groups from {tree_source}")
+    tool_groups = {}
+    for path, body in zip(ordered_tree_paths, tree_sections[2::2], strict=True):
+        match = re.search(r"^tools\s*=\s*\[([^\]]*)\]", body, re.MULTILINE | re.DOTALL)
+        if match:
+            top_group = path.split("/", 1)[0]
+            for tool_name in re.findall(r'"([^"]+)"', match[1]):
+                tool_groups[tool_name] = top_group
     system_cases = capture(
         r'case "\$os:\$arch" in\n\s*([^\n]+)\)', read(platform_source), platform_source
     )
     platforms = sorted(
         {PLATFORMS[item.strip().split(":")[0]] for item in system_cases.split("|")}
     )
-    tools = sorted(
-        (tool.get("name") or tool["command"], tool["group"])
-        for tool in load(tool_source)["tools"]
-    )
-    tree_source = "config/install-tree.toml"
-    tree_paths = set(re.findall(r'^\["([^"]+)"\]$', read(tree_source), re.MULTILINE))
+    tools = []
+    for tool in load(tool_source)["tools"]:
+        name = tool.get("name") or tool["command"]
+        if name not in tool_groups:
+            raise ValueError(f"Tool missing from {tree_source}: {name}")
+        tools.append((name, tool_groups[name]))
+    tools.sort()
     links = [
         line.split("|")
         for line in read(link_source).splitlines()

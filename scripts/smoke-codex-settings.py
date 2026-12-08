@@ -72,9 +72,8 @@ def prime_selection_cache(repo: Path, cache_root: Path, python_bin: str) -> dict
             export DOTFILES_ENV_FILE="$2"
             export DOTFILES_RESOLVED_JSON_FILE="$3"
             export DOTFILES_PYTHON="$4"
-            unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
-                DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
-                DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
+            unset DOTFILES_SELECTION_CACHE_ENV DOTFILES_SELECTION_CACHE_SIG \
+                DOTFILES_SELECTION_CACHE_VALUE \
                 DOTFILES_RESOLVED_STATES_FILE DOTFILES_RESOLVED_CACHE_ENV
             source "${DOTFILES_DIR}/scripts/groups.sh"
             paths_load
@@ -83,12 +82,9 @@ def prime_selection_cache(repo: Path, cache_root: Path, python_bin: str) -> dict
 import json, os
 keys = [
     "DOTFILES_ENV_FILE",
-    "DOTFILES_GROUPS_CACHE_ENV",
-    "DOTFILES_GROUPS_CACHE_SIG",
-    "DOTFILES_GROUPS_CACHE_GROUPS",
-    "DOTFILES_GROUPS_CACHE_VALUE",
-    "DOTFILES_GROUPS_CACHE_MIGRATE",
-    "DOTFILES_GROUPS_CACHE_OLD",
+    "DOTFILES_SELECTION_CACHE_ENV",
+    "DOTFILES_SELECTION_CACHE_SIG",
+    "DOTFILES_SELECTION_CACHE_VALUE",
     "DOTFILES_RESOLVED_JSON_FILE",
     "DOTFILES_RESOLVED_STATES_FILE",
     "DOTFILES_RESOLVED_CACHE_ENV",

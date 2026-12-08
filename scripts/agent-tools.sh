@@ -16,7 +16,7 @@ source "${DOTFILES_DIR}/scripts/groups.sh"
 source "${DOTFILES_DIR}/scripts/disk-cleanup.sh"
 
 validate_manifest() {
-    jq -e --arg names "$DOTFILES_GROUP_NAMES" '
+    jq -e '
         def command_name:
             if has("command") then .command else .commands[0] end;
         def valid_platforms:
@@ -27,7 +27,6 @@ validate_manifest() {
         (.tools | type) == "array" and (.tools | length) > 0 and
         all(.tools[];
             (.name | type == "string" and test("^[^\\t\\r\\n]+$")) and
-            '"$GROUP_VALID_JQ"' and
             (command_name | type == "string" and
                 test("^[a-zA-Z0-9][a-zA-Z0-9._-]*$")) and
             ((.platforms // ["darwin-arm64", "darwin-x86_64",
@@ -115,8 +114,7 @@ validate_manifest() {
 tool_rows() {
     local platform
     platform="$(platform_key)" || return 1
-    jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
-        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
+    jq -r --argjson resolved "$DOTFILES_RESOLVED_JSON" \
         --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
         '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
@@ -134,8 +132,7 @@ tool_rows() {
 skipped_tool_rows() {
     local platform
     platform="$(platform_key)" || return 1
-    jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
-        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
+    jq -r --argjson resolved "$DOTFILES_RESOLVED_JSON" \
         --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
         '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
@@ -146,21 +143,16 @@ skipped_tool_rows() {
         select(((.platforms // $default_platforms) | index($platform)) != null) |
         select(tool_active | not) |
         [.name, (tool_node.path // "-"),
-         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end),
-         .group] | @tsv
+         (if (tool_node.reason // "") != "" then tool_node.reason else "-" end)] | @tsv
     ' "$VERSIONS_FILE"
 }
 
 log_skipped_tools() {
-    local name node_path reason group
-    while IFS=$'\t' read -r name node_path reason group; do
+    local name node_path reason
+    while IFS=$'\t' read -r name node_path reason; do
         [ -n "$name" ] || continue
-        if [ "$node_path" != - ]; then
-            [ "$reason" != - ] || reason="not selected"
-            printf '[SKIP] %s (%s): %s\n' "$name" "$node_path" "$reason"
-        else
-            printf '[SKIP] %s: %s\n' "$name" "$(group_skip_reason "$group")"
-        fi
+        [ "$reason" != - ] || reason="not selected"
+        printf '[SKIP] %s (%s): %s\n' "$name" "$node_path" "$reason"
     done < <(skipped_tool_rows)
 }
 
@@ -169,8 +161,7 @@ write_mise_agent_tools_config() {
     platform="$(platform_key)" || return 1
     mkdir -p "$(dirname "$MISE_AGENT_TOOLS_FILE")"
     candidate=$(mktemp "${MISE_AGENT_TOOLS_FILE}.XXXXXX") || return 1
-    jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
-        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
+    jq -r --argjson resolved "$DOTFILES_RESOLVED_JSON" \
         --arg platform "$platform" '
         '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
@@ -245,8 +236,7 @@ platform_key() {
 plan_rows() {
     local platform
     platform="$(platform_key)" || return 1
-    jq -r --arg groups "$DOTFILES_SELECTED_GROUPS" \
-        --argjson resolved "$DOTFILES_RESOLVED_JSON" \
+    jq -r --argjson resolved "$DOTFILES_RESOLVED_JSON" \
         --arg platform "$platform" --arg runner "${DOTFILES_RUNNER:-just}" '
         '"$TOOL_TREE_JQ"'
         (.platforms // ["darwin-arm64", "darwin-x86_64",
@@ -255,7 +245,7 @@ plan_rows() {
         select(((.platforms // $default_platforms) | index($platform)) != null) |
         select((.scope // "agent") == "agent") |
         select($runner != "make" or .package != "rust-just") |
-        [.name, (.scope // "agent"), .group,
+        [.name, (.scope // "agent"),
          (if has("commands") then (.commands | join(" ")) else .command end),
          (.installer // "none"),
          (tool_node.path // "-"), (tool_node.state // "-"),
@@ -381,7 +371,7 @@ build_tool_export_candidate() {
                 single_command_npm_link \
                     "$path" "$package" "$command_name"; then
                 jq -nc --arg name "$package" --arg command "$command_name" '
-                    {channel: "latest", command: $command, group: "agents",
+                    {channel: "latest", command: $command,
                      installer: "npm", name: $name, package: $name}
                 ' >>"$additions"
                 commands+="$command_name"$'\n'
@@ -503,12 +493,12 @@ report_versions() {
 source "$DOTFILES_DIR/bootstrap.d/05-tools.sh"
 
 plan_tools() {
-    local rows name scope group commands installer command_name available
+    local rows name scope commands installer command_name available
     local node_path node_state node_reason
     local candidate report resolved
 
     rows="$(plan_rows)" || return 1
-    while IFS=$'\t' read -r name scope group commands installer \
+    while IFS=$'\t' read -r name scope commands installer \
         node_path node_state node_reason; do
         command_name="${commands%% *}"
         resolved="$(command -v "$command_name" 2>/dev/null || true)"
@@ -516,8 +506,6 @@ plan_tools() {
             [ "$node_reason" != - ] || node_reason="not selected"
             printf 'SKIP\ttools\tnone\t%s (%s): %s\n' \
                 "$name" "$node_path" "$node_reason"
-        elif [ "$node_path" = - ] && ! group_selected "$group"; then
-            group_skip_row tools "$name" "$group"
         elif [ "$installer" = codex-native ] && [ -n "$resolved" ] &&
             [ "$resolved" != "$(codex_managed_path)" ]; then
             # Another Codex first on PATH shadows the managed install.

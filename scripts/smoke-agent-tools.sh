@@ -139,7 +139,6 @@ write_base_manifest() {
       "command": "pi",
       "package": "@example/pi",
       "channel": "latest",
-      "group": "agents",
       "installer": "npm"
     },
     {
@@ -147,7 +146,6 @@ write_base_manifest() {
       "command": "codex",
       "package": "@example/codex",
       "channel": "latest",
-      "group": "agents",
       "installer": "npm"
     },
     {
@@ -155,7 +153,6 @@ write_base_manifest() {
       "command": "claude",
       "package": "@example/claude",
       "channel": "latest",
-      "group": "agents",
       "installer": "claude-native",
       "update": ["claude", "install", "latest"]
     },
@@ -165,7 +162,6 @@ write_base_manifest() {
       "package": "example-builder",
       "allow_builds": ["example-builder"],
       "channel": "latest",
-      "group": "agents",
       "installer": "npm"
     },
     {
@@ -174,7 +170,6 @@ write_base_manifest() {
       "package": "skills",
       "allow_low_downloads": true,
       "channel": "latest",
-      "group": "agents",
       "installer": "npm"
     }
   ]
@@ -459,12 +454,12 @@ STUB
   chmod +x "$cdir/brew/bin/brew"
   cat >"$manifest" <<'JSON'
 {"tools":[
- {"name":"Herdr","command":"herdr","installer":"herdr-native","channel":"latest","group":"agents","update":["herdr","update"]},
- {"name":"Treehouse","command":"treehouse","installer":"treehouse-native","channel":"latest","group":"agents"},
- {"name":"no-mistakes","command":"no-mistakes","installer":"no-mistakes-native","channel":"latest","group":"agents","update":["no-mistakes","update"]},
- {"name":"Cursor CLI","command":"agent","installer":"cursor-native","channel":"latest","group":"agents","update":["agent","update"]},
- {"name":"Grok Build","command":"grok","installer":"grok-native","channel":"latest","group":"agents","update":["grok","update"]},
- {"name":"Codex","command":"codex","installer":"codex-native","channel":"latest","group":"agents"}
+ {"name":"Herdr","command":"herdr","installer":"herdr-native","channel":"latest","update":["herdr","update"]},
+ {"name":"Treehouse","command":"treehouse","installer":"treehouse-native","channel":"latest"},
+ {"name":"no-mistakes","command":"no-mistakes","installer":"no-mistakes-native","channel":"latest","update":["no-mistakes","update"]},
+ {"name":"Cursor CLI","command":"agent","installer":"cursor-native","channel":"latest","update":["agent","update"]},
+ {"name":"Grok Build","command":"grok","installer":"grok-native","channel":"latest","update":["grok","update"]},
+ {"name":"Codex","command":"codex","installer":"codex-native","channel":"latest"}
 ]}
 JSON
   cat >"$stub_dir/curl" <<'STUB'
@@ -628,8 +623,7 @@ STUB
   export AGENT_TOOL_VERSIONS="$manifest"
   cat >"$manifest" <<'JSON'
 {"tools":[{"name":"Fixture","command":"dotfiles-fixture",
- "package":"dotfiles-fixture","installer":"npm","channel":"latest",
- "group":"agents","group":"agents"
+ "package":"dotfiles-fixture","installer":"npm","channel":"latest"
  }]}
 JSON
   if "$AGENT_TOOLS" check >"${cdir}/missing.log"; then
@@ -675,7 +669,7 @@ JSON
   # A foreign Codex first on PATH, e.g. an nvm global, is not the managed one.
   local codex_manifest="${cdir}/codex-native.json"
   printf '%s\n' '{"tools":[{"name":"Codex","command":"codex",' \
-    '"installer":"codex-native","channel":"latest","group":"agents"}]}' \
+    '"installer":"codex-native","channel":"latest"}]}' \
     >"$codex_manifest"
   local foreign_dir="${cdir}/foreign"
   mkdir -p "$foreign_dir"

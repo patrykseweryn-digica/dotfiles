@@ -4,21 +4,15 @@
 #   DOTFILES_SELECTION=agents,dev,-agents/tools/gnhf
 # scripts/install-tree.py resolves it; see SELECTION RULES there. Required
 # nodes are always selected and never stored.
-# An old DOTFILES_GROUPS setting migrates once on install, sync, enable and
-# disable; other commands translate it without writing.
 # Install, sync, upgrade, status, and agent plans read resolved install tree
 # paths from one `install-tree.py resolve` call. Run as a script to show or
 # change the selection: groups_main.
 
-# Old groups; scripts that source this file and the architecture map read it.
-# shellcheck disable=SC2034
-DOTFILES_GROUP_NAMES="core agents desktop"
 # The resolver reads the tree of this checkout, even when DOTFILES_DIR names
 # another one (sync tests use a fixture checkout).
 INSTALL_TREE_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-tree.py"
-DOTFILES_SELECTED_GROUPS=""
 DOTFILES_SELECTION_VALUE=""
-DOTFILES_GROUPS_LOADED_KEY=""
+DOTFILES_SELECTION_LOADED_KEY=""
 DOTFILES_RESOLVED_JSON=""
 DOTFILES_RESOLVED_STATES=""
 DOTFILES_RESOLVED_CACHE_KEY=""
@@ -28,9 +22,7 @@ _PATH_STATE=""
 _PATH_REASON=""
 DOTFILES_ENV_SIG=""
 SELECTION_ARGS=()
-SELECTION_MIGRATE=false
 SELECTION_MISSING=false
-SELECTION_OLD=""
 
 # Print an absolute path to Python 3.11+ (with tomllib) for scripts/install-tree.py.
 install_tree_python() {
@@ -103,21 +95,14 @@ install_tree_runtime() {
         command -v uv >/dev/null 2>&1
 }
 
-# jq filters for inventory entries; pass --arg groups and --arg names.
-# shellcheck disable=SC2034
-GROUP_SELECTED_JQ='(.group as $group |
-    $groups | split(" ") | index($group) != null)'
-# shellcheck disable=SC2034
-GROUP_VALID_JQ='(.group as $group |
-    $names | split(" ") | index($group) != null)'
 # jq: a resolved node is active when its state is "selected": the machine
 # selects it, its conditions are met and its dependencies are usable. Every
 # other state skips it with its reason.
 # shellcheck disable=SC2034
 ACTIVE_NODE_JQ='def active: .state == "selected";'
-# jq helpers for tool inventories; pass --argjson resolved "$DOTFILES_RESOLVED_JSON"
-# and --arg groups "$DOTFILES_SELECTED_GROUPS". Tools declared in the install tree
-# select by install tree path; synthetic test fixtures fall back to legacy groups.
+# jq helpers for tool inventories; pass --argjson resolved "$DOTFILES_RESOLVED_JSON".
+# Tools declared in the install tree select by install tree path; synthetic
+# fixture tools not in the tree stay active.
 # shellcheck disable=SC2034
 TOOL_TREE_JQ="$ACTIVE_NODE_JQ"'
     ($resolved.nodes | map(select(.tools) | . as $n | .tools[] |
@@ -131,7 +116,7 @@ TOOL_TREE_JQ="$ACTIVE_NODE_JQ"'
     def tool_node: ($tool_map[.name] // null);
     def tool_active:
         if tool_node != null then (tool_node | active)
-        else (.group as $group | $groups | split(" ") | index($group) != null)
+        else true
         end;
 '
 
@@ -140,22 +125,21 @@ groups_env_file() {
 }
 
 # Read only the environment file, so every entry point uses one source, and
-# set SELECTION_ARGS for scripts/install-tree.py. Without DOTFILES_SELECTION,
-# an old DOTFILES_GROUPS setting is translated (SELECTION_MIGRATE=true); when
-# neither key is present, SELECTION_MISSING=true marks a first install.
-# A file that cannot be sourced fails instead of selecting anything.
+# set SELECTION_ARGS for scripts/install-tree.py. When DOTFILES_SELECTION is
+# absent, SELECTION_MISSING=true marks a first install and non-install commands
+# resolve required nodes only. A file that cannot be sourced fails instead of
+# selecting anything.
 selection_read() {
-    local env_file values is_set="" selection="" old_is_set="" old=""
+    local env_file values is_set="" selection=""
     env_file="$(groups_env_file)"
     if [ -f "$env_file" ]; then
         values="$(
-            unset DOTFILES_SELECTION DOTFILES_GROUPS
+            unset DOTFILES_SELECTION
             set +eu
             # shellcheck disable=SC1090
             . "$env_file" >/dev/null 2>&1 || exit 1
-            printf '%s\n%s\n%s\n%s\n' "${DOTFILES_SELECTION+set}" \
-                "${DOTFILES_SELECTION-}" "${DOTFILES_GROUPS+set}" \
-                "${DOTFILES_GROUPS-}"
+            printf '%s\n%s\n' "${DOTFILES_SELECTION+set}" \
+                "${DOTFILES_SELECTION-}"
         )" || {
             echo "[ERROR] Could not read DOTFILES_SELECTION from ${env_file}" >&2
             return 1
@@ -163,35 +147,24 @@ selection_read() {
         {
             IFS= read -r is_set
             IFS= read -r selection
-            IFS= read -r old_is_set
-            IFS= read -r old
         } <<<"$values"
     fi
-    SELECTION_OLD=""
-    SELECTION_MISSING=false
     if [ "$is_set" = set ]; then
-        SELECTION_MIGRATE=false
+        SELECTION_MISSING=false
         SELECTION_ARGS=("--selection=${selection}")
-    elif [ "$old_is_set" = set ]; then
-        SELECTION_MIGRATE=true
-        SELECTION_OLD="$old"
-        SELECTION_ARGS=("--groups=${old}")
     else
         SELECTION_MISSING=true
-        SELECTION_MIGRATE=true
-        SELECTION_OLD=""
-        SELECTION_ARGS=("--groups=")
+        SELECTION_ARGS=("--selection=")
     fi
     SELECTION_ARGS+=("--env-file=${env_file}")
 }
 
-# Store the lines of `install-tree.py select`: the old groups and the
-# selection. SELECTION_BEFORE holds the selection before a change.
+# Store the lines of `install-tree.py select`. SELECTION_BEFORE holds the
+# selection before a change.
 selection_parse() {
     local key value
     while IFS=$'\t' read -r key value; do
         case "$key" in
-        groups) DOTFILES_SELECTED_GROUPS="$value" ;;
         before) SELECTION_BEFORE="$value" ;;
         selection) DOTFILES_SELECTION_VALUE="$value" ;;
         esac
@@ -205,7 +178,7 @@ env_file_sig() {
         sig="f:"
         while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in
-            *DOTFILES_SELECTION=* | *DOTFILES_GROUPS=*)
+            *DOTFILES_SELECTION=*)
                 sig="${sig}${line}|"
                 ;;
             esac
@@ -219,34 +192,25 @@ env_file_sig() {
 # Populate SELECTION_ARGS from already-loaded selection variables.
 selection_args_from_loaded() {
     local env_file="$1"
-    if [ "$SELECTION_MIGRATE" = true ]; then
-        SELECTION_ARGS=("--groups=${SELECTION_OLD}" "--env-file=${env_file}")
-    else
-        SELECTION_ARGS=("--selection=${DOTFILES_SELECTION_VALUE}" "--env-file=${env_file}")
-    fi
+    SELECTION_ARGS=("--selection=${DOTFILES_SELECTION_VALUE}" "--env-file=${env_file}")
 }
 
-# Validate the selection and store the old groups it selects. An invalid
-# path stops here, before any change.
+# Validate the selection and store the normalized value. An invalid path stops
+# here, before any change.
 groups_load() {
     local output env_file gkey
     env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
     env_file_sig "$env_file"
     gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
-    if [ "$DOTFILES_GROUPS_LOADED_KEY" = "$gkey" ] &&
-        [ -n "$DOTFILES_SELECTED_GROUPS" ]; then
+    if [ "$DOTFILES_SELECTION_LOADED_KEY" = "$gkey" ]; then
         selection_args_from_loaded "$env_file"
         return 0
     fi
-    if [ -n "${DOTFILES_GROUPS_CACHE_ENV:-}" ] &&
-        [ "$DOTFILES_GROUPS_CACHE_ENV" = "$env_file" ] &&
-        [ "${DOTFILES_GROUPS_CACHE_SIG:-}" = "$gkey" ] &&
-        [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ]; then
-        DOTFILES_SELECTED_GROUPS="$DOTFILES_GROUPS_CACHE_GROUPS"
-        DOTFILES_SELECTION_VALUE="${DOTFILES_GROUPS_CACHE_VALUE:-}"
-        SELECTION_MIGRATE="${DOTFILES_GROUPS_CACHE_MIGRATE:-false}"
-        SELECTION_OLD="${DOTFILES_GROUPS_CACHE_OLD:-}"
-        DOTFILES_GROUPS_LOADED_KEY="$gkey"
+    if [ -n "${DOTFILES_SELECTION_CACHE_ENV:-}" ] &&
+        [ "$DOTFILES_SELECTION_CACHE_ENV" = "$env_file" ] &&
+        [ "${DOTFILES_SELECTION_CACHE_SIG:-}" = "$gkey" ]; then
+        DOTFILES_SELECTION_VALUE="${DOTFILES_SELECTION_CACHE_VALUE:-}"
+        DOTFILES_SELECTION_LOADED_KEY="$gkey"
         selection_args_from_loaded "$env_file"
         return 0
     fi
@@ -254,7 +218,7 @@ groups_load() {
     selection_read || return 1
     output="$(install_tree select "${SELECTION_ARGS[@]}")" || return 1
     selection_parse "$output"
-    DOTFILES_GROUPS_LOADED_KEY="$gkey"
+    DOTFILES_SELECTION_LOADED_KEY="$gkey"
 }
 
 groups_export_cache() {
@@ -262,12 +226,9 @@ groups_export_cache() {
     env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
     env_file_sig "$env_file"
     gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
-    export DOTFILES_GROUPS_CACHE_ENV="$env_file"
-    export DOTFILES_GROUPS_CACHE_SIG="$gkey"
-    export DOTFILES_GROUPS_CACHE_GROUPS="$DOTFILES_SELECTED_GROUPS"
-    export DOTFILES_GROUPS_CACHE_VALUE="$DOTFILES_SELECTION_VALUE"
-    export DOTFILES_GROUPS_CACHE_MIGRATE="$SELECTION_MIGRATE"
-    export DOTFILES_GROUPS_CACHE_OLD="$SELECTION_OLD"
+    export DOTFILES_SELECTION_CACHE_ENV="$env_file"
+    export DOTFILES_SELECTION_CACHE_SIG="$gkey"
+    export DOTFILES_SELECTION_CACHE_VALUE="$DOTFILES_SELECTION_VALUE"
     if [ "$DOTFILES_RESOLVED_FILE_OWNER" = true ] &&
         [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
         [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
@@ -326,7 +287,7 @@ paths_extract_states_sh() {
     '
 }
 
-# Extract top-level selection and legacy groups from resolved JSON without forks.
+# Extract top-level selection from resolved JSON without forks.
 paths_parse_meta() {
     local line
     while IFS= read -r line; do
@@ -334,10 +295,6 @@ paths_parse_meta() {
         '  "selection": "'*)
             line="${line#  \"selection\": \"}"
             DOTFILES_SELECTION_VALUE="${line%\",}"
-            ;;
-        '  "groups": "'*)
-            line="${line#  \"groups\": \"}"
-            DOTFILES_SELECTED_GROUPS="${line%\",}"
             return 0
             ;;
         esac
@@ -359,12 +316,11 @@ paths_cache_valid() {
     env_file="${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
     env_file_sig "$env_file"
     gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
-    pkey="${gkey}|${DOTFILES_GROUPS_CACHE_VALUE:-}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
+    pkey="${gkey}|${DOTFILES_SELECTION_CACHE_VALUE:-}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
     [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
         [ -f "$DOTFILES_RESOLVED_JSON_FILE" ] &&
-        [ "${DOTFILES_GROUPS_CACHE_ENV:-}" = "$env_file" ] &&
-        [ "${DOTFILES_GROUPS_CACHE_SIG:-}" = "$gkey" ] &&
-        [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ] &&
+        [ "${DOTFILES_SELECTION_CACHE_ENV:-}" = "$env_file" ] &&
+        [ "${DOTFILES_SELECTION_CACHE_SIG:-}" = "$gkey" ] &&
         [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$pkey" ]
 }
 
@@ -375,8 +331,7 @@ paths_load() {
     env_file_sig "$env_file"
     gkey="${INSTALL_TREE_SCRIPT}|${env_file}|${DOTFILES_ENV_SIG}"
 
-    if [ "$DOTFILES_GROUPS_LOADED_KEY" = "$gkey" ] &&
-        [ -n "$DOTFILES_SELECTED_GROUPS" ] &&
+    if [ "$DOTFILES_SELECTION_LOADED_KEY" = "$gkey" ] &&
         [ -n "$DOTFILES_RESOLVED_STATES" ] &&
         [ -n "$DOTFILES_RESOLVED_JSON" ]; then
         cache_key="${gkey}|${DOTFILES_SELECTION_VALUE}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
@@ -385,15 +340,11 @@ paths_load() {
         fi
     fi
 
-    if [ -n "${DOTFILES_GROUPS_CACHE_ENV:-}" ] &&
-        [ "$DOTFILES_GROUPS_CACHE_ENV" = "$env_file" ] &&
-        [ "${DOTFILES_GROUPS_CACHE_SIG:-}" = "$gkey" ] &&
-        [ -n "${DOTFILES_GROUPS_CACHE_GROUPS:-}" ]; then
-        DOTFILES_SELECTED_GROUPS="$DOTFILES_GROUPS_CACHE_GROUPS"
-        DOTFILES_SELECTION_VALUE="${DOTFILES_GROUPS_CACHE_VALUE:-}"
-        SELECTION_MIGRATE="${DOTFILES_GROUPS_CACHE_MIGRATE:-false}"
-        SELECTION_OLD="${DOTFILES_GROUPS_CACHE_OLD:-}"
-        DOTFILES_GROUPS_LOADED_KEY="$gkey"
+    if [ -n "${DOTFILES_SELECTION_CACHE_ENV:-}" ] &&
+        [ "$DOTFILES_SELECTION_CACHE_ENV" = "$env_file" ] &&
+        [ "${DOTFILES_SELECTION_CACHE_SIG:-}" = "$gkey" ]; then
+        DOTFILES_SELECTION_VALUE="${DOTFILES_SELECTION_CACHE_VALUE:-}"
+        DOTFILES_SELECTION_LOADED_KEY="$gkey"
         cache_key="${gkey}|${DOTFILES_SELECTION_VALUE}|${DOTFILES_PLATFORM:-}|${DOTFILES_SCREEN:-}|${HAS_SUDO:-}"
         if [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$cache_key" ] &&
             [ -n "${DOTFILES_RESOLVED_JSON_FILE:-}" ] &&
@@ -415,8 +366,7 @@ paths_load() {
     fi
 
     install_tree_ensure_python
-    if [ "$DOTFILES_GROUPS_LOADED_KEY" = "$gkey" ] &&
-        [ -n "$DOTFILES_SELECTED_GROUPS" ]; then
+    if [ "$DOTFILES_SELECTION_LOADED_KEY" = "$gkey" ]; then
         DOTFILES_RESOLVED_JSON="$(install_tree resolve \
             "--selection=${DOTFILES_SELECTION_VALUE}" \
             "--env-file=${env_file}")" || return 1
@@ -424,7 +374,7 @@ paths_load() {
         selection_read || return 1
         DOTFILES_RESOLVED_JSON="$(install_tree resolve "${SELECTION_ARGS[@]}")" || return 1
         paths_parse_meta
-        DOTFILES_GROUPS_LOADED_KEY="$gkey"
+        DOTFILES_SELECTION_LOADED_KEY="$gkey"
     fi
     DOTFILES_RESOLVED_FILE_OWNER=false
     states_sh="$(paths_extract_states_sh <<<"$DOTFILES_RESOLVED_JSON")" || return 1
@@ -520,34 +470,6 @@ path_skip_row() {
         "$category" "$element" "$path" "${reason:-not selected}"
 }
 
-# An invalid selection stops the process; it never means "not selected".
-group_selected() {
-    [ -n "$DOTFILES_SELECTED_GROUPS" ] || groups_load || exit 1
-    case " $DOTFILES_SELECTED_GROUPS " in
-    *" $1 "*) return 0 ;;
-    *) return 1 ;;
-    esac
-}
-
-group_skip_reason() {
-    printf 'group %s is not selected\n' "$1"
-}
-
-# Print a state plan row for an element of an unselected group.
-group_skip_row() {
-    local category="$1" element="$2" group="$3"
-    printf 'SKIP\t%s\tnone\t%s skipped: %s\n' \
-        "$category" "$element" "$(group_skip_reason "$group")"
-}
-
-# Print the paths that select an old group: agents -> agents.
-group_paths() {
-    case "$1" in
-    agents) echo agents ;;
-    desktop) echo editors/vscode apps ;;
-    esac
-}
-
 # Print a public command in the syntax of the runner that called us:
 #   dotfiles_command enable apps -> just enable apps
 #                                -> make enable path=apps
@@ -586,23 +508,18 @@ groups_view() {
 groups_show() {
     groups_load || return 1
     groups_colors
-    groups_view tree || return 1
-    if [ "$SELECTION_MIGRATE" = true ] && [ -f "$(groups_env_file)" ]; then
-        printf '[INFO] %s migrates on the next install or sync to:\n' \
-            "$(selection_old_name "$SELECTION_OLD")"
-        printf '[INFO]   DOTFILES_SELECTION=%s\n' "$DOTFILES_SELECTION_VALUE"
-    fi
+    groups_view tree
 }
 
 # Write DOTFILES_SELECTION=<value> into the env file. The first selection
-# or old group line keeps its position, other such lines go, and other
-# lines stay. Without such a line, the setting goes at the end.
+# line keeps its position, duplicate lines go, and other lines stay. Without
+# such a line, the setting goes at the end.
 selection_write() {
     local env_file tmp
     env_file="$(groups_env_file)"
     tmp="$(mktemp "${env_file}.XXXXXX")" || return 1
     if ! awk -v line="DOTFILES_SELECTION=$1" '
-        /^[[:space:]]*(export[[:space:]]+)?DOTFILES_(SELECTION|GROUPS)=/ {
+        /^[[:space:]]*(export[[:space:]]+)?DOTFILES_SELECTION=/ {
             if (!written) print line
             written = 1
             next
@@ -619,12 +536,11 @@ selection_write() {
         return 1
     }
     rm -f "$tmp"
-    unset DOTFILES_GROUPS_CACHE_ENV DOTFILES_GROUPS_CACHE_SIG \
-        DOTFILES_GROUPS_CACHE_GROUPS DOTFILES_GROUPS_CACHE_VALUE \
-        DOTFILES_GROUPS_CACHE_MIGRATE DOTFILES_GROUPS_CACHE_OLD \
+    unset DOTFILES_SELECTION_CACHE_ENV DOTFILES_SELECTION_CACHE_SIG \
+        DOTFILES_SELECTION_CACHE_VALUE \
         DOTFILES_RESOLVED_JSON_FILE DOTFILES_RESOLVED_STATES_FILE \
         DOTFILES_RESOLVED_CACHE_ENV
-    DOTFILES_GROUPS_LOADED_KEY=""
+    DOTFILES_SELECTION_LOADED_KEY=""
     DOTFILES_RESOLVED_JSON=""
     DOTFILES_RESOLVED_STATES=""
     DOTFILES_RESOLVED_CACHE_KEY=""
@@ -632,26 +548,9 @@ selection_write() {
     groups_load
 }
 
-# Name an old group setting: DOTFILES_GROUPS=<value>, or its absence.
-selection_old_name() {
-    if [ -n "$1" ]; then
-        printf 'DOTFILES_GROUPS=%s\n' "$1"
-    else
-        printf 'no DOTFILES_GROUPS setting\n'
-    fi
-}
-
-# Print the migration of an old group setting $1 into the selection $2.
-selection_migrated_info() {
-    printf '[INFO] Migrated %s to DOTFILES_SELECTION=%s\n' \
-        "$(selection_old_name "$1")" "$2"
-    echo "[INFO] Required nodes are always selected. Review: $(dotfiles_command groups)"
-}
-
-# Choose the first-install selection when the env file omits DOTFILES_SELECTION
-# (and any legacy DOTFILES_GROUPS key). On a TTY, open the picker (cancel exits
-# 1 without writing); non-interactively, write DOTFILES_SELECTION= (required
-# nodes only).
+# Choose the first-install selection when the env file omits DOTFILES_SELECTION.
+# On a TTY, open the picker (cancel exits 1 without writing); non-interactively,
+# write DOTFILES_SELECTION= (required nodes only).
 selection_first_install() {
     local env_file picked status=0
     env_file="$(groups_env_file)"
@@ -677,20 +576,10 @@ selection_first_install() {
     fi
 }
 
-# Write a translated old group setting once and print the new selection.
-# Install and sync call this before any other change.
-selection_migrate() {
-    groups_load || return 1
-    local old="$SELECTION_OLD"
-    [ "$SELECTION_MIGRATE" = true ] && [ -f "$(groups_env_file)" ] || return 0
-    selection_write "$DOTFILES_SELECTION_VALUE" || return 1
-    selection_migrated_info "$old" "$DOTFILES_SELECTION_VALUE"
-}
-
 # Select (enable) or exclude (disable) one path in the env file. The path
-# is validated before any write; an old group setting migrates with it.
+# is validated before any write.
 groups_change() {
-    local command="$1" path="$2" env_file output migrate old before
+    local command="$1" path="$2" env_file output before
     env_file="$(groups_env_file)"
     [ -f "$env_file" ] || {
         echo "[ERROR] ${env_file} does not exist. Run: ${DOTFILES_RUNNER:-just} install" >&2
@@ -701,8 +590,8 @@ groups_change() {
     output="$(install_tree select "${SELECTION_ARGS[@]}" "--${command}=${path}")" ||
         return 1
     selection_parse "$output"
-    migrate="$SELECTION_MIGRATE" old="$SELECTION_OLD" before="$SELECTION_BEFORE"
-    if [ "$before" = "$DOTFILES_SELECTION_VALUE" ] && [ "$migrate" = false ]; then
+    before="$SELECTION_BEFORE"
+    if [ "$before" = "$DOTFILES_SELECTION_VALUE" ]; then
         if [ "$command" = enable ]; then
             echo "[INFO] ${path} is already selected"
         else
@@ -711,7 +600,6 @@ groups_change() {
         return 0
     fi
     selection_write "$DOTFILES_SELECTION_VALUE" || return 1
-    [ "$migrate" = false ] || selection_migrated_info "$old" "$before"
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
     if [ "$command" = disable ]; then
         echo "[INFO] Installed elements of ${path} stay on this machine;" \
@@ -723,14 +611,13 @@ groups_change() {
 # path. Enter writes the normalized selection (and runs install for `enable`);
 # cancel (exit 2 from the picker) leaves the env file unchanged and exits 0.
 groups_pick() {
-    local command="$1" env_file picked status=0 migrate old before
+    local command="$1" env_file picked status=0
     env_file="$(groups_env_file)"
     [ -f "$env_file" ] || {
         echo "[ERROR] ${env_file} does not exist. Run: ${DOTFILES_RUNNER:-just} install" >&2
         return 1
     }
     groups_load || return 1
-    migrate="$SELECTION_MIGRATE" old="$SELECTION_OLD" before="$DOTFILES_SELECTION_VALUE"
     picked="$(install_tree pick \
         "--selection=${DOTFILES_SELECTION_VALUE}" \
         "--env-file=${env_file}")" || status=$?
@@ -741,7 +628,6 @@ groups_pick() {
         return "$status"
     fi
     selection_write "$picked" || return 1
-    [ "$migrate" = false ] || selection_migrated_info "$old" "$before"
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
     if [ "$command" = disable ]; then
         echo "[INFO] Installed elements stay on this machine;" \

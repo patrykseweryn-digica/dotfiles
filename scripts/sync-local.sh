@@ -21,11 +21,10 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
-# Reject an invalid selection before fetching or writing anything, and
-# write a translated old group setting once.
+# Reject an invalid selection before fetching or writing anything.
 # shellcheck source=scripts/groups.sh
 source "${default_dotfiles_dir}/scripts/groups.sh"
-if ! selection_migrate; then
+if ! groups_load; then
     echo "[RESULT] FAIL"
     exit 1
 fi

@@ -110,7 +110,7 @@ repos:
         types: [] # Include the tracked symlink inputs.
         name: Install groups smoke test
         description: >-
-          Verify install, doctor and sync with selections, migration, cache and invalid paths
+          Verify install, doctor and sync with selections, cache, stale env and invalid paths
         entry: bash scripts/smoke-groups.sh
         language: system
         pass_filenames: false
