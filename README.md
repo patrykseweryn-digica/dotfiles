@@ -21,7 +21,10 @@ groups, run daily syncs, and configure optional integrations.
 
 Run the installer from the repository checkout to bootstrap tools, links, SSH,
 and agent configs. On a new machine, `install` creates `.env` from
-`.env.example` and requires `EMAIL` and `WORK_EMAIL`.
+`.env.example`, requires `EMAIL`, and requires `WORK_EMAIL` only when
+`work/identity` is selected. If `DOTFILES_SELECTION` is absent from `.env`,
+`install` opens the full-screen tree picker on a terminal (or writes
+`DOTFILES_SELECTION=` non-interactively to install required nodes only).
 
 ```bash
 # just
@@ -60,7 +63,7 @@ Inspect or update your machine's selection with these commands:
 just groups                  # show install tree status of this machine
 just enable agents           # select a path, then run install
 just disable agents/mcp/exa  # exclude a path; keep installed elements
-just enable                  # pick a top-level group from a numbered list
+just enable                  # open the interactive full-screen tree picker
 
 # GNU Make (without just)
 make groups
@@ -68,39 +71,27 @@ make enable path=agents
 make disable path=agents/mcp/exa
 ```
 
-Without a path, `enable` and `disable` prompt for a top-level group on a
-terminal and print usage otherwise. Pressing Enter cancels without changing
-files or running `install`. `disable` stops managing elements without removing
+Without a path, `enable` and `disable` open the full-screen terminal tree
+picker (arrows move, Right/Left expand or collapse, Space toggles, Enter saves,
+`q` or Ctrl-C cancels without changing files or running `install`; non-TTY runs
+fail with an error). `disable` stops managing elements without removing
 installed files.
 
 `groups` shows top-level groups and expands branches whose elements differ in
 status. Marks: `✓` selected, `○` not selected, `~` partly selected, `!`
-selected but skipped (with a reason such as `needs a screen`, `macOS only`, or
-`requires apps/dev/vscode`). Branches show `n of m` selected elements. Colors
-appear only on a terminal; set `NO_COLOR` or `JUST_COLOR=never` to disable
-them.
+selected but skipped (with a reason such as `needs a screen`, `needs sudo`,
+`macOS only`, `Linux only`, or `requires apps/dev/vscode`). Branches show
+`n of m` selected elements. Colors appear only on a terminal; set `NO_COLOR` or
+`JUST_COLOR=never` to disable them.
 
-Current limit: `install` and `sync` still gate phases by legacy groups
-(`core`, `agents`, `desktop`) until each step reads its own node. `core` is
-always selected, `agents` runs when any node under `agents` is selected, and
-`desktop` runs when any node under `editors/vscode` or `apps` is selected.
-Until migration finishes, an excluded element inside a selected group still
-installs.
+Optional highlights:
 
-<details>
-<summary>Legacy DOTFILES_GROUPS migration</summary>
-
-An existing `DOTFILES_GROUPS` value in `.env` migrates once on `install`,
-`sync`, `enable`, or `disable`. Every migrated setting also selects
-`work/identity`, and a list of groups selects the union of its rows:
-
-| `DOTFILES_GROUPS` | `DOTFILES_SELECTION` |
-| --- | --- |
-| empty or `core` | `dev/lint,dev/hooks,work/identity` |
-| `core,agents` | `dev,agents,work/identity` |
-| `core,desktop` | `editors/vscode,dev/lint,dev/hooks,apps,work/identity` |
-
-</details>
+- **`work/identity`**: opt-in employer Git identity (`~/.config/git/config-work`
+  and `includes`) and work SSH key/host (`~/.ssh/id_ed25519_work`,
+  `~/.ssh/config.d/work.conf`); requires `WORK_EMAIL`.
+- **`apps`**: opt-in graphical applications installed from the generated
+  `Brewfile` on macOS and via `apt-get` or `snap` (`config/linux-apps.json`) on
+  screened Linux machines with `sudo`.
 
 ## Usage
 
@@ -204,9 +195,9 @@ again.
 ### Tool versions and shell
 
 - **Inventory**: `.agents/tool-versions.json` owns core, system, and developer
-  CLIs. Every entry declares its [install group](#install-groups). Core pins
-  use `versionPolicy: "pinned"`, and system-only tools declare
-  `requires: "sudo"`.
+  CLIs, while `config/install-tree.toml` assigns each tool to its
+  [install tree path](#install-groups). Core pins use `versionPolicy: "pinned"`,
+  and system-only tools declare `requires: "sudo"`.
 - **Node and mise**: `config/mise/config.toml` tracks Node LTS, and
   `config/mise/conf.d/00-settings.toml` sets `minimum_release_age = "0s"` so
   `mise upgrade` installs same-day releases.
@@ -241,8 +232,9 @@ Native and platform CLIs follow their official installers:
 <details>
 <summary>Adding an npm CLI to the inventory</summary>
 
-Add one entry to `.agents/tool-versions.json`; `install`, `status`, `sync`,
-and `upgrade` discover it automatically:
+Add one entry to `.agents/tool-versions.json` and declare its node in
+`config/install-tree.toml`; `install`, `status`, `sync`, and `upgrade` discover
+it automatically:
 
 ```json
 {
@@ -250,8 +242,7 @@ and `upgrade` discover it automatically:
   "command": "example",
   "package": "example-cli",
   "installer": "npm",
-  "channel": "latest",
-  "group": "agents"
+  "channel": "latest"
 }
 ```
 
