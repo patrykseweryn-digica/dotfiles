@@ -86,11 +86,6 @@ report skipped elements with `<path>` and their reason.
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
   selected`: `mcp` for every harness, `skills` for Claude and Pi, and
   `plugins` for Codex and Claude.
-- `retired links`: `config/retired-links.json` lists links that an earlier
-  setup created, such as the Linux Ghostty link and the old `~/.config/git`
-  directory link. Applying managed links removes each one that still points
-  into the checkout before deploying current symlinks. `status` reports it
-  as `UPDATE` until then. A link that points elsewhere stays.
 - `work/identity`: employer Git identity (`~/.config/git/config-work` rendered
   with `WORK_EMAIL` and `~/.config/git/includes`), employer SSH key
   (`~/.ssh/id_ed25519_work`), employer SSH host (`~/.ssh/config.d/work.conf`
