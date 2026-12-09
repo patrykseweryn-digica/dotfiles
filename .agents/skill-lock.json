@@ -189,6 +189,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
+    "emil-writing-skills": {
+      "skillPath": "skills/productivity/emil-writing-skills/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
     "fallow": {
       "skillPath": "fallow/skills/fallow/SKILL.md",
       "source": "fallow-rs/fallow-skills",
