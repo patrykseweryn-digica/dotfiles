@@ -43,7 +43,7 @@
 [fetch]
 	prune = true
 [credential]
-	helper = store
+	helper = cache
 [filter "lfs"]
 	clean = git-lfs clean -- %f
 	smudge = git-lfs smudge -- %f

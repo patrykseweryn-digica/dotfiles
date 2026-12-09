@@ -135,7 +135,7 @@ plan_links() {
     skipped="$(managed_link_rows skipped)" || return 1
     while IFS='|' read -r source target; do
         [ -n "$target" ] || continue
-        if [ ! -L "$target" ] || [ "$(readlink "$target")" != "$source" ]; then
+        if [ ! -L "$target" ] || [ "$(readlink "$target")" != "$source" ] || [ ! -e "$target" ]; then
             broken_managed="${broken_managed:+${broken_managed}$'\n'}$(short_home_path "$target")"
         fi
     done <<<"$rows"
@@ -369,10 +369,10 @@ groups_export_cache
 
 case "${1:-all}" in
 all)
-    plan_all 2>/dev/null | validate_plan
+    plan_all | validate_plan
     ;;
 tools)
-    plan_tools 2>/dev/null | validate_plan
+    plan_tools | validate_plan
     ;;
 *)
     echo "Usage: $0 [all|tools]" >&2

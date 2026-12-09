@@ -295,6 +295,10 @@
     },
     {
       "from": "sync-agents.sh",
+      "to": "scripts/managed-links.sh"
+    },
+    {
+      "from": "sync-agents.sh",
       "to": "scripts/operation.sh"
     }
   ],

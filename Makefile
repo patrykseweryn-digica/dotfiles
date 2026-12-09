@@ -42,10 +42,10 @@ status:
 	@./scripts/doctor.sh $(ARGS)
 
 sync:
-	@./scripts/sync-local.sh
+	@./scripts/sync-local.sh $(ARGS)
 
 upgrade:
-	@./scripts/sync-local.sh --upgrade
+	@./scripts/sync-local.sh --upgrade $(ARGS)
 
 groups:
 	@bash scripts/groups.sh show

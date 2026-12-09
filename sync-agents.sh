@@ -48,6 +48,8 @@ TOOL_INVENTORY="${TOOL_INVENTORY:-${DOTFILES_DIR}/.agents/tool-versions.json}"
 source "${DOTFILES_DIR}/scripts/operation.sh"
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
+# shellcheck source=scripts/managed-links.sh
+source "${DOTFILES_DIR}/scripts/managed-links.sh"
 
 QUIET=false
 MARKETPLACE_REFRESH_LANES="${MARKETPLACE_REFRESH_LANES:-4}"
@@ -309,30 +311,6 @@ skill_apply_rows() {
     printf '%s|%s|%s\n' \
         skill-lock "${STAGED_SKILLS_ROOT}/live-lock.json" "$SKILL_LOCK_LIVE" \
         applied-lock "${STAGED_SKILLS_ROOT}/applied-lock.json" "$APPLIED_SKILL_LOCK"
-}
-
-link_file() {
-    local source_path="$1"
-    local target_path="$2"
-    local backup_dir="${HOME}/.dotfiles-backup"
-
-    if [ -L "$target_path" ] && [ "$(readlink "$target_path")" = "$source_path" ]; then
-        return
-    fi
-
-    if [ -e "$target_path" ] || [ -L "$target_path" ]; then
-        mkdir -p "$backup_dir" || return 1
-        local backup_path
-        backup_path=$(mktemp -d "${backup_dir}/$(basename "$target_path").XXXXXX") || return 1
-        backup_path="${backup_path}/$(basename "$target_path")"
-        cp -rP "$target_path" "$backup_path" || return 1
-        rm -rf "$target_path" || return 1
-        log_info "Backed up $target_path to $backup_path"
-    fi
-
-    mkdir -p "$(dirname "$target_path")" || return 1
-    ln -s "$source_path" "$target_path" || return 1
-    log_info "Linked $target_path -> $source_path"
 }
 
 normalize_skill_lock() {

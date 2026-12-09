@@ -3,7 +3,63 @@
 MANAGED_LINKS_FILE="${MANAGED_LINKS_FILE:-${DOTFILES_DIR}/config/managed-links.json}"
 
 # shellcheck source=scripts/groups.sh
-source "${DOTFILES_DIR}/scripts/groups.sh"
+if ! declare -F paths_load >/dev/null 2>&1; then
+    source "${DOTFILES_DIR}/scripts/groups.sh"
+fi
+
+_link_file_log_info() {
+    if declare -F log_info >/dev/null 2>&1; then
+        log_info "$1"
+    else
+        echo "[INFO] $1"
+    fi
+}
+
+link_file() {
+    local source_path="$1"
+    local target_path="$2"
+    local backup_dir="${HOME}/.dotfiles-backup"
+
+    if [ ! -e "$source_path" ]; then
+        echo "[ERROR] Cannot link $target_path: missing source $source_path" >&2
+        return 1
+    fi
+
+    # Already a correct symlink - nothing to do
+    if [ -L "$target_path" ] && [ "$(readlink "$target_path")" = "$source_path" ]; then
+        return 0
+    fi
+
+    # Refuse to replace a real path that resolves to the source (e.g. via a parent symlink)
+    if [ ! -L "$target_path" ] && [ "$target_path" -ef "$source_path" ]; then
+        echo "[ERROR] Refusing to replace $target_path: resolves to source $source_path (check parent symlinks)" >&2
+        return 1
+    fi
+
+    # Target exists and is not our symlink - backup with drift warning
+    if [ -e "$target_path" ] || [ -L "$target_path" ]; then
+        mkdir -p "$backup_dir" || return 1
+        local backup_path
+        backup_path="$(mktemp -d "${backup_dir}/$(basename "$target_path").XXXXXX")" || return 1
+        backup_path="${backup_path}/$(basename "$target_path")"
+        cp -RP "$target_path" "$backup_path" || return 1
+
+        if [ ! -L "$target_path" ] && [ -f "$target_path" ] && [ -f "$source_path" ] &&
+            ! diff -q "$source_path" "$target_path" >/dev/null 2>&1; then
+            echo "[WARN] $target_path differs from dotfiles source. Backed up to $backup_path"
+            echo "[WARN] Diff (source vs target):"
+            diff -u "$source_path" "$target_path" | head -n 20 || true
+        else
+            _link_file_log_info "Backed up $target_path to $backup_path"
+        fi
+
+        rm -rf "$target_path" || return 1
+    fi
+
+    mkdir -p "$(dirname "$target_path")" || return 1
+    ln -s "$source_path" "$target_path" || return 1
+    _link_file_log_info "Linked $target_path -> $source_path"
+}
 
 _managed_links_read_json() {
     local file="$1" py

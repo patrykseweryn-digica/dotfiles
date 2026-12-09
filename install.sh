@@ -129,40 +129,6 @@ parse_args() {
     done
 }
 
-link_file() {
-    local source_path="$1"
-    local target_path="$2"
-    local backup_dir="${HOME}/.dotfiles-backup"
-
-    # Already a correct symlink - nothing to do
-    if [ -L "$target_path" ] && [ "$(readlink "$target_path")" = "$source_path" ]; then
-        return
-    fi
-
-    # Target exists and is not our symlink - backup with drift warning
-    if [ -e "$target_path" ] || [ -L "$target_path" ]; then
-        mkdir -p "$backup_dir"
-        local backup_path
-        backup_path=$(mktemp -d "${backup_dir}/$(basename "$target_path").XXXXXX") || return 1
-        backup_path="${backup_path}/$(basename "$target_path")"
-        cp -rP "$target_path" "$backup_path" || return 1
-
-        # Drift warning: target differs from source
-        if [ -f "$target_path" ] && [ -f "$source_path" ] && ! diff -q "$source_path" "$target_path" >/dev/null 2>&1; then
-            echo "[WARN] $target_path differs from dotfiles source. Backed up to $backup_path"
-            echo "[WARN] Diff (source vs target):"
-            diff --color=auto "$source_path" "$target_path" | head -20 || true
-        else
-            echo "[INFO] Backed up $target_path to $backup_path"
-        fi
-
-        rm -rf "$target_path"
-    fi
-
-    ln -s "$source_path" "$target_path"
-    echo "[INFO] Linked $target_path -> $source_path"
-}
-
 deploy_symlink_target() {
     local source_path="$1"
     local target_path="$2"
