@@ -7,7 +7,7 @@ hooks (`check-json`, `check-toml`, `check-yaml`, `check-symlinks`,
 `install-tree-check`, `pi-config-check`, `architecture-map`,
 `picker-boundary-check`).
 
-- [Setup and synchronization](setup.md): clean-install Docker check and live sync.
+- [Setup and synchronization](setup.md): live sync and upstream skill preflight.
 - [Tool inventory and updates](tools.md): latest tools without repo rewrites.
 - [Machine check](machine.md): live drift, safe diagnostics and read-only checks.
 - [Install groups](groups.md): install tree declaration, resolver, and picker.

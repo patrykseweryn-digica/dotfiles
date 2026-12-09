@@ -35,13 +35,6 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 ## Verification
 
-- **Clean Linux install.** Build `.github/ci/clean-install.Dockerfile` on the
-  native amd64 and arm64 CI runners. The image runs `make install`,
-  `make sync`, `make upgrade`, and `make status` without just, as a user
-  without sudo or SSH state.
-  Use the build command in `.github/workflows/check.yml`; it requires Docker
-  with BuildKit, network access, and the `github_token` build secret.
-  The image excludes SSH and account-dependent remote Codex plugins.
 - **Upstream skills preflight.** Run `./sync-agents.sh skills-preflight` to
   validate `.agents/skill-lock.json` against current upstream repositories.
 
@@ -49,5 +42,3 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 - `just install`, `just sync`, and `just upgrade` can replace local
   preferences and skills. Back up and review before live application.
-- A local Docker build proves only the host architecture unless emulation is
-  requested explicitly.

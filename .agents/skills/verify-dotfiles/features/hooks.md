@@ -12,7 +12,7 @@ changing `.pre-commit-config.yaml`, `.github/workflows/check.yml`,
 `scripts/test.sh`, or `scripts/host-tools.sh`) run all hooks, independent of
 staged paths. Other PR CI runs use `prek run --from-ref <base> --to-ref HEAD`
 inside `ghcr.io/p-severin/dotfiles-ci:latest` (falling back to cached host
-setup) and path-filter `Clean install` and `upstream-skills`.
+setup) and path-filter `upstream-skills`.
 
 Pass `--timings` to `just test` or `scripts/test.sh` to report sorted per-hook
 and total wall-clock durations.
