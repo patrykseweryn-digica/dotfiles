@@ -7,12 +7,9 @@ The configured hooks are `check-json`, `check-toml`, `check-yaml`,
 `picker-boundary-check`. `architecture-map` always runs, even on docs-only
 commits.
 
-`just test`, `make test`, and CI `schedule`/`workflow_dispatch` runs (or PRs
-changing `.pre-commit-config.yaml`, `.github/workflows/check.yml`,
-`scripts/test.sh`, or `scripts/host-tools.sh`) run all hooks, independent of
-staged paths. Other PR CI runs use `prek run --from-ref <base> --to-ref HEAD`
-inside `ghcr.io/p-severin/dotfiles-ci:latest` (falling back to cached host
-setup) and path-filter `upstream-skills`.
+`just test` and `make test` run every hook. CI runs `bash scripts/test.sh`
+on `pull_request` and `workflow_dispatch` in one Ubuntu job. That job pins
+`uv` 0.13.13 and `prek` 0.6.1 and fails if the job exceeds 2 minutes.
 
 Pass `--timings` to `just test` or `scripts/test.sh` to report sorted per-hook
 and total wall-clock durations.

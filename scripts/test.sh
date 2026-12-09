@@ -12,7 +12,7 @@ unset DOTFILES_RUNNER SYNC_AGENTS group
 source "${DOTFILES_DIR}/scripts/host-tools.sh"
 
 missing=()
-for command_name in bash git make jq node npm uv prek python3 zsh rg herdr; do
+for command_name in bash git node npm uv prek python3; do
     command -v "$command_name" >/dev/null 2>&1 || missing+=("$command_name")
 done
 if [ "${#missing[@]}" -gt 0 ]; then
