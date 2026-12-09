@@ -1,10 +1,10 @@
 #!/bin/bash
 # Dotfiles run tools from their install paths, never through mise shims.
-# Only the code that strips or resolves shims and its smoke fixtures may
-# name them. Usage: check-no-shims.sh FILE...
+# Only the code that strips or resolves shims may name them.
+# Usage: check-no-shims.sh FILE...
 set -eu
 
-allowed='^(sync-agents\.sh|bootstrap\.d/07-node\.sh|scripts/smoke-[^/]+|scripts/check-no-shims\.sh)$'
+allowed='^(sync-agents\.sh|bootstrap\.d/07-node\.sh|scripts/check-no-shims\.sh)$'
 status=0
 for file in "$@"; do
     [[ $file =~ $allowed ]] && continue

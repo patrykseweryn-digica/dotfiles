@@ -341,7 +341,6 @@ updated layout.
 | `bootstrap.d/*` | Install modules sourced by `install.sh` |
 | `sync-agents.sh` | Syncs Codex, Claude, Pi, MCP, plugins, and skills |
 | `ssh.sh` | SSH keys and `~/.ssh/config` setup |
-| `scripts/smoke-*` | Regression tests for installer and sync behavior |
 | `bin/*` | Helper executables linked into `~/.local/bin` |
 | `config/*` | App and shell configs linked into `$HOME` |
 | `.agents/*` | Shared instructions, MCP, skill lock, tools, and plugins |

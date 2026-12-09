@@ -2,7 +2,7 @@
 # Print the default command menu of `just` and `make help`: the top-level
 # install groups with "n of m" selected elements, the first step on a new machine, and the command list. Each runner
 # pipes its own list into stdin: `just --list`, or the Makefile help text,
-# because make must work without just. The menu smoke test compares them.
+# because make must work without just.
 set -uo pipefail
 
 DOTFILES_DIR="${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

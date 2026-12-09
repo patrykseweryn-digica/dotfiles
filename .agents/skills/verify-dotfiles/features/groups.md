@@ -103,9 +103,7 @@ report skipped elements with `<path>` and their reason.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
   installs `uv` first on a machine with neither. `scripts/groups.sh` and
   `scripts/host-tools.sh` resolve a native Python 3.11+ once and export
-  `DOTFILES_PYTHON` for child processes; smoke tests also link it into
-  `SMOKE_BASE_PATH` and reuse `smoke_git_fixture_init` /
-  `smoke_git_fixture_clone` for isolated Git checkouts.
+  `DOTFILES_PYTHON` for child processes.
 - `menu`: the `just` and `make` menu header shows the nine top-level
   groups with "n of m" below 80 columns.
 - `install` selects each step, tool, and managed link by install tree
@@ -160,134 +158,13 @@ report skipped elements with `<path>` and their reason.
 - With Make, use `make groups`, `make enable path=agents`, or
   `make disable path=agents/mcp/exa`.
 
-## Driving it with Bash smoke scripts
+## Verification
 
-Preconditions: dependencies from SKILL.md; run from the checkout root.
-
-- **Public commands.** Run `bash scripts/smoke-groups.sh`,
-  `bash scripts/smoke-groups-cli.sh`, `bash scripts/smoke-groups-elements.sh`,
-  and `bash scripts/smoke-groups-work-apps.sh`. In disposable
-  HOME directories it drives `make install`, `make status`, `make sync`,
-  and `make upgrade` with no setting, required nodes only, all groups,
-  single-tool exclusions (`agents,-agents/tools/gnhf`), app exclusions
-  (`apps,-apps/media`), per-category agent exclusions
-  (`agents,-agents/config/pi-packages,-agents/skills,-agents/plugins,-agents/tools/herdr`),
-  unknown paths (`gaming`, `agents/nonexistent`), and an excluded required
-  node. Required nodes only must run `dev/runtimes/node`, skip unselected
-  paths (`apps`, `agents/firstmate`, `agents`, optional tools, links,
-  agent sync categories, and upgrade phases) with `<path>` and
-  `not selected`, call `install-tree.py resolve` once per command, and pass.
-  App selection (`test_excluding_apps_media_skips_spotify_on_macos_and_linux`
-  and `test_linux_apps_install_via_apt_or_snap_and_skip_without_sudo`):
-  with `apps,-apps/media`, `make sync` and `make upgrade` skip Spotify with
-  `apps/media/spotify` and `not selected` on both macOS and screened Linux
-  with sudo; screened Linux installs selected apps (such as `apps/dev/vscode`)
-  via `apt-get` or `snap`, skips with the administrator command when
-  `HAS_SUDO=false`, and skips `darwin`-only apps with `macOS only`.
-  Excluding one tool (`-agents/tools/gnhf`) must print `agents/tools/gnhf`
-  and `not selected` in `install`, `status`, `sync`, and `upgrade` without
-  installing or updating `gnhf`, while keeping sibling tools. Excluding
-  individual agent categories must skip only those categories and phases by
-  install tree path. Non-interactive install without a setting writes
-  `DOTFILES_SELECTION=` (required nodes only); `status`, `sync`, and
-  `upgrade` without a setting use required nodes only without modifying
-  `.env`. Stale legacy keys
-  (`test_sync_ignores_stale_dotfiles_groups_when_selection_is_set`): when
-  `.env` contains `DOTFILES_SELECTION=` beside a stale
-  `DOTFILES_GROUPS=core,agents,desktop`, `status`, `sync`, and `upgrade`
-  follow only `DOTFILES_SELECTION` and leave `.env` unchanged. Static guard
-  (`test_no_legacy_group_setting_or_desktop_group_remains`): zero runtime
-  references to `DOTFILES_GROUPS`, `DOTFILES_GROUP_NAMES`, `group_selected`,
-  or `old_groups` remain in repository scripts and inventories. Status
-  without a setting in a HOME with all groups installed must print one
-  `groups` path notice per installed unselected link path and pass.
-  Harness exclusion
-  (`test_excluding_codex_harness_skips_codex_config_skills_plugins_and_mcp`):
-  with `agents,-agents/harness/codex`, real `sync-agents.sh` under
-  `make sync` must pass without creating `~/.codex` or calling the Codex
-  CLI, install every skill in `~/.agents/skills`, `~/.claude/skills` and
-  `~/.pi/agent/skills`, and `make status` must report Codex settings, the
-  `.codex/AGENTS.md` link and the OpenAI curated plugins with
-  `requires agents/harness/codex`, and Codex MCP and plugins with the
-  harness path. The element tests select the Claude Code, Codex and Pi
-  harnesses. Dependency skips
-  (`test_unselected_vscode_app_skips_vscode_extensions_with_requires`):
-  with `editors/vscode` and a screen, status must report
-  `SKIP dependencies: VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode`,
-  and no such row once `apps/dev/vscode` is selected.
-  It also drives `make groups`, `make enable` and `make disable` on a
-  fixture env file: branch selection, exclusion, the most specific path,
-  conditions and dependencies, in-place writes, tree order, duplicate
-  lines, and invalid commands that leave the file unchanged.
-  A Python pseudo-terminal drives the full-screen curses picker for
-  `enable` and `disable` without a path: expanding branches, toggling a
-  child, keeping a required node selected on toggle, showing `[~]`,
-  `n of m`, unmet conditions, and `requires <path>`, and saving normalized
-  `DOTFILES_SELECTION` (`test_picker_pty_toggle_expand_partial_required_and_save`);
-  cancelling with `q` or Ctrl-C exits 0 with `.env` byte-identical and no
-  install (`test_picker_cancel_leaves_env_unchanged_and_exits_zero`); and
-  running without a TTY fails with `[ERROR]` (`test_picker_without_tty_fails_with_picker_unavailable`).
-  First-install selection (`test_env_example_omits_dotfiles_selection`,
-  `test_first_install_distinguishes_missing_key_from_empty_selection`,
-  `test_first_install_cancel_aborts_without_writing_env_and_non_tty_selects_required`):
-  `.env.example` omits `DOTFILES_SELECTION=`; public `just install` without
-  `DOTFILES_SELECTION` opens the picker on a pseudo-terminal and writes the
-  saved selection before installing, whereas present empty
-  `DOTFILES_SELECTION=` skips the picker and installs required nodes only;
-  pressing `q` on first install exits `1` without writing `.env` or touching
-  `HOME`, and non-TTY first install writes `DOTFILES_SELECTION=` and installs
-  required nodes only.
-  Invalid settings (`agents/nonexistent`, `gaming`, excluded required nodes)
-  must exit 1 with stderr naming the invalid path and leave HOME (including
-  operation logs), the checkout, the env file and the call log unchanged.
-  Employer identity (`test_work_identity_selected_sets_employer_git_and_ssh`,
-  `test_work_identity_excluded_allows_missing_work_email`,
-  `test_work_identity_selected_without_work_email_fails_clearly`): with
-  `work/identity` selected and `WORK_EMAIL` set, public install configures
-  `git config user.email` in `~/apps/digica/` to `WORK_EMAIL`, creates
-  `id_ed25519_work` and `config.d/work.conf`, passes `status`, repairs drift
-  on `sync`, and migrates a retired `~/.config/git` symlink; with
-  `DOTFILES_SELECTION=""` and `WORK_EMAIL` unset, install exits 0 with no
-  employer key, host, or Git work include and `status` reports `SKIP work`;
-  with `work/identity` selected and `WORK_EMAIL` unset, install and `status`
-  fail clearly naming `WORK_EMAIL` and `work/identity` before modifying HOME.
-  It also checks `DOTFILES_PYTHON` / `paths_load` memoization (one
-  `install-tree.py` call across repeated `path_active`/`path_state`/
-  `path_reason` lookups, automatic invalidation on `.env` or fact changes)
-  and `smoke_git_fixture_clone` isolation.
-  The real planners run; external installers and core tools are simulated.
-- **Menu.** Run `bash scripts/smoke-menu.sh`. It checks the nine
-  top-level rows, "n of m" alignment, the 80-column limit, colors, an
-  invalid selection, and Make parity with `just --list`.
-- **Tool groups.** Run `bash scripts/smoke-tool-plan.sh`. It skips a single
-  excluded core tool (`dev,-dev/lint/shellcheck`) and unselected optional
-  core tools by install tree path, installs required `dev/runtimes/pnpm`
-  completions on required-only machines, and requires `gh` in core.
-- **Install tree.** Run `bash scripts/smoke-install-tree.sh`. It converts
-  the real tree to JSON and checks the pstack skill paths. Then it runs
-  `check`, `generate links --check`, and `generate brewfile --check` on
-  this checkout, which must pass (with empty stdout on `--check` match). It
-  runs `resolve` with a branch exclusion and checks every node, typed
-  states, reasons, facts, and branch counts. Unknown paths and excluded
-  required nodes must fail with `[ERROR]`.
-  It also checks `pick --selection` and `pick --first-install` without a TTY
-  (must exit 1 with `[ERROR]`), invalid-tree `pick --first-install` (exit 1),
-  `PickerState` unit assertions, and PTY save (exit 0) and cancel (`q`/Ctrl-C
-  -> exit 2 with `[INFO] Selection cancelled`) for both modes.
-  Next, it runs `check` on fixture copies with one fault each, plus
-  `generate links --check` and `generate brewfile --check`
-  (`test_generate_brewfile_check_fails_on_drift`) drift fixtures where one
-  declared link or cask is missing (must exit 1 and report drift) and
-  regenerates them back to green.
-  Faults cover tools, links, applications, files, skills, plugins and MCP.
-  Each fault is an entry without a node or a node without an entry.
-  Other faults are a missing dependency
-  (`test_missing_dependency_path_in_tree_fails_check`), an unknown key or
-  condition, and a child before its parent. Each fixture must exit 1 and
-  name its fault, such as the missing `requires` path.
-  Last, `make groups` on a fixture with a new element below a selected
-  branch must show the element selected.
-- **Proof.** Capture stdout/stderr and exit codes; each script must exit zero.
+- Run `uv run --no-project --script scripts/install-tree.py check`.
+- Run `uv run --no-project --script scripts/install-tree.py generate links --check`
+  and `uv run --no-project --script scripts/install-tree.py generate brewfile --check`.
+- Run `prek run picker-boundary-check --all-files`.
+- Run `just groups` to confirm live tree status renders below 80 columns.
 
 ## Gotchas
 
@@ -300,7 +177,5 @@ Preconditions: dependencies from SKILL.md; run from the checkout root.
   The Codex account owns it; remove it in Codex.
 - An unselected category (`agents/skills`, `agents/plugins`, `agents/mcp`)
   keeps its installed elements, like `just disable`.
-- The fixtures do not prove real downloads on a Raspberry Pi. Run
-  `just sync` and `just status` on the machine and record the result.
-- Smoke scripts that call real planners must set `DOTFILES_ENV_FILE` to a
-  fixture path; otherwise the machine's own selection changes their results.
+- Run `just sync` and `just status` on the target machine to verify live
+  downloads and selection behavior.

@@ -1,7 +1,7 @@
 # GNU Make alternative to the public just recipes. Keep the scripts shared.
 # Make must work without just, so help keeps its own command list and
-# scripts/menu.sh adds the install group status. scripts/smoke-menu.sh fails
-# when the list drifts from `just --list --unsorted`.
+# scripts/menu.sh adds the install group status. Keep this list aligned with
+# `just --list --unsorted`.
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
 .PHONY: help install status sync upgrade groups enable disable export \

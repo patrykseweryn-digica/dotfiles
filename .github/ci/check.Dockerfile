@@ -11,7 +11,7 @@ ENV UV_INSTALL_DIR=/usr/local/bin \
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Base system packages required by scripts/test.sh and repository smoke tests.
+# Base system packages required by scripts/test.sh and repository checks.
 # hadolint ignore=DL3008
 RUN apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update \
     && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \

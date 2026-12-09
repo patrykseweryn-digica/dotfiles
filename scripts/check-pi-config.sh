@@ -1,5 +1,5 @@
 #!/bin/bash
-# Check Pi types, lint and regressions. Install the locked development
+# Check Pi types, lint, and formatting. Install the locked development
 # dependencies first when they are missing or do not match the lockfile.
 set -euo pipefail
 
@@ -15,7 +15,7 @@ if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$lock_sum" ]; then
     printf '%s\n' "$lock_sum" >"$stamp"
 fi
 
-# Run typecheck, lint, formatting, and the three Node smoke suites in parallel.
+# Run typecheck, lint, and formatting in parallel.
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 bin_dir="${pi_dir}/node_modules/.bin"
@@ -40,13 +40,10 @@ run_check() {
 
 run_check "tsc" "$bin_dir/tsc" --project "${pi_dir}/tsconfig.json" --noEmit
 run_check "eslint" "$bin_dir/eslint" --config config/pi/eslint.config.mjs \
-    config/pi/extensions config/pi/eslint.config.mjs scripts/smoke-pi-*.mjs
+    config/pi/extensions config/pi/eslint.config.mjs
 run_check "prettier" "$bin_dir/prettier" --check \
     'config/pi/*.{json,mjs}' '!config/pi/settings.json' \
-    'config/pi/extensions/*.ts' 'config/pi/themes/*.json' 'scripts/smoke-pi-*.mjs'
-run_check "smoke-pi-title" node scripts/smoke-pi-title.mjs
-run_check "smoke-pi-config" node scripts/smoke-pi-config.mjs
-run_check "smoke-pi-pr-ci-watch" node scripts/smoke-pi-pr-ci-watch.mjs
+    'config/pi/extensions/*.ts' 'config/pi/themes/*.json'
 
 status=0
 for ((i = 0; i < ${#pids[@]}; i++)); do

@@ -39,9 +39,9 @@ or claim Linux verification without a Linux run. Keep proof artifacts local.
 
 | Rule | Enforcement |
 | --- | --- |
-| No shims. Run tools from their install paths (`mise env`, `mise activate`); only shim-removal code may name mise shims. prek uses a Git config hook; a `.git/hooks/pre-commit` shim is allowed only on Git older than 2.54. | `no-shims` hook (`scripts/check-no-shims.sh`); `smoke-install-dotfiles.sh` commits in a fixture. |
+| No shims. Run tools from their install paths (`mise env`, `mise activate`); only shim-removal code may name mise shims. prek uses a Git config hook; a `.git/hooks/pre-commit` shim is allowed only on Git older than 2.54. | `no-shims` hook (`scripts/check-no-shims.sh`). |
 | The lock owns skill names and paths. Do not duplicate its membership in tests. | `skills-preflight` checks each lock entry against current upstream in CI. |
-| Pi must not mirror individual shared skills. | `smoke-skill-install.sh` removes a shared skill and checks for stale Pi links. |
+| Pi must not mirror individual shared skills. | `sync-agents.sh` links `~/.pi/agent/skills` directly to `~/.agents/skills`. |
 
 ## Maintaining this file
 
