@@ -43,13 +43,13 @@ repos:
       - id: install-tree-check
         files: >-
           (?x)^(?:Brewfile|config/(?:install-tree\.toml|linux-apps\.json|
-          managed-links\.tsv)|\.agents/(?:mcp-servers|plugin-manifest|
+          managed-links\.json)|\.agents/(?:mcp-servers|plugin-manifest|
           skill-lock|tool-versions)\.json|scripts/install_tree/.+\.py|
           scripts/(?:check-install-tree\.sh|install-tree\.py))$
         types: []
         name: Install tree and generated artifacts check
         description: >-
-          Verify install-tree.toml matches inventories, managed-links.tsv, and Brewfile
+          Verify install-tree.toml matches inventories, managed-links.json, and Brewfile
         entry: bash scripts/check-install-tree.sh
         language: system
         pass_filenames: false

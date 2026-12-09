@@ -332,7 +332,7 @@ def resolve(root, raw_selection, env_file):
 
 
 ARTIFACT_FILES = {
-    ArtifactKind.LINKS: "config/managed-links.tsv",
+    ArtifactKind.LINKS: "config/managed-links.json",
     ArtifactKind.BREWFILE: "Brewfile",
 }
 

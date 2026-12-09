@@ -86,7 +86,7 @@ report skipped elements with `<path>` and their reason.
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
   selected`: `mcp` for every harness, `skills` for Claude and Pi, and
   `plugins` for Codex and Claude.
-- `retired links`: `config/retired-links.tsv` lists links that an earlier
+- `retired links`: `config/retired-links.json` lists links that an earlier
   setup created, such as the Linux Ghostty link and the old `~/.config/git`
   directory link. Applying managed links removes each one that still points
   into the checkout before deploying current symlinks. `status` reports it
@@ -143,7 +143,7 @@ report skipped elements with `<path>` and their reason.
   normalized selection, machine facts, and every node's typed state, reason,
   selected element count, total element count, and node metadata as one
   JSON payload. The `generate links [--check]` and `generate brewfile [--check]`
-  commands render `config/managed-links.tsv` and `Brewfile` from the tree
+  commands render `config/managed-links.json` and `Brewfile` from the tree
   and fail with exit 1 on drift.
 - `notice`: when managed links of an unselected install tree path remain,
   the plan adds `SKIP groups: <path>: installed but not selected; dotfiles do not update it. Run: just enable <path>`

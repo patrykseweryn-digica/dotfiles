@@ -1,0 +1,14 @@
+{
+  "links": [
+    {
+      "platform": "linux",
+      "source": "config/ghostty/config.ghostty",
+      "target": ".config/ghostty/config"
+    },
+    {
+      "platform": "all",
+      "source": "config/git",
+      "target": ".config/git"
+    }
+  ]
+}

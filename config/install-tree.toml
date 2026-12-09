@@ -9,7 +9,7 @@
 #               Descendants inherit them.
 #   requires    Paths of other nodes that the node needs.
 #   tools       Names in .agents/tool-versions.json.
-#   links       Sources in config/managed-links.tsv.
+#   links       Sources in config/managed-links.json.
 #   casks       Casks in Brewfile.
 #   files       Repository files that install or configure the element,
 #               for elements without an inventory entry.

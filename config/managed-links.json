@@ -1,0 +1,160 @@
+{
+  "links": [
+    {
+      "path": "shell/zsh/p10k",
+      "platform": "all",
+      "source": ".p10k.zsh",
+      "target": ".p10k.zsh"
+    },
+    {
+      "path": "shell/zsh/zshrc",
+      "platform": "all",
+      "source": ".zshrc",
+      "target": ".zshrc"
+    },
+    {
+      "path": "shell/zsh/aliases",
+      "platform": "all",
+      "source": ".aliases",
+      "target": ".aliases"
+    },
+    {
+      "path": "shell/tmux/tmux",
+      "platform": "all",
+      "source": ".tmux.conf",
+      "target": ".tmux.conf"
+    },
+    {
+      "path": "shell/terminal/ghostty",
+      "platform": "darwin",
+      "source": "config/ghostty/config.ghostty",
+      "target": "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
+    },
+    {
+      "path": "git/config",
+      "platform": "all",
+      "source": "config/git/config",
+      "target": ".config/git/config"
+    },
+    {
+      "path": "git/config",
+      "platform": "all",
+      "source": "config/git/config-personal",
+      "target": ".config/git/config-personal"
+    },
+    {
+      "path": "git/config",
+      "platform": "all",
+      "source": "config/git/ignore",
+      "target": ".config/git/ignore"
+    },
+    {
+      "path": "git/gh-config",
+      "platform": "all",
+      "source": "config/gh/config.yml",
+      "target": ".config/gh/config.yml"
+    },
+    {
+      "path": "editors/nvim/config",
+      "platform": "all",
+      "source": "config/nvim",
+      "target": ".config/nvim"
+    },
+    {
+      "path": "editors/nvim/vimrc",
+      "platform": "all",
+      "source": ".vimrc",
+      "target": ".vimrc"
+    },
+    {
+      "path": "editors/vscode/settings",
+      "platform": "darwin",
+      "source": "config/Code/settings.json",
+      "target": "Library/Application Support/Code/User/settings.json"
+    },
+    {
+      "path": "editors/vscode/settings",
+      "platform": "linux",
+      "source": "config/Code/settings.json",
+      "target": ".config/Code/User/settings.json"
+    },
+    {
+      "path": "editors/vscode/keybindings",
+      "platform": "darwin",
+      "source": "config/Code/keybindings.json",
+      "target": "Library/Application Support/Code/User/keybindings.json"
+    },
+    {
+      "path": "editors/vscode/keybindings",
+      "platform": "linux",
+      "source": "config/Code/keybindings.json",
+      "target": ".config/Code/User/keybindings.json"
+    },
+    {
+      "path": "dev/runtimes/mise-settings",
+      "platform": "all",
+      "source": "config/mise/conf.d/00-settings.toml",
+      "target": ".config/mise/conf.d/00-settings.toml"
+    },
+    {
+      "path": "dev/runtimes/pythonrc",
+      "platform": "all",
+      "source": "pythonrc.py",
+      "target": ".pythonrc.py"
+    },
+    {
+      "path": "dev/lint/ruff",
+      "platform": "all",
+      "source": "config/ruff",
+      "target": ".config/ruff"
+    },
+    {
+      "path": "agents/config/claude",
+      "platform": "all",
+      "source": "config/claude/CLAUDE.md",
+      "target": ".claude/CLAUDE.md"
+    },
+    {
+      "path": "agents/config/claude",
+      "platform": "all",
+      "source": "config/claude/statusline-command.sh",
+      "target": ".claude/statusline-command.sh"
+    },
+    {
+      "path": "agents/config/claude",
+      "platform": "all",
+      "source": "config/claude/settings.local.json",
+      "target": ".claude/settings.local.json"
+    },
+    {
+      "path": "agents/config/claude",
+      "platform": "all",
+      "source": "config/claude/output-styles",
+      "target": ".claude/output-styles"
+    },
+    {
+      "path": "agents/config/claude",
+      "platform": "all",
+      "source": "config/claude/agents",
+      "target": ".claude/agents"
+    },
+    {
+      "path": "agents/config/codex",
+      "platform": "all",
+      "source": "config/codex/AGENTS.md",
+      "target": ".codex/AGENTS.md"
+    },
+    {
+      "path": "agents/config/pi",
+      "platform": "all",
+      "source": "config/pi/AGENTS.md",
+      "target": ".pi/agent/AGENTS.md"
+    },
+    {
+      "path": "agents/config/summarize",
+      "platform": "all",
+      "source": "config/summarize/config.json",
+      "target": ".summarize/config.json"
+    }
+  ]
+}

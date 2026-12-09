@@ -78,7 +78,7 @@ def build_graph():
     skill_source = ".agents/skill-lock.json"
     mcp_source = ".agents/mcp-servers.json"
     plugin_source = ".agents/plugin-manifest.json"
-    link_source = "config/managed-links.tsv"
+    link_source = "config/managed-links.json"
     node_source = "config/mise/config.toml"
     tree_source = "config/install-tree.toml"
     platform_source = "scripts/state-plan.sh"
@@ -110,9 +110,8 @@ def build_graph():
         tools.append((name, tool_groups[name]))
     tools.sort()
     links = [
-        line.split("|")
-        for line in read(link_source).splitlines()
-        if line and not line.startswith("#")
+        (item["path"], item["platform"], item["source"], item["target"])
+        for item in load(link_source)["links"]
     ]
     steps = {
         step: path
