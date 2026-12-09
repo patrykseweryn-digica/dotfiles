@@ -15,6 +15,30 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/getagentseal/founder-playbook.git"
     },
+    "animate": {
+      "skillPath": "skills/animate/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
+    "animate-expo": {
+      "skillPath": "skills/animate-expo/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
+    "animation-performance": {
+      "skillPath": "skills/animation-performance/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
+    "animation-vocabulary": {
+      "skillPath": "skills/animation-vocabulary/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
     "apple-design": {
       "skillPath": "skills/apple-design/SKILL.md",
       "source": "emilkowalski/skills",
@@ -35,11 +59,23 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
+    "ask-emil": {
+      "skillPath": "skills/ask-emil/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
     "ask-matt": {
       "skillPath": "skills/engineering/ask-matt/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "ask-sonner": {
+      "skillPath": "skills/ask-sonner/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "blast-radius": {
       "ref": "main",
@@ -47,6 +83,12 @@
       "source": "cursor/plugins",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
+    },
+    "break-ui": {
+      "skillPath": "skills/break-ui/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "browser-use": {
       "skillPath": "skills/browser-use/SKILL.md",
@@ -71,6 +113,12 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "choreograph": {
+      "skillPath": "skills/choreograph/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "cloudflare-registrar": {
       "skillPath": "skills/cloudflare-registrar/SKILL.md",
@@ -165,6 +213,18 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/vercel-labs/skills.git"
     },
+    "fix-layout-shift": {
+      "skillPath": "skills/fix-layout-shift/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
+    "gestures": {
+      "skillPath": "skills/gestures/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
     "grill-me": {
       "skillPath": "skills/productivity/grill-me/SKILL.md",
       "source": "mattpocock/skills",
@@ -207,6 +267,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
     },
+    "improve-animations": {
+      "skillPath": "skills/improve-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
     "improve-claude-md": {
       "skillPath": "plugins/improve-claude-md/skills/improve-claude-md/SKILL.md",
       "source": "humanlayer/skills",
@@ -225,6 +291,12 @@
       "source": "cursor/plugins",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
+    },
+    "interrupt-ui": {
+      "skillPath": "skills/interrupt-ui/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "issue-loop": {
       "skillPath": "skills/engineering/issue-loop/SKILL.md",
@@ -249,6 +321,12 @@
       "source": "mvanhorn/last30days-skill",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mvanhorn/last30days-skill.git"
+    },
+    "learn-taste": {
+      "skillPath": "skills/learn-taste/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "logfire-instrumentation": {
       "skillPath": "skills/logfire-instrumentation/SKILL.md",
@@ -323,6 +401,12 @@
       "source": "mlflow/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mlflow/skills.git"
+    },
+    "mobile-native": {
+      "skillPath": "skills/mobile-native/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "modern-web-guidance": {
       "skillPath": "skills/modern-web-guidance/SKILL.md",
@@ -552,10 +636,10 @@
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
     "prototype": {
-      "skillPath": "skills/engineering/prototype/SKILL.md",
-      "source": "mattpocock/skills",
+      "skillPath": "skills/prototype/SKILL.md",
+      "source": "emilkowalski/skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/mattpocock/skills.git"
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "refine-md": {
       "skillPath": "skills/engineering/refine-md/SKILL.md",
@@ -575,6 +659,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
+    "remove-animations": {
+      "skillPath": "skills/remove-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
     "research": {
       "skillPath": "skills/engineering/research/SKILL.md",
       "source": "mattpocock/skills",
@@ -586,6 +676,12 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "review-animations": {
+      "skillPath": "skills/review-animations/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
     "scrapy-build": {
       "skillPath": "skills/scraping/scrapy-build/SKILL.md",

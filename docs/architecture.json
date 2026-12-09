@@ -565,7 +565,7 @@
         "skills_by_source": {
           "GoogleChrome/modern-web-guidance": 1,
           "cursor/plugins": 46,
-          "emilkowalski/skills": 4,
+          "emilkowalski/skills": 21,
           "fallow-rs/fallow-skills": 1,
           "getagentseal/founder-playbook": 4,
           "humanlayer/skills": 4,
@@ -573,7 +573,7 @@
           "kunchenguid/kun": 1,
           "kunchenguid/no-mistakes": 1,
           "kunchenguid/vision": 1,
-          "mattpocock/skills": 28,
+          "mattpocock/skills": 27,
           "mlflow/skills": 7,
           "mvanhorn/last30days-skill": 1,
           "p-severin/skills": 15,
@@ -582,7 +582,7 @@
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 125,
+        "skill_count": 141,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",
