@@ -2,7 +2,9 @@
 
 Use the checkout root and the evidence directory from SKILL.md.
 Run the affected recipes after each change; `just test` runs all repository
-hooks (`shellcheck`, `no-shims`, `pi-config-check`, `architecture-map`,
+hooks (`check-json`, `check-toml`, `check-yaml`, `check-symlinks`,
+`destroyed-symlinks`, `ruff-check`, `shellcheck`, `no-shims`,
+`install-tree-check`, `pi-config-check`, `architecture-map`,
 `picker-boundary-check`).
 
 - [Setup and synchronization](setup.md): clean-install Docker check and live sync.

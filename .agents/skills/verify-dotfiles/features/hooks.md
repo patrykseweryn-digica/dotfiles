@@ -1,9 +1,11 @@
 # Commit hooks
 
 The installed prek hook (prek 0.5.4 or newer) selects checks from staged paths.
-The configured hooks are `shellcheck`, `no-shims`, `pi-config-check`,
-`architecture-map`, and `picker-boundary-check`. `architecture-map` always runs,
-even on docs-only commits.
+The configured hooks are `check-json`, `check-toml`, `check-yaml`,
+`check-symlinks`, `destroyed-symlinks`, `ruff-check`, `shellcheck`,
+`no-shims`, `install-tree-check`, `pi-config-check`, `architecture-map`, and
+`picker-boundary-check`. `architecture-map` always runs, even on docs-only
+commits.
 
 `just test`, `make test`, and CI `schedule`/`workflow_dispatch` runs (or PRs
 changing `.pre-commit-config.yaml`, `.github/workflows/check.yml`,

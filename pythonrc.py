@@ -1,5 +1,6 @@
 # ~/.pythonrc.py
 # Auto-loaded at Python REPL startup if PYTHONSTARTUP is set
+# ruff: noqa: F401, E402
 
 import datetime as dt
 import os

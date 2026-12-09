@@ -3,6 +3,25 @@
 # Repo-wide checks opt into deleted paths without passing them as arguments.
 minimum_prek_version: '0.5.4' # First release with include_deleted.
 repos:
+  - repo: builtin
+    hooks:
+      - id: check-json
+        priority: 0
+      - id: check-toml
+        priority: 0
+      - id: check-yaml
+        priority: 0
+      - id: check-symlinks
+        priority: 0
+      - id: destroyed-symlinks
+        priority: 0
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        name: Ruff Python lint
+        args: ["--isolated", "--select", "E4,E7,E9,F"]
+        priority: 0
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.10.0.1
     hooks:
@@ -20,6 +39,21 @@ repos:
         entry: bash scripts/check-no-shims.sh
         language: system
         files: '^(?!docs/|.*\.md$)'
+        priority: 0
+      - id: install-tree-check
+        files: >-
+          (?x)^(?:Brewfile|config/(?:install-tree\.toml|linux-apps\.json|
+          managed-links\.tsv)|\.agents/(?:mcp-servers|plugin-manifest|
+          skill-lock|tool-versions)\.json|scripts/install_tree/.+\.py|
+          scripts/(?:check-install-tree\.sh|install-tree\.py))$
+        types: []
+        name: Install tree and generated artifacts check
+        description: >-
+          Verify install-tree.toml matches inventories, managed-links.tsv, and Brewfile
+        entry: bash scripts/check-install-tree.sh
+        language: system
+        pass_filenames: false
+        include_deleted: true
         priority: 0
       - id: pi-config-check
         files: >-

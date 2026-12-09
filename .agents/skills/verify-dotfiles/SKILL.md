@@ -48,9 +48,10 @@ just status >"$proof/machine-after.log" 2>&1
 ```
 
 Record both exit codes.
-`just test` runs every prek hook (`shellcheck`, `no-shims`, `pi-config-check`,
-`architecture-map`, and `picker-boundary-check`); hooks with one `priority`
-run in parallel. Pass `--timings` (`just test --timings` or
+`just test` runs every prek hook (`check-json`, `check-toml`, `check-yaml`,
+`check-symlinks`, `destroyed-symlinks`, `ruff-check`, `shellcheck`,
+`no-shims`, `install-tree-check`, `pi-config-check`, `architecture-map`, and
+`picker-boundary-check`); hooks with one `priority` run in parallel. Pass `--timings` (`just test --timings` or
 `scripts/test.sh --timings`) to print sorted per-hook wall times and total
 wall time without changing default `just test` behavior. Commit-time prek
 hooks remain mandatory. Do not disable hooks or force a commit through a new
