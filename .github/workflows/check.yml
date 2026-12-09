@@ -2,11 +2,6 @@ name: Repository checks
 
 on:
   pull_request:
-  push:
-    branches: [master]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -21,7 +16,7 @@ concurrency:
 jobs:
   changes:
     name: Detect changed paths
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read
@@ -29,6 +24,7 @@ jobs:
     outputs:
       full_hooks: ${{ steps.filter.outputs.full_hooks }}
       run_clean_install: ${{ steps.filter.outputs.run_clean_install }}
+      clean_install_matrix: ${{ steps.filter.outputs.clean_install_matrix }}
       run_upstream_skills: ${{ steps.filter.outputs.run_upstream_skills }}
     steps:
       - name: Classify changed paths
@@ -42,13 +38,12 @@ jobs:
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "full_hooks=true" >> "$GITHUB_OUTPUT"
             echo "run_upstream_skills=true" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT_NAME" = "push" ]; then
-              echo "run_clean_install=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
-            fi
+            echo "run_clean_install=true" >> "$GITHUB_OUTPUT"
+            echo 'clean_install_matrix=[{"architecture":"amd64","runner":"ubuntu-24.04"},{"architecture":"arm64","runner":"ubuntu-24.04-arm"}]' >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          echo 'clean_install_matrix=[{"architecture":"amd64","runner":"ubuntu-24.04"}]' >> "$GITHUB_OUTPUT"
 
           changed=$(gh api --paginate \
             "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
@@ -83,11 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - architecture: amd64
-            runner: ubuntu-24.04
-          - architecture: arm64
-            runner: ubuntu-24.04-arm
+        include: ${{ fromJson(needs.changes.outputs.clean_install_matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -102,11 +93,8 @@ jobs:
           file: .github/ci/clean-install.Dockerfile
           load: false
           push: false
-          no-cache: ${{ github.event_name == 'schedule' }}
           secrets: |
             github_token=${{ github.token }}
-          cache-from: type=gha,scope=clean-install-${{ matrix.architecture }}
-          cache-to: type=gha,mode=max,scope=clean-install-${{ matrix.architecture }}
 
   check-linux:
     needs: changes
