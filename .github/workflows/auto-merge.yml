@@ -42,11 +42,11 @@ jobs:
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             pr=$(gh pr list -R "$GITHUB_REPOSITORY" \
               --head "$RUN_BRANCH" --state open \
-              --json number,state,headRefOid,isDraft,labels,mergeable \
+              --json number,state,headRefOid,isDraft,labels,mergeable,reviewDecision,latestReviews \
               --jq "[.[] | select(.headRefOid == \"$RUN_SHA\")][0] // empty")
           else
             pr=$(gh pr view "$PR_NUMBER" -R "$GITHUB_REPOSITORY" \
-              --json number,state,headRefOid,isDraft,labels,mergeable)
+              --json number,state,headRefOid,isDraft,labels,mergeable,reviewDecision,latestReviews)
           fi
           [ -n "$pr" ] || exit 0
 
@@ -56,7 +56,7 @@ jobs:
             [ "$mergeable" != "UNKNOWN" ] && break
             sleep 5
             pr=$(gh pr view "$num" -R "$GITHUB_REPOSITORY" \
-              --json number,state,headRefOid,isDraft,labels,mergeable)
+              --json number,state,headRefOid,isDraft,labels,mergeable,reviewDecision,latestReviews)
           done
 
           state=$(jq -r '.state' <<<"$pr")
@@ -65,6 +65,8 @@ jobs:
           mergeable=$(jq -r '.mergeable' <<<"$pr")
           has_auto=$(jq -r '[.labels[].name] | index("auto-merge") != null' <<<"$pr")
           needs_human=$(jq -r '[.labels[].name] | index("ready-for-human") != null' <<<"$pr")
+          review_decision=$(jq -r '.reviewDecision // ""' <<<"$pr")
+          changes_requested=$(jq -r '[.latestReviews[].state] | index("CHANGES_REQUESTED") != null' <<<"$pr")
 
           if [ "$state" != "OPEN" ] || [ "$draft" != "false" ] || \
              [ "$has_auto" != "true" ] || [ "$needs_human" != "false" ]; then
@@ -72,8 +74,19 @@ jobs:
             exit 0
           fi
 
+          if [ "$review_decision" = "CHANGES_REQUESTED" ] || \
+             [ "$changes_requested" = "true" ]; then
+            echo "Skipping PR #${num}: changes requested in review."
+            exit 0
+          fi
+
           if [ "$mergeable" = "CONFLICTING" ]; then
             echo "Skipping PR #${num}: merge conflicts present."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$head_sha" != "$RUN_SHA" ]; then
+            echo "Skipping PR #${num}: head moved from ${RUN_SHA} to ${head_sha}."
             exit 0
           fi
 
@@ -87,4 +100,5 @@ jobs:
             fi
           fi
 
-          gh pr merge "$num" -R "$GITHUB_REPOSITORY" --squash --delete-branch
+          gh pr merge "$num" -R "$GITHUB_REPOSITORY" --squash --delete-branch \
+            --match-head-commit "$head_sha"
