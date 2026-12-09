@@ -7,9 +7,11 @@ The configured hooks are `check-json`, `check-toml`, `check-yaml`,
 `picker-boundary-check`. `architecture-map` always runs, even on docs-only
 commits.
 
-`just test` and `make test` run every hook. CI runs `bash scripts/test.sh`
-on `pull_request` and `workflow_dispatch` in one Ubuntu job. That job pins
-`uv` 0.13.13 and `prek` 0.6.1 and fails if the job exceeds 2 minutes.
+`just test` and `make test` run every hook, including `pi-config-check`.
+CI runs `bash scripts/test.sh` on `pull_request` and `workflow_dispatch`
+in one Ubuntu job, with `SKIP=pi-config-check`, so the runner does not
+install the Pi npm tree. That job pins `uv` 0.13.13 and `prek` 0.6.1 and
+fails if the job exceeds 2 minutes.
 
 Pass `--timings` to `just test` or `scripts/test.sh` to report sorted per-hook
 and total wall-clock durations.

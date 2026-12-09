@@ -31,4 +31,8 @@ jobs:
             | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
           uv tool install 'prek==0.6.1'
       - name: Run repository checks
+        env:
+          # pi-config-check runs npm ci (~230 MB) when node_modules is absent.
+          # Commit hooks and scripts/test.sh still run it locally.
+          SKIP: pi-config-check
         run: bash scripts/test.sh
