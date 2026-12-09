@@ -11,3 +11,4 @@ docs/*
 .impeccable/
 .lavish/
 __pycache__/
+.local/
