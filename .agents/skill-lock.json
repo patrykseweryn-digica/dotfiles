@@ -189,6 +189,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
+    "emil-engineering-vocabulary": {
+      "skillPath": "skills/engineering/emil-engineering-vocabulary/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
     "emil-writing-skills": {
       "skillPath": "skills/productivity/emil-writing-skills/SKILL.md",
       "source": "p-severin/skills-private",
