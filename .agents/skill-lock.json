@@ -183,14 +183,212 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
     },
+    "emil-animations": {
+      "skillPath": "skills/design/emil-animations/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-ask-emil": {
+      "skillPath": "skills/design/emil-ask-emil/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-ask-lapse": {
+      "skillPath": "skills/design/emil-ask-lapse/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-borrow-a-brain": {
+      "skillPath": "skills/productivity/emil-borrow-a-brain/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-break-ui": {
+      "skillPath": "skills/design/emil-break-ui/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-build-a-tool": {
+      "skillPath": "skills/productivity/emil-build-a-tool/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-color": {
+      "skillPath": "skills/design/emil-color/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-component-design": {
+      "skillPath": "skills/engineering/emil-component-design/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
     "emil-design-eng": {
       "skillPath": "skills/emil-design-eng/SKILL.md",
       "source": "emilkowalski/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
+    "emil-design-foundations": {
+      "skillPath": "skills/design/emil-design-foundations/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-design-system-review": {
+      "skillPath": "skills/design/emil-design-system-review/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-design-system-setup": {
+      "skillPath": "skills/design/emil-design-system-setup/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-design-vocabulary": {
+      "skillPath": "skills/design/emil-design-vocabulary/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
     "emil-engineering-vocabulary": {
       "skillPath": "skills/engineering/emil-engineering-vocabulary/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-fix-layout-shift": {
+      "skillPath": "skills/design/emil-fix-layout-shift/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-forms-and-inputs": {
+      "skillPath": "skills/design/emil-forms-and-inputs/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-gestures": {
+      "skillPath": "skills/design/emil-gestures/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-get-creative": {
+      "skillPath": "skills/design/emil-get-creative/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-interaction-details": {
+      "skillPath": "skills/design/emil-interaction-details/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-interrupt-ui": {
+      "skillPath": "skills/design/emil-interrupt-ui/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-kitchen-sink": {
+      "skillPath": "skills/design/emil-kitchen-sink/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-learn-taste": {
+      "skillPath": "skills/design/emil-learn-taste/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-mobile-native": {
+      "skillPath": "skills/design/emil-mobile-native/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-package-my-work": {
+      "skillPath": "skills/design/emil-package-my-work/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-performance": {
+      "skillPath": "skills/engineering/emil-performance/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-prep-for-prod": {
+      "skillPath": "skills/engineering/emil-prep-for-prod/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-product-thinking": {
+      "skillPath": "skills/productivity/emil-product-thinking/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-prototype": {
+      "skillPath": "skills/design/emil-prototype/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-surfaces": {
+      "skillPath": "skills/design/emil-surfaces/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-touch-and-accessibility": {
+      "skillPath": "skills/design/emil-touch-and-accessibility/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-typography": {
+      "skillPath": "skills/design/emil-typography/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-ui-polish": {
+      "skillPath": "skills/design/emil-ui-polish/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-ui-review": {
+      "skillPath": "skills/design/emil-ui-review/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-unslop-design": {
+      "skillPath": "skills/design/emil-unslop-design/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "emil-unslop-writing": {
+      "skillPath": "skills/productivity/emil-unslop-writing/SKILL.md",
       "source": "p-severin/skills-private",
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills-private.git"
