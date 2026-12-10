@@ -32,7 +32,6 @@
     "npm:pi-mcp-adapter",
     "npm:pi-web-access",
     "npm:@upstash/context7-pi",
-    "npm:pi-mcporter",
     "npm:@narumitw/pi-goal",
     "npm:pi-simplify",
     "npm:pi-codex-fast-mode",

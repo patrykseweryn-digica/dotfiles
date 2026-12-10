@@ -98,37 +98,21 @@ session totals. Expect extra usage; never commit artifacts or credentials.
 Emergency bypass: `PI_OPENAI_SERVER_COMPACTION_ENABLED=0 pi`, or run with
 `--no-extensions` to bypass extensions entirely.
 
-## MCP audit: retain both adapters
+## MCP: one adapter
 
 Built-in MCP is explicitly disabled with `extensions: ["-builtin:mcp"]`:
 `pi-mcp-adapter` owns `/mcp` and `mcpScript`. This avoids the duplicate-command
-warning without removing either used adapter or changing MCP credentials.
+warning without changing MCP credentials.
 `pi-web-access` 0.36.0 declares host-provided `typebox` as a `"*"` peer,
 fixing the dependency warning without patching installed package files.
 
-Audit on 2026-09-15, with pi-mcp-adapter 2.34.0 and pi-mcporter 1.0.2:
-
-- **pi-mcporter:** existing seven-server inventory, discovery, schemas and
-  execution through MCPorter's configuration and OAuth store.
-- **pi-mcp-adapter:** native `mcpScript` batching plus MCP URL installation,
-  OAuth UI and runtime registration. MCPorter does not provide this Pi
-  scripting/UI surface. In 30 recent session files, excluding this work's
-  session, tool-name-only inspection found four `mcpScript` calls, two `mcp`
-  calls and eight `mcporter` calls. Removing it would remove a used workflow.
-- No source imports, event-bus registration dependencies or `pi.mcp` package
-  manifests were found in the other installed extensions. This is a workflow
-  dependency, not an invented hard dependency between packages.
-- The adapter reads shared global MCP files and Pi overrides. After restore,
-  `~/.agents/mcp.json` supplies five servers; the earlier zero-server snapshot
-  was not evidence that the adapter's scripting functions were unused.
-- MCPorter currently imports five servers from `~/.claude/settings.json`,
-  Telegram from `~/.claude.json`, and OpenAI docs from `~/.codex/config.toml`.
-  Those files and both credential stores were not migrated or removed.
-
-Known existing failures, not lost configuration: Garmin's dependency resolves
-MCP Python 2.x but imports `mcp.server.fastmcp`; Telegram lacks
-`TELEGRAM_API_ID` in this runtime; Todoist requires authentication. All seven
-names remain discoverable. Do not interpret unavailable schemas as deletion.
+`pi-mcporter` was removed on 2026-12-10. In 201 sessions since 2026-09-15 it
+had two calls; the adapter had ten. Both bridged the same servers, and both
+added tool descriptions to every prompt. The adapter reads
+`~/.agents/mcp.json`, rendered from `.agents/mcp-servers.json`, plus
+machine-local Pi overrides in `~/.pi/agent/mcp.json`. Keep local-only servers,
+such as `browse`, in that override file. MCPorter's own configuration and
+OAuth store in `~/.mcporter` were left in place.
 
 ## Verification: 2026-09-15
 
