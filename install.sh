@@ -393,11 +393,8 @@ main() {
     # On first install (missing DOTFILES_SELECTION), choose a selection before
     # any machine change.
     selection_first_install || return 1
-    if ! paths_cache_valid; then
-        DOTFILES_RESOLVED_JSON_FILE="$(mktemp)" || return 1
-        unset DOTFILES_RESOLVED_CACHE_ENV
-        trap 'rm -f "$DOTFILES_RESOLVED_JSON_FILE" "${DOTFILES_RESOLVED_JSON_FILE}.states"' EXIT
-    fi
+    paths_init_shared_cache || return 1
+    trap 'paths_cleanup_shared_cache' EXIT
     paths_load || return 1
     groups_export_cache
     work_identity_require_email || return 1

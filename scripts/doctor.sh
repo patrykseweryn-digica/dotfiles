@@ -168,13 +168,8 @@ run_plan() {
 }
 
 init_status_colors
-resolved_file=""
-if ! paths_cache_valid; then
-    resolved_file="$(mktemp)" || exit 1
-    unset DOTFILES_RESOLVED_CACHE_ENV
-    export DOTFILES_RESOLVED_JSON_FILE="$resolved_file"
-    trap 'rm -f "$resolved_file" "${resolved_file}.states"' EXIT
-fi
+paths_init_shared_cache || exit 1
+trap 'paths_cleanup_shared_cache' EXIT
 if ! paths_load; then
     echo "[ERROR] Live machine failures detected" >&2
     exit 1

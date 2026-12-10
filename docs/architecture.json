@@ -187,6 +187,10 @@
     },
     {
       "from": "scripts/sync-local.sh",
+      "to": "scripts/sync-report.sh"
+    },
+    {
+      "from": "scripts/sync-local.sh",
       "to": "scripts/update-local.sh"
     },
     {
@@ -223,6 +227,10 @@
     },
     {
       "from": "scripts/update-local.sh",
+      "to": "scripts/sync-report.sh"
+    },
+    {
+      "from": "scripts/update-local.sh",
       "to": "sync-agents.sh"
     },
     {
@@ -251,11 +259,47 @@
     },
     {
       "from": "sync-agents.sh",
-      "to": "install.sh"
+      "to": "scripts/agent-tools.sh"
     },
     {
       "from": "sync-agents.sh",
-      "to": "scripts/agent-tools.sh"
+      "to": "scripts/agents/common.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/export.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/mcp.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/pi.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/plugins-claude.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/plugins-codex.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/plugins.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/settings.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/skills-stage.sh"
+    },
+    {
+      "from": "sync-agents.sh",
+      "to": "scripts/agents/skills.sh"
     },
     {
       "from": "sync-agents.sh",
@@ -268,6 +312,46 @@
     {
       "from": "sync-agents.sh",
       "to": "scripts/operation.sh"
+    },
+    {
+      "from": "scripts/agents/common.sh",
+      "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/mcp.sh",
+      "to": "install.sh"
+    },
+    {
+      "from": "scripts/agents/mcp.sh",
+      "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/pi.sh",
+      "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/plugins-claude.sh",
+      "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/plugins-codex.sh",
+      "to": "install.sh"
+    },
+    {
+      "from": "scripts/agents/plugins-codex.sh",
+      "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/settings.sh",
+      "to": "install.sh"
+    },
+    {
+      "from": "scripts/agents/settings.sh",
+      "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/skills.sh",
+      "to": "scripts/agents/export.sh"
     }
   ],
   "modules": [

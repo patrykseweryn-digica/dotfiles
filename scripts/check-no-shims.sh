@@ -4,7 +4,7 @@
 # Usage: check-no-shims.sh FILE...
 set -eu
 
-allowed='^(sync-agents\.sh|bootstrap\.d/07-node\.sh|scripts/check-no-shims\.sh)$'
+allowed='^(scripts/agents/skills-stage\.sh|bootstrap\.d/07-node\.sh|scripts/check-no-shims\.sh)$'
 status=0
 for file in "$@"; do
     [[ $file =~ $allowed ]] && continue

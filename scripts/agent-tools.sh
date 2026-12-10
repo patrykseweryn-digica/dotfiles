@@ -216,6 +216,10 @@ retire_opencode() {
 
 platform_key() {
     local os arch
+    if [ -n "${DOTFILES_PLATFORM:-}" ]; then
+        printf '%s\n' "$DOTFILES_PLATFORM"
+        return 0
+    fi
     os="$(uname -s)"
     arch="$(uname -m)"
     case "$arch" in
@@ -491,7 +495,7 @@ report_versions() {
 source "$DOTFILES_DIR/bootstrap.d/05-tools.sh"
 
 plan_tools() {
-    local rows name scope commands installer command_name available
+    local rows name scope commands installer command_name
     local node_path node_state node_reason
     local candidate report resolved
 
@@ -516,16 +520,6 @@ plan_tools() {
                 command -v "$command_name" >/dev/null 2>&1
               fi; }; then
             printf 'PASS\ttools\tnone\t%s is available\n' "$name"
-        elif [ "$scope" = core ]; then
-            available=false
-            for command_name in $commands; do
-                command -v "$command_name" >/dev/null 2>&1 && available=true
-            done
-            if [ "$available" = true ]; then
-                printf 'PASS\ttools\tnone\t%s is available\n' "$name"
-            else
-                printf 'FAIL\ttools\tupdate\t%s is missing or not runnable\n' "$name"
-            fi
         else
             printf 'FAIL\ttools\tupdate\t%s is missing or not runnable\n' "$name"
         fi
@@ -556,13 +550,78 @@ check_tools() {
     ! grep -q '^FAIL' <<<"$plan"
 }
 
-run_native_tool_update() {
-    local name="$1" command_name="$2" package="$3" expected="$4"
-    local installer="$5" update_command="$6" current="$7"
-    local -a update_args
-    local script
+record_tool_version_change() {
+    local name="$1" current="$2" after_ver="$3"
+    if [ -z "$current" ]; then
+        operation_record_change tools "${name}${after_ver:+ ${after_ver}}"
+    elif [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
+        operation_record_change tools "${name} (${current} -> ${after_ver})"
+    fi
+}
 
-    if [ -n "$current" ] && [ -n "$update_command" ]; then
+apply_declared_tool() {
+    local refresh="$1" name="$2" command_name="$3" package="$4"
+    local expected="$5" installer="$6" update_command="$7" current="$8"
+    local package_spec managed_by_mise script after_ver
+    local -a update_args uv_args
+
+    case "$installer" in
+    uv)
+        if [ "$expected" = latest ]; then
+            package_spec="$package"
+        else
+            package_spec="${package}==${expected}"
+        fi
+        uv_args=(uv tool install)
+        [ "$refresh" != true ] || uv_args+=(--upgrade)
+        uv_args+=("$package_spec")
+        operation_run "$name" "install with uv" install -- "${uv_args[@]}" || return 1
+        if [ "$refresh" = true ]; then
+            after_ver="$(installed_version "$command_name" || true)"
+            record_tool_version_change "$name" "$current" "$after_ver"
+        else
+            operation_record_change tools "$name"
+        fi
+        return 0
+        ;;
+    gh-extension)
+        [ "$current" != "$expected" ] || return 0
+        operation_run "$name" "install GitHub extension" install -- \
+            gh extension install "$package" --pin "v${expected}" --force || return 1
+        operation_record_change tools "${name} ${expected}"
+        return 0
+        ;;
+    npm)
+        managed_by_mise=false
+        if run_global_mise which "$command_name" >/dev/null 2>&1; then
+            managed_by_mise=true
+        fi
+        if [ -n "$current" ] &&
+            { [ "$expected" = latest ] || [ "$current" = "$expected" ]; } &&
+            [ "$managed_by_mise" = true ]; then
+            [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
+                echo "[INFO] $name $current already installed"
+            return 0
+        fi
+        echo "[INFO] Installing $name latest..."
+        if [ "$managed_by_mise" = true ]; then
+            operation_run "$name" "reinstall with mise" install -- \
+                run_global_mise install --force "npm:${package}" || return 1
+        else
+            operation_run "$name" "install with mise" install -- \
+                run_global_mise install "npm:${package}" || return 1
+        fi
+        operation_record_change tools "$name"
+        return 0
+        ;;
+    esac
+
+    if [ "$refresh" != true ] && [ -n "$current" ]; then
+        [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
+            echo "[INFO] $name $current already installed"
+        return 0
+    fi
+    if [ "$refresh" = true ] && [ -n "$current" ] && [ -n "$update_command" ]; then
         # Herdr refuses to update from inside its own panes.
         if [ "$installer" = herdr-native ] && [ "${HERDR_ENV:-}" = 1 ]; then
             echo "[SKIP] $name: run \`herdr update\` outside Herdr after detaching"
@@ -570,17 +629,12 @@ run_native_tool_update() {
         fi
         read -r -a update_args <<<"$update_command"
         echo "[INFO] Updating $name..."
-        if operation_run "$name" "self-update" install -- \
-            "${update_args[@]}"; then
-            local after_ver
-            after_ver="$(installed_version "$command_name" || true)"
-            if [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
-                operation_record_change tools "${name} (${current} -> ${after_ver})"
-            fi
-            return 0
-        fi
-        return 1
+        operation_run "$name" "self-update" install -- "${update_args[@]}" || return 1
+        after_ver="$(installed_version "$command_name" || true)"
+        record_tool_version_change "$name" "$current" "$after_ver"
+        return 0
     fi
+
     if [ "$expected" = latest ] && [ "$installer" = claude-native ]; then
         expected=$(resolve_latest "$package") || return 1
     fi
@@ -594,20 +648,18 @@ run_native_tool_update() {
     else
         echo "[INFO] Installing $name $expected..."
     fi
+
     case "$installer" in
     claude-native)
         script=$(operation_run "$name" "download installer" fetch \
             --stdout -- curl -fsSL "$CLAUDE_INSTALL_URL") || return 1
         operation_run "$name" "install $expected" install -- \
             bash -c "$script" -- "$expected" || return 1
-        if [ -n "$current" ]; then
-            operation_record_change tools "${name} (${current} -> ${expected})"
-        else
-            operation_record_change tools "${name} ${expected}"
-        fi
+        record_tool_version_change "$name" "$current" "$expected"
         ;;
     codex-native | cursor-native | grok-native | herdr-native | \
         treehouse-native | no-mistakes-native)
+        # Reuse the existing, small native installers.
         BIN_DIR="${HOME}/.local/bin"
         mkdir -p "$BIN_DIR"
         case "$installer" in
@@ -619,31 +671,32 @@ run_native_tool_update() {
         no-mistakes-native) set -- install_no_mistakes ;;
         esac
         operation_run "$name" install install -- "$@" || return 1
-        local after_ver
-        after_ver="$(installed_version "$command_name" || true)"
-        if [ -z "$current" ]; then
-            operation_record_change tools "${name}${after_ver:+ ${after_ver}}"
-        elif [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
-            operation_record_change tools "${name} (${current} -> ${after_ver})"
+        if [ "$refresh" = true ]; then
+            after_ver="$(installed_version "$command_name" || true)"
+            record_tool_version_change "$name" "$current" "$after_ver"
+        else
+            operation_record_change tools "$name"
         fi
         ;;
     esac
 }
 
-upgrade_declared_tools_parallel() {
-    local failed=false work idx=0 pid
+install_declared_tools() {
+    local refresh="${1:-false}" failed=false work="" idx=0 pid i
     local -a npm_specs=() pids=()
-    local name command_name package expected installer update_command
-    local current package_spec
+    local name command_name package expected installer update_command current
 
-    work="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-agent-tools.XXXXXX")" || return 1
+    if [ "$refresh" = true ]; then
+        work="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-agent-tools.XXXXXX")" || return 1
+    fi
+
     while IFS=$'\t' read -r \
         name command_name package expected installer update_command; do
         if [ "${DOTFILES_JUST_HANDLED:-false}" = true ] &&
             [ "$package" = rust-just ]; then
             continue
         fi
-        if [ "$installer" = npm ]; then
+        if [ "$refresh" = true ] && [ "$installer" = npm ]; then
             npm_specs+=("npm:${package}")
             continue
         fi
@@ -653,226 +706,55 @@ upgrade_declared_tools_parallel() {
             [ "$(command -v codex 2>/dev/null)" != "$(codex_managed_path)" ]; then
             current=""
         fi
-        idx=$((idx + 1))
-        case "$installer" in
-        uv)
-            if [ "$expected" = latest ]; then
-                package_spec="$package"
-            else
-                package_spec="${package}==${expected}"
-            fi
-            (
-                DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-                DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
-                export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
-                if operation_run "$name" "install with uv" install -- \
-                    uv tool install --upgrade "$package_spec"; then
-                    after_ver="$(installed_version "$command_name" || true)"
-                    if [ -z "$current" ]; then
-                        operation_record_change tools "${name}${after_ver:+ ${after_ver}}"
-                    elif [ -n "$after_ver" ] && [ "$after_ver" != "$current" ]; then
-                        operation_record_change tools "${name} (${current} -> ${after_ver})"
-                    fi
-                else
-                    exit 1
-                fi
-            ) >"${work}/out.${idx}" 2>&1 &
-            pids+=("$!")
-            ;;
-        gh-extension)
-            if [ "$current" != "$expected" ]; then
-                (
-                    DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-                    DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
-                    export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
-                    operation_run "$name" "install GitHub extension" install -- \
-                        gh extension install "$package" --pin "v${expected}" \
-                        --force &&
-                        operation_record_change tools "${name} ${expected}"
-                ) >"${work}/out.${idx}" 2>&1 &
-                pids+=("$!")
-            fi
-            ;;
-        *)
-            (
-                DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
-                DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
-                export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
-                run_native_tool_update "$name" "$command_name" "$package" \
-                    "$expected" "$installer" "$update_command" "$current"
-            ) >"${work}/out.${idx}" 2>&1 &
-            pids+=("$!")
-            ;;
-        esac
-    done < <(tool_rows)
-
-    if [ "${#npm_specs[@]}" -gt 0 ]; then
+        if [ "$refresh" != true ]; then
+            apply_declared_tool false "$name" "$command_name" "$package" \
+                "$expected" "$installer" "$update_command" "$current" || failed=true
+            continue
+        fi
+        if [ "$installer" = gh-extension ] && [ "$current" = "$expected" ]; then
+            continue
+        fi
         idx=$((idx + 1))
         (
             DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
             DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
             export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
-            echo "[INFO] Updating ${#npm_specs[@]} npm tools with mise..."
-            operation_run "agent npm tools" "upgrade with mise" install -- \
-                run_global_mise upgrade --global --no-prune "${npm_specs[@]}"
+            apply_declared_tool true "$name" "$command_name" "$package" \
+                "$expected" "$installer" "$update_command" "$current"
         ) >"${work}/out.${idx}" 2>&1 &
         pids+=("$!")
-    fi
-
-    for pid in ${pids[@]+"${pids[@]}"}; do
-        wait "$pid" || failed=true
-    done
-    local i
-    for ((i = 1; i <= idx; i++)); do
-        [ ! -s "${work}/out.${i}" ] || cat "${work}/out.${i}"
-        if [ -n "${DOTFILES_OPERATION_FAILURES:-}" ] &&
-            [ -s "${work}/failures.${i}" ]; then
-            cat "${work}/failures.${i}" >>"$DOTFILES_OPERATION_FAILURES" 2>/dev/null || true
-        fi
-        if [ -n "${DOTFILES_OPERATION_CHANGES:-}" ] &&
-            [ -s "${work}/changes.${i}" ]; then
-            cat "${work}/changes.${i}" >>"$DOTFILES_OPERATION_CHANGES" 2>/dev/null || true
-        fi
-    done
-    rm -rf "$work"
-    [ "$failed" = false ]
-}
-
-install_declared_tools() {
-    local refresh="${1:-false}"
-    if [ "$refresh" = true ]; then
-        upgrade_declared_tools_parallel
-        return $?
-    fi
-
-    local failed=false managed_by_mise script
-    local name command_name package expected installer
-    local update_command current package_spec
-
-    while IFS=$'\t' read -r \
-        name command_name package expected installer update_command; do
-        if [ "${DOTFILES_JUST_HANDLED:-false}" = true ] &&
-            [ "$package" = rust-just ]; then
-            continue
-        fi
-        current="$(installed_version "$command_name" || true)"
-        # Another Codex first on PATH does not count as the managed one.
-        if [ "$installer" = codex-native ] &&
-            [ "$(command -v codex 2>/dev/null)" != "$(codex_managed_path)" ]; then
-            current=""
-        fi
-        case "$installer" in
-        uv)
-            if [ "$expected" = latest ]; then
-                package_spec="$package"
-            else
-                package_spec="${package}==${expected}"
-            fi
-            if operation_run "$name" "install with uv" install -- \
-                uv tool install "$package_spec"; then
-                operation_record_change tools "$name"
-            else
-                failed=true
-            fi
-            continue
-            ;;
-        gh-extension)
-            if [ "$current" != "$expected" ]; then
-                if operation_run "$name" "install GitHub extension" install -- \
-                    gh extension install "$package" --pin "v${expected}" \
-                    --force; then
-                    operation_record_change tools "${name} ${expected}"
-                else
-                    failed=true
-                fi
-            fi
-            continue
-            ;;
-        esac
-        if [ "$installer" = npm ]; then
-            managed_by_mise=false
-            if run_global_mise which "$command_name" >/dev/null 2>&1; then
-                managed_by_mise=true
-            fi
-            if [ -n "$current" ] &&
-                { [ "$expected" = latest ] || [ "$current" = "$expected" ]; } &&
-                [ "$managed_by_mise" = true ]; then
-                [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
-                    echo "[INFO] $name $current already installed"
-                continue
-            fi
-            echo "[INFO] Installing $name latest..."
-            if [ "$managed_by_mise" = true ]; then
-                if operation_run "$name" "reinstall with mise" install -- \
-                    run_global_mise install --force \
-                    "npm:${package}"; then
-                    operation_record_change tools "$name"
-                else
-                    failed=true
-                fi
-            else
-                if operation_run "$name" "install with mise" install -- \
-                    run_global_mise install "npm:${package}"; then
-                    operation_record_change tools "$name"
-                else
-                    failed=true
-                fi
-            fi
-            continue
-        fi
-        if [ -n "$current" ]; then
-            [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
-                echo "[INFO] $name $current already installed"
-            continue
-        fi
-        if [ "$expected" = latest ] && [ "$installer" = claude-native ]; then
-            expected=$(resolve_latest "$package") || {
-                failed=true
-                continue
-            }
-        fi
-        if [ "$current" = "$expected" ]; then
-            [ "${DOTFILES_VERBOSE:-0}" != 1 ] ||
-                echo "[INFO] $name $expected already installed"
-            continue
-        fi
-
-        echo "[INFO] Installing $name $expected..."
-        case "$installer" in
-        claude-native)
-            script=$(operation_run "$name" "download installer" fetch \
-                --stdout -- curl -fsSL "$CLAUDE_INSTALL_URL") || {
-                failed=true
-                continue
-            }
-            if operation_run "$name" "install $expected" install -- \
-                bash -c "$script" -- "$expected"; then
-                operation_record_change tools "${name} ${expected}"
-            else
-                failed=true
-            fi
-            ;;
-        codex-native | cursor-native | grok-native | herdr-native | \
-            treehouse-native | no-mistakes-native)
-            # Reuse the existing, small native installers.
-            BIN_DIR="${HOME}/.local/bin"
-            mkdir -p "$BIN_DIR"
-            case "$installer" in
-            codex-native) set -- install_codex ;;
-            cursor-native) set -- install_cursor_cli ;;
-            grok-native) set -- install_grok ;;
-            herdr-native) set -- install_herdr ;;
-            treehouse-native) set -- install_treehouse ;;
-            no-mistakes-native) set -- install_no_mistakes ;;
-            esac
-            if operation_run "$name" install install -- "$@"; then
-                operation_record_change tools "$name"
-            else
-                failed=true
-            fi
-            ;;
-        esac
     done < <(tool_rows)
+
+    if [ "$refresh" = true ]; then
+        if [ "${#npm_specs[@]}" -gt 0 ]; then
+            idx=$((idx + 1))
+            (
+                DOTFILES_OPERATION_FAILURES="${work}/failures.${idx}"
+                DOTFILES_OPERATION_CHANGES="${work}/changes.${idx}"
+                export DOTFILES_OPERATION_FAILURES DOTFILES_OPERATION_CHANGES
+                echo "[INFO] Updating ${#npm_specs[@]} npm tools with mise..."
+                operation_run "agent npm tools" "upgrade with mise" install -- \
+                    run_global_mise upgrade --global --no-prune "${npm_specs[@]}"
+            ) >"${work}/out.${idx}" 2>&1 &
+            pids+=("$!")
+        fi
+
+        for pid in ${pids[@]+"${pids[@]}"}; do
+            wait "$pid" || failed=true
+        done
+        for ((i = 1; i <= idx; i++)); do
+            [ ! -s "${work}/out.${i}" ] || cat "${work}/out.${i}"
+            if [ -n "${DOTFILES_OPERATION_FAILURES:-}" ] &&
+                [ -s "${work}/failures.${i}" ]; then
+                cat "${work}/failures.${i}" >>"$DOTFILES_OPERATION_FAILURES" 2>/dev/null || true
+            fi
+            if [ -n "${DOTFILES_OPERATION_CHANGES:-}" ] &&
+                [ -s "${work}/changes.${i}" ]; then
+                cat "${work}/changes.${i}" >>"$DOTFILES_OPERATION_CHANGES" 2>/dev/null || true
+            fi
+        done
+        rm -rf "$work"
+    fi
 
     [ "$failed" = false ]
 }

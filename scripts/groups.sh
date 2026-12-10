@@ -301,15 +301,6 @@ paths_parse_meta() {
     done <<<"$DOTFILES_RESOLVED_JSON"
 }
 
-# Build a cache key combining tree checkout, env file, env signature, selection,
-# and machine fact overrides.
-paths_cache_key() {
-    env_file_sig "$1"
-    printf '%s|%s|%s|%s|%s|%s|%s\n' \
-        "$INSTALL_TREE_SCRIPT" "$1" "$DOTFILES_ENV_SIG" "$2" \
-        "${DOTFILES_PLATFORM:-}" "${DOTFILES_SCREEN:-}" "${HAS_SUDO:-}"
-}
-
 # Succeed when an exported resolved JSON cache already matches current inputs.
 paths_cache_valid() {
     local env_file gkey pkey
@@ -322,6 +313,23 @@ paths_cache_valid() {
         [ "${DOTFILES_SELECTION_CACHE_ENV:-}" = "$env_file" ] &&
         [ "${DOTFILES_SELECTION_CACHE_SIG:-}" = "$gkey" ] &&
         [ "${DOTFILES_RESOLVED_CACHE_ENV:-}" = "$pkey" ]
+}
+
+# Allocate a shared resolved-JSON cache file when no valid inherited cache exists.
+paths_init_shared_cache() {
+    DOTFILES_SHARED_CACHE_FILE=""
+    if paths_cache_valid; then
+        return 0
+    fi
+    DOTFILES_SHARED_CACHE_FILE="$(mktemp)" || return 1
+    unset DOTFILES_RESOLVED_CACHE_ENV
+    export DOTFILES_RESOLVED_JSON_FILE="$DOTFILES_SHARED_CACHE_FILE"
+}
+
+# Remove the shared cache files created by paths_init_shared_cache in this shell.
+paths_cleanup_shared_cache() {
+    [ -n "${DOTFILES_SHARED_CACHE_FILE:-}" ] || return 0
+    rm -f "$DOTFILES_SHARED_CACHE_FILE" "${DOTFILES_SHARED_CACHE_FILE}.states"
 }
 
 # Resolve every install tree node once and cache the JSON and state table.

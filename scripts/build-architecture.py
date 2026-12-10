@@ -63,7 +63,7 @@ def script_references(commands):
         source = min(pending)
         pending.remove(source)
         seen.add(source)
-        pattern = r"(?<![\w-])(?:(?:scripts|bootstrap\.d)/[\w-]+|install|sync-agents|ssh)\.sh\b"
+        pattern = r"(?<![\w-])(?:(?:scripts|bootstrap\.d)/[\w/-]+|install|sync-agents|ssh)\.sh\b"
         for target in sorted(set(re.findall(pattern, read(source)))):
             if target == source or not (ROOT / target).is_file():
                 continue

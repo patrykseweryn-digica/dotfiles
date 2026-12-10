@@ -5,7 +5,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from .contract import (
+from .resolver import (
     Condition,
     ConditionUnmet,
     DependencyUnmet,
@@ -17,13 +17,13 @@ from .contract import (
     NodeResolution,
     NotSelected,
     PickerUnavailable,
-    Platform,
     ResolvedTree,
     Selection,
     SelectionAction,
     TreeResolver,
     change_selection,
     resolve_tree,
+    unmet_conditions,
 )
 
 CONDITION_TEXT: dict[Condition, str] = {
@@ -199,29 +199,12 @@ class PickerState:
     def _unmet_conditions_for_unselected(
         self, path: InstallPath
     ) -> tuple[Condition, ...]:
-        unmet: list[Condition] = []
-        for condition in self.resolver.collect_conditions(path):
-            if condition is Condition.SCREEN and not self.facts.screen:
-                unmet.append(condition)
-            elif (
-                condition is Condition.DARWIN
-                and self.facts.platform is not Platform.DARWIN
-            ):
-                unmet.append(condition)
-            elif (
-                condition is Condition.LINUX
-                and self.facts.platform is not Platform.LINUX
-            ):
-                unmet.append(condition)
-            elif (
-                condition is Condition.SUDO
-                and not self.facts.sudo
-                and self.facts.platform is Platform.LINUX
-            ):
-                unmet.append(condition)
-        if Condition.DARWIN in unmet or Condition.LINUX in unmet:
-            unmet = [c for c in unmet if c is not Condition.SUDO]
-        return tuple(unmet)
+        return unmet_conditions(
+            self.tree,
+            self.tree.by_path[path],
+            self.resolver.collect_conditions(path),
+            self.facts,
+        )
 
     def _unusable_dependency(self, path: InstallPath) -> InstallPath | None:
         for dep in self.resolver.collect_requires(path):

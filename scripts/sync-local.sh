@@ -26,6 +26,8 @@ export DOTFILES_VERBOSE
 
 # shellcheck source=scripts/operation.sh
 source "${default_dotfiles_dir}/scripts/operation.sh"
+# shellcheck source=scripts/sync-report.sh
+source "${default_dotfiles_dir}/scripts/sync-report.sh"
 # shellcheck source=scripts/groups.sh
 source "${default_dotfiles_dir}/scripts/groups.sh"
 
@@ -45,27 +47,6 @@ cleanup_sync_local() {
     rm -f "$step_out" "$step_err"
 }
 trap cleanup_sync_local EXIT
-
-print_sync_fail() {
-    local elapsed dur
-    elapsed="$(operation_elapsed_seconds "$DOTFILES_RUN_START_EPOCH")"
-    dur="$(operation_format_duration "$elapsed")"
-    operation_ui_clear
-    operation_log_note "result FAIL (elapsed ${dur})"
-    operation_wrap_print "[RESULT] FAIL " \
-        "${OP_BOLD}${OP_RED}[RESULT] FAIL${OP_RESET} " "(${dur})"
-}
-
-print_sync_error() {
-    local element="$1" operation="$2" cause="$3" next="$4" log_disp
-    log_disp="$(operation_display_log_path "$DOTFILES_OPERATION_LOG")"
-    operation_ui_clear
-    operation_wrap_print "[ERROR] " "${OP_RED}[ERROR]${OP_RESET} " \
-        "${element}: ${operation} failed" "  " >&2
-    operation_wrap_print "  cause: " "  cause: " "$cause" "    " >&2
-    operation_wrap_print "  next: " "  next: " "$next" "    " >&2
-    operation_wrap_print "  log: " "  log: " "$log_disp" "    " >&2
-}
 
 # Reject an invalid selection before fetching or writing anything.
 if ! groups_load; then
@@ -109,26 +90,7 @@ fetch_status=0
 operation_run "dotfiles repo" "fetch upstream" fetch -- \
     git -C "$DOTFILES_DIR" fetch --quiet 2>"$step_err" || fetch_status=$?
 if [ "$fetch_status" -ne 0 ]; then
-    operation_ui_clear
-    if [ "${OPERATION_UI_TTY:-false}" = true ]; then
-        while IFS= read -r err_line; do
-            case "$err_line" in
-            "[ERROR] "*)
-                operation_wrap_print "[ERROR] " "${OP_RED}[ERROR]${OP_RESET} " \
-                    "${err_line#"[ERROR] "}" "  " >&2
-                ;;
-            "  log: "*)
-                operation_wrap_print "  log: " "  log: " \
-                    "$(operation_display_log_path "${err_line#"  log: "}")" "    " >&2
-                ;;
-            *)
-                operation_wrap_print "" "" "$err_line" "    " >&2
-                ;;
-            esac
-        done < <(operation_clean_output "$step_err")
-    else
-        operation_clean_output "$step_err" >&2
-    fi
+    print_sync_wrapped_stderr "$step_err"
     print_sync_fail
     exit 1
 fi

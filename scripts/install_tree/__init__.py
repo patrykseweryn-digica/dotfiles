@@ -1,4 +1,7 @@
-from .contract import (
+from .artifacts import generate_artifact
+from .loader import load_tree
+from .picker import pick_selection
+from .resolver import (
     ArtifactKind,
     Condition,
     ConditionUnmet,
@@ -19,10 +22,7 @@ from .contract import (
     Selection,
     SelectionAction,
     change_selection,
-    generate_artifact,
-    load_tree,
     parse_selection,
-    pick_selection,
     resolve_tree,
 )
 

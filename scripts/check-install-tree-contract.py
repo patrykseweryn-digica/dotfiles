@@ -160,7 +160,7 @@ def main() -> None:
         check_public_imports(
             cli.read_text(),
             str(cli.relative_to(ROOT)),
-            allowed_modules={"install_tree"},
+            allowed_modules={"install_tree", "install_tree.agent_filter"},
         )
     )
     for path in sorted(PACKAGE_DIR.glob("*.py")):
@@ -171,9 +171,9 @@ def main() -> None:
     missing = sorted(EXPECTED_SYMBOLS - exported)
     unexpected = sorted(exported - EXPECTED_SYMBOLS)
     for name in missing:
-        errors.append(f"scripts/install_tree/contract.py: missing symbol {name}")
+        errors.append(f"scripts/install_tree/__init__.py: missing symbol {name}")
     for name in unexpected:
-        errors.append(f"scripts/install_tree/contract.py: unexpected symbol {name}")
+        errors.append(f"scripts/install_tree/__init__.py: unexpected symbol {name}")
 
     picker_files = sorted(PACKAGE_DIR.glob("*picker*.py")) + sorted(
         (ROOT / "scripts").glob("*picker*.py")
