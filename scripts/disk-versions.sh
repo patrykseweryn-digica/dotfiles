@@ -200,8 +200,6 @@ disk_cleanup_old_versions() {
     local verified_tools=$'\n' failed_tools=$'\n' tool_key
     local mise_env_script=""
     local -a verified_rows=()
-    local -a verified_paths=()
-    local inspector inspector_out inspector_err inspector_rc=0
 
     rows_file="$(mktemp)" || return 1
     disk_collect_old_versions >"$rows_file"
@@ -254,121 +252,59 @@ disk_cleanup_old_versions() {
             ;;
         esac
         verified_rows+=("${family}"$'\t'"${tool_id}"$'\t'"${display_name}"$'\t'"${old_ver}"$'\t'"${old_path}")
-        verified_paths+=("$old_path")
     done <"$rows_file"
     rm -f "$rows_file"
 
-    if [ "${#verified_paths[@]}" -eq 0 ]; then
+    if [ "${#verified_rows[@]}" -eq 0 ]; then
         [ "$failed" = false ]
         return $?
     fi
 
-    inspector="$(disk_cleanup_process_inspector)"
-    inspector_out="$(mktemp)" || return 1
-    inspector_err="$(mktemp)" || {
-        rm -f "$inspector_out"
-        return 1
-    }
-    local global_obstacle=""
-    if [ "${DOTFILES_NO_PYTHON_INSPECTOR:-0}" != 1 ] &&
-        command -v python3 >/dev/null 2>&1 && [ -f "$inspector" ]; then
-        python3 "$inspector" -- "${verified_paths[@]}" \
-            >"$inspector_out" 2>"$inspector_err" || inspector_rc=$?
-    else
-        disk_inspect_processes_shell "$inspector_out" "${verified_paths[@]}" \
-            2>"$inspector_err" || inspector_rc=$?
-    fi
-    if [ "$inspector_rc" -ne 0 ]; then
-        global_obstacle="$(tr '\t\r\n' '   ' <"$inspector_err" | sed 's/^ *//;s/ *$//')"
-        [ -n "$global_obstacle" ] ||
-            global_obstacle="process inspector exited with status ${inspector_rc}"
-    fi
-
-    local idx=0 row p_status p_path p_detail uninstall_err
+    local row p_detail uninstall_err
     for row in "${verified_rows[@]}"; do
         IFS=$'\t' read -r family tool_id display_name old_ver old_path <<<"$row"
-        idx=$((idx + 1))
-        if [ -n "$global_obstacle" ]; then
-            p_status="UNKNOWN"
-            p_detail="$global_obstacle"
+        if [ "$family" = mise ]; then
+            uninstall_err="$(mktemp)" || {
+                failed=true
+                continue
+            }
+            if ! env -u MISE_NODE_VERSION "$mise_bin" --cd "$HOME" \
+                uninstall "${tool_id}@${old_ver}" >/dev/null 2>"$uninstall_err"; then
+                p_detail="$(tr '\t\r\n' '   ' <"$uninstall_err" | sed 's/^ *//;s/ *$//')"
+                rm -f "$uninstall_err"
+                printf '[ERROR] Failed to remove old %s %s: %s\n' \
+                    "$display_name" "$old_ver" "${p_detail:-mise uninstall failed}" >&2
+                disk_cleanup_record_failure "${display_name} ${old_ver}" \
+                    "remove old version" "${p_detail:-mise uninstall failed}" 1 \
+                    "Fix permissions or mise state, then run: ${runner} sync"
+                failed=true
+                continue
+            fi
+            rm -f "$uninstall_err"
+            if [ -e "$old_path" ]; then
+                printf '[ERROR] Old %s %s still exists after mise uninstall: %s\n' \
+                    "$display_name" "$old_ver" "$old_path" >&2
+                disk_cleanup_record_failure "${display_name} ${old_ver}" \
+                    "remove old version" "path remained after mise uninstall" 1 \
+                    "Inspect ${old_path}, then run: ${runner} sync"
+                failed=true
+                continue
+            fi
         else
-            p_status=""
-            p_path=""
-            p_detail=""
-            IFS=$'\t' read -r p_status p_path p_detail <<<"$(sed -n "${idx}p" "$inspector_out")"
-            if [ -z "$p_status" ] || [ "$p_path" != "$old_path" ]; then
-                p_status="UNKNOWN"
-                p_detail="process inspector returned an incomplete result"
+            if ! rm -rf "$old_path" 2>/dev/null || [ -e "$old_path" ]; then
+                printf '[ERROR] Failed to remove old %s %s: %s\n' \
+                    "$display_name" "$old_ver" "$old_path" >&2
+                disk_cleanup_record_failure "${display_name} ${old_ver}" \
+                    "remove old version" "could not remove ${old_path}" 1 \
+                    "Fix permissions on ${old_path}, then run: ${runner} sync"
+                failed=true
+                continue
             fi
         fi
-
-        case "$p_status" in
-        FREE)
-            if [ "$family" = mise ]; then
-                uninstall_err="$(mktemp)" || {
-                    failed=true
-                    continue
-                }
-                if ! env -u MISE_NODE_VERSION "$mise_bin" --cd "$HOME" \
-                    uninstall "${tool_id}@${old_ver}" >/dev/null 2>"$uninstall_err"; then
-                    p_detail="$(tr '\t\r\n' '   ' <"$uninstall_err" | sed 's/^ *//;s/ *$//')"
-                    rm -f "$uninstall_err"
-                    printf '[ERROR] Failed to remove old %s %s: %s\n' \
-                        "$display_name" "$old_ver" "${p_detail:-mise uninstall failed}" >&2
-                    disk_cleanup_record_failure "${display_name} ${old_ver}" \
-                        "remove old version" "${p_detail:-mise uninstall failed}" 1 \
-                        "Fix permissions or mise state, then run: ${runner} sync"
-                    failed=true
-                    continue
-                fi
-                rm -f "$uninstall_err"
-                if [ -e "$old_path" ]; then
-                    printf '[ERROR] Old %s %s still exists after mise uninstall: %s\n' \
-                        "$display_name" "$old_ver" "$old_path" >&2
-                    disk_cleanup_record_failure "${display_name} ${old_ver}" \
-                        "remove old version" "path remained after mise uninstall" 1 \
-                        "Inspect ${old_path}, then run: ${runner} sync"
-                    failed=true
-                    continue
-                fi
-            else
-                if ! rm -rf "$old_path" 2>/dev/null || [ -e "$old_path" ]; then
-                    printf '[ERROR] Failed to remove old %s %s: %s\n' \
-                        "$display_name" "$old_ver" "$old_path" >&2
-                    disk_cleanup_record_failure "${display_name} ${old_ver}" \
-                        "remove old version" "could not remove ${old_path}" 1 \
-                        "Fix permissions on ${old_path}, then run: ${runner} sync"
-                    failed=true
-                    continue
-                fi
-            fi
-            printf '[CLEANUP] Removed old %s %s\n' "$display_name" "$old_ver"
-            disk_cleanup_record_change cleanup "${display_name} ${old_ver}"
-            ;;
-        IN_USE)
-            printf '[WARN] Kept old %s %s: in use by %s\n' \
-                "$display_name" "$old_ver" "$p_detail" >&2
-            printf '  next: Stop %s, then run: %s sync\n' "$p_detail" "$runner" >&2
-            disk_cleanup_record_failure "${display_name} ${old_ver}" \
-                "remove old version" "in use by ${p_detail}" 1 \
-                "Stop ${p_detail}, then run: ${runner} sync"
-            failed=true
-            ;;
-        *)
-            printf '[WARN] Kept old %s %s: could not verify process usage (%s)\n' \
-                "$display_name" "$old_ver" "${p_detail:-unknown obstacle}" >&2
-            printf '  next: Resolve the process inspection obstacle (%s), then run: %s sync\n' \
-                "${p_detail:-unknown obstacle}" "$runner" >&2
-            disk_cleanup_record_failure "${display_name} ${old_ver}" \
-                "remove old version" \
-                "could not verify process usage (${p_detail:-unknown obstacle})" 1 \
-                "Resolve the process inspection obstacle, then run: ${runner} sync"
-            failed=true
-            ;;
-        esac
+        printf '[CLEANUP] Removed old %s %s\n' "$display_name" "$old_ver"
+        disk_cleanup_record_change cleanup "${display_name} ${old_ver}"
     done
 
-    rm -f "$inspector_out" "$inspector_err"
     [ "$failed" = false ]
 }
 

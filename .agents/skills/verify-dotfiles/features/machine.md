@@ -2,8 +2,8 @@
 
 Build one offline, read-only plan without installing tools or copying
 credentials. Every category reports `PASS`, `SKIP`, `WARN`, `UPDATE`, `EXPORT`,
-or `FAIL`. `SKIP` records why no action applies. `WARN` records local warnings
-such as low disk space without failing the command. A `FAIL` row makes the
+or `FAIL`. `SKIP` records why no action applies. `WARN` records local
+warnings without failing the command. A `FAIL` row makes the
 command fail. An invalid selection, a malformed plan row, or a planner error
 also make it fail.
 

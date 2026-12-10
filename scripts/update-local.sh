@@ -229,13 +229,6 @@ process_phase_output() {
             fi
             in_error_block=false
             ;;
-        "[WARN] Kept old "*)
-            # Already recorded in DOTFILES_OPERATION_FAILURES with version, process/obstacle, and next step.
-            if [ "$verbose" = true ]; then
-                printf '%s\n' "$line"
-            fi
-            in_error_block=false
-            ;;
         "[WARN] "*)
             record_warning "${line#"[WARN] "}"
             if [ "$verbose" = true ] || [ "${OPERATION_UI_TTY:-false}" != true ]; then
@@ -607,20 +600,6 @@ if [ "$has_pending_work" = false ] && disk_has_old_versions; then
     refresh_phase "old tool versions" disk_cleanup_old_versions || true
     cleanup_done=true
 fi
-
-# Verify free space on target filesystems before starting installs or upgrades.
-operation_ui_phase "Checking disk space"
-phase_started=$SECONDS
-disk_rc=0
-disk_preflight_check </dev/null >"$phase_out" 2>&1 || disk_rc=$?
-process_phase_output "disk space preflight" "$disk_rc" "$((SECONDS - phase_started))" "$phase_out"
-if [ "$disk_rc" -ne 0 ]; then
-    failed=$((failed + 1))
-    failed_phases+=("disk space preflight")
-    print_final_report || exit 1
-    exit 1
-fi
-export DOTFILES_DISK_CHECKED=1
 
 while IFS=$'\t' read -r status category action message; do
     case "$status:$action" in
