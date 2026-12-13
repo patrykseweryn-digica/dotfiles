@@ -55,11 +55,11 @@ repos:
         pass_filenames: false
         include_deleted: true
         priority: 0
-      - id: rex-skill-check
-        name: Preserve local Rex skills during sync
-        entry: bash scripts/check-rex-skill.sh
+      - id: skills-check
+        name: Skill export and sync
+        entry: bash scripts/check-skills.sh
         language: system
-        files: '^scripts/(agents/skills(-stage)?|check-rex-skill)\.sh$'
+        files: '^scripts/(agents/skills(-stage)?|check-skills)\.sh$'
         pass_filenames: false
         priority: 0
       - id: pi-config-check

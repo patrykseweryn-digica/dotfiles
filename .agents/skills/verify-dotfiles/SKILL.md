@@ -50,7 +50,7 @@ just status >"$proof/machine-after.log" 2>&1
 Record both exit codes.
 `just test` runs every prek hook (`check-json`, `check-toml`, `check-yaml`,
 `check-symlinks`, `destroyed-symlinks`, `ruff-check`, `shellcheck`,
-`no-shims`, `install-tree-check`, `rex-skill-check`, `pi-config-check`,
+`no-shims`, `install-tree-check`, `skills-check`, `pi-config-check`,
 `architecture-map`, and
 `picker-boundary-check`); hooks with one `priority` run in parallel. Pass `--timings` (`just test --timings` or
 `scripts/test.sh --timings`) to print sorted per-hook wall times and total

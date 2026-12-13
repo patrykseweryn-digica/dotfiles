@@ -154,6 +154,11 @@ additions enter the repository only through `export`.
   with `Tab` or all matches with `Ctrl+A`, review with `Enter`, or cancel with
   `Esc`. Unmarked skills keep their repository entries.
 
+Both export modes compare local skills with the last successful sync.
+They preserve pending repository changes. A missing skill is a removal
+only if this machine previously applied the same entry. Without a recorded
+sync, export preserves missing entries.
+
 <details>
 <summary>Dual-remote Git synchronization</summary>
 

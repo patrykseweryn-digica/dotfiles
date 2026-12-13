@@ -435,7 +435,7 @@ claude-settings-check)
     echo "  skills-update    Update global skills shared by Codex, Claude, and Pi"
     echo "  claude-export    Sync installed Claude plugins/marketplaces into manifest"
     echo "  claude-prune     Remove Claude plugins/marketplaces not listed in manifest"
-    echo "  skills-export    Strip live skill-lock into repo after skills add/update"
+    echo "  skills-export    Export local skill changes while keeping pending repo updates"
     echo "  claude-settings-check"
     echo "                  Exit 1 if Claude settings differ from the template"
     exit 1

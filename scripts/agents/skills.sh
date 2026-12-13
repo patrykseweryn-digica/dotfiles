@@ -189,10 +189,7 @@ cmd_lock_skills_export() {
 
     local tmp
     tmp=$(mktemp)
-    jq -S '{
-        skills: (.skills | map_values(del(.skillFolderHash, .installedAt, .updatedAt, .pluginName))),
-        dismissed: .dismissed
-    }' "$SKILL_LOCK_LIVE" >"$tmp" || {
+    build_skill_export_candidate "$tmp" || {
         rm -f "$tmp"
         echo "[ERROR] skills export failed" >&2
         return 1
@@ -380,6 +377,7 @@ verify_removed_upstream_skills() {
     if [ -n "$still_available" ]; then
         echo "[ERROR] Removed or renamed managed skills still available upstream:" >&2
         printf '%s\n' "$still_available" | sed 's/^/  - /' >&2
+        echo "For intentional removals, run: just export skills" >&2
         return 1
     fi
 }
@@ -462,50 +460,48 @@ report_non_portable_skills() {
     return 1
 }
 
+# Compare live skills with the last successful sync, not just today's repo.
+# An unknown baseline cannot establish a local removal.
+skill_export_changes() {
+    local repo="$1" live="$2" applied
+    applied="$(read_applied_skill_lock 2>/dev/null)" || applied='{"skills":{}}'
+    jq -e --slurpfile repo "$repo" --slurpfile live "$live" '
+        def source: {source, sourceType, sourceUrl};
+        def origin: if . == null then null else source + {skillPath, ref, installName, runtimeName} end;
+        .skills as $applied | $repo[0].skills as $wanted | $live[0].skills as $current |
+        [($wanted + $current | keys[]) as $name |
+            $wanted[$name] as $before | $current[$name] as $after |
+            ($applied[$name] | origin) as $last |
+            if ($after | origin) == $last then empty
+            elif $before == null then {action: "ADD"}
+            elif $after == null then
+                if ($before | origin) == $last then {action: "REMOVE"} else empty end
+            elif ($before | source) != ($after | source) then {action: "CHANGE SOURCE"}
+            else empty end |
+            . + {$name, $before, $after}]
+    ' <<<"$applied"
+}
+
 build_skill_export_candidate() {
-    local candidate_lock="$1" unmanaged applied non_portable tmp retired status=0
+    local candidate_lock="$1" unmanaged non_portable changes tmp status=0
     unmanaged="$(mktemp)" || return 1
     build_live_skill_inventory "$candidate_lock" "$unmanaged" &&
         report_unmanaged_skills "$unmanaged" || status=$?
     rm -f "$unmanaged"
     [ "$status" -eq 0 ] || return 1
 
-    # Skip managed skills already retired in the repository lock but still
-    # present locally until sync removes them.
-    applied="$(mktemp)" || return 1
-    read_applied_skill_lock >"$applied" 2>/dev/null ||
-        printf '{"skills":{}}\n' >"$applied"
-    retired="$(jq -r --slurpfile repo "$SKILL_LOCK_REPO" \
-        --slurpfile old "$applied" '
-        def applied_origin: if . == null then null
-            else {source, sourceType, sourceUrl, skillPath, ref} end;
-        .skills | to_entries[] |
-        select($repo[0].skills[.key] == null) |
-        select(($old[0].skills[.key] | applied_origin) == (.value | applied_origin)) |
-        .key
-    ' "$candidate_lock" | paste -sd, - | sed 's/,/, /g')" || {
-        rm -f "$applied"
+    # Apply only local changes to the repo inventory. Keep live dismissal settings.
+    changes="$(skill_export_changes "$SKILL_LOCK_REPO" "$candidate_lock")" || return 1
+    tmp="$(mktemp)" || return 1
+    jq -S --slurpfile repo "$SKILL_LOCK_REPO" --slurpfile live "$candidate_lock" '
+        . as $changes | $live[0] |
+        .skills = reduce $changes[] as $change ($repo[0].skills;
+            if $change.after == null then del(.[$change.name])
+            else .[$change.name] = $change.after end)
+    ' <<<"$changes" >"$tmp" && mv "$tmp" "$candidate_lock" || {
+        rm -f "$tmp"
         return 1
     }
-    if [ -n "$retired" ]; then
-        log_info "Skipping retired managed skills pending sync: $retired"
-        tmp="$(mktemp)" || { rm -f "$applied"; return 1; }
-        if ! jq -S --slurpfile repo "$SKILL_LOCK_REPO" \
-            --slurpfile old "$applied" '
-            def applied_origin: if . == null then null
-                else {source, sourceType, sourceUrl, skillPath, ref} end;
-            .skills |= with_entries(
-                select(
-                    $repo[0].skills[.key] != null or
-                    ($old[0].skills[.key] | applied_origin) != (.value | applied_origin)
-                )
-            )
-        ' "$candidate_lock" >"$tmp" || ! mv "$tmp" "$candidate_lock"; then
-            rm -f "$applied" "$tmp"
-            return 1
-        fi
-    fi
-    rm -f "$applied"
 
     non_portable="$(mktemp)" || return 1
     jq -r '
@@ -536,20 +532,6 @@ build_skill_export_candidate() {
     rm -f "$non_portable"
     [ "$status" -eq 0 ] || return 1
 
-    # Live decides membership. For a skill that the repository already
-    # tracks from the same source, the repository decides how to install it.
-    tmp="$(mktemp)" || return 1
-    jq -S --slurpfile repo "$SKILL_LOCK_REPO" '
-        def origin: {source, sourceType, sourceUrl};
-        .skills |= with_entries(
-            ($repo[0].skills[.key]) as $tracked |
-            if $tracked != null and ($tracked | origin) == (.value | origin)
-            then .value = $tracked else . end
-        )
-    ' "$candidate_lock" >"$tmp" && mv "$tmp" "$candidate_lock" || {
-        rm -f "$tmp"
-        return 1
-    }
     validate_skill_export_continuity "$candidate_lock"
 }
 
@@ -601,27 +583,7 @@ cmd_export_skills() (
         fi
     done <"$root/names"
 
-    read_applied_skill_lock >"$root/applied" 2>/dev/null ||
-        printf '{"skills":{}}\n' >"$root/applied"
-    jq -n --slurpfile repo "$root/base" --slurpfile live "$root/live" \
-        --slurpfile applied "$root/applied" '
-        def origin: {source, sourceType, sourceUrl};
-        def applied_origin: if . == null then null
-            else {source, sourceType, sourceUrl, skillPath, ref} end;
-        $repo[0].skills as $old | $live[0].skills as $new |
-        [($old + $new | keys[]) as $name | $old[$name] as $before |
-            $new[$name] as $after |
-            if $before == null then
-                if ($applied[0].skills[$name] | applied_origin) ==
-                   ($after | applied_origin)
-                then empty
-                else {action: "ADD"}
-                end
-            elif $after == null then {action: "REMOVE"}
-            elif ($before | origin) != ($after | origin) then {action: "CHANGE SOURCE"}
-            else empty end |
-            . + {$name, $before, $after}]
-    ' >"$root/changes" || return 1
+    skill_export_changes "$root/base" "$root/live" >"$root/changes" || return 1
     jq -r '
         def source: .sourceUrl // .source // "unknown";
         .[] | [.name, .action,

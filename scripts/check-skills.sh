@@ -68,3 +68,38 @@ printf '%s\n' --- 'name: rex' --- '  rex-stub: "2"' >"$AGENT_SKILLS_DIR/rex/SKIL
 if build_skill_export_candidate "$HOME/export.json" 2>"$HOME/error"; then exit 1; fi
 grep -Fxq '  - rex' "$HOME/error"
 grep -Fxq '  - other' "$HOME/error"
+
+# Only local changes belong in either export. Use fictional sources, offline.
+AGENT_SKILLS_DIR="$HOME/export-skills"
+mkdir "$AGENT_SKILLS_DIR"
+fixture_lock() {
+    jq -n --argjson skills "$1" '{
+        skills: ($skills | map_values({
+            source: ., sourceType: "github", sourceUrl: ("https://github.com/" + .)
+        }))
+    }'
+}
+fixture_lock '{"pending":"test/new","moved":"test/new"}' >"$SKILL_LOCK_REPO"
+fixture_lock '{"retired":"test/old","moved":"test/old"}' >"$APPLIED_SKILL_LOCK"
+fixture_lock '{"retired":"test/old","moved":"test/old","added":"test/local"}' >"$SKILL_LOCK_LIVE"
+for name in retired moved added; do
+    mkdir "$AGENT_SKILLS_DIR/$name"
+    touch "$AGENT_SKILLS_DIR/$name/SKILL.md"
+done
+build_skill_export_candidate "$HOME/export.json"
+jq -e --slurpfile repo "$SKILL_LOCK_REPO" '
+    .skills.added.source == "test/local" and
+    (del(.skills.added) | .skills == $repo[0].skills)
+' "$HOME/export.json" >/dev/null
+
+fixture_lock '{"pending":"test/new","moved":"test/old","retired":"test/old"}' >"$APPLIED_SKILL_LOCK"
+skill_export_changes "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE" |
+    jq -e 'map([.action, .name]) == [["ADD","added"],["REMOVE","pending"]]' >/dev/null
+# A local removal must not undo a concurrent change in the repo.
+fixture_lock '{"pending":"test/old","moved":"test/old","retired":"test/old"}' >"$APPLIED_SKILL_LOCK"
+skill_export_changes "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE" |
+    jq -e 'map(.action) == ["ADD"]' >/dev/null
+printf 'invalid\n' >"$APPLIED_SKILL_LOCK"
+skill_export_changes "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE" |
+    jq -e 'all(.[]; .action != "REMOVE") and
+        any(.[]; .name == "moved" and .action == "CHANGE SOURCE")' >/dev/null
