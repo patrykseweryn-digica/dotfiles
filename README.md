@@ -259,6 +259,9 @@ pinned versions without rewriting the inventory.
   and Grok read `~/.agents/skills` directly. Claude Code uses per-skill
   symlinks, and Pi links `~/.pi/agent/skills/` as one directory symlink so
   removals leave no stale entries.
+- **Rex**: `rex skill setup` owns the local `rex` skill. Status and export
+  ignore its marked stub. Sync and upgrade preserve it without adding it
+  to the shared lock. Other skills still need an upstream source.
 - **Skill support docs**: sync checks upstream revisions in parallel and skips
   downloads when nothing changed. Linked docs (`../../docs/<path>`, such as
   the `pstack` adapter from `cursor/plugins`) download via GitHub's contents

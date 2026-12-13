@@ -87,6 +87,23 @@ normalize_live_skill_lock() {
     return "$status"
 }
 
+# Only the installed Rex CLI stub is local. Never filter upstream staging.
+is_rex_stub() {
+    case "$1" in
+    "$AGENT_SKILLS_DIR/rex" | "$CLAUDE_SKILLS_DIR/rex" | "$PI_SKILLS_DIR/rex") ;;
+    *) return 1 ;;
+    esac
+    [ -f "$1/SKILL.md" ] || return 1
+    awk '
+        NR == 1 { if ($0 != "---") exit; next }
+        /^---$/ { closed = 1; exit }
+        /^name: rex$/ { rex = 1 }
+        /^[^[:space:]]/ { metadata = ($0 == "metadata:") }
+        metadata && /^  rex-stub: "[0-9]+"$/ { stub = 1 }
+        END { exit !(rex && stub && closed) }
+    ' "$1/SKILL.md"
+}
+
 # Every managed skill comes from an upstream lock entry. A live skill without
 # one has no source to install it from on another machine.
 build_live_skill_inventory() {
@@ -110,6 +127,7 @@ build_live_skill_inventory() {
     fi
     [ -f "$repo_lock" ] || repo_lock=/dev/null
     for skill_path in "$AGENT_SKILLS_DIR"/*; do
+        is_rex_stub "$skill_path" && continue
         if { [ -d "$skill_path" ] && [ -f "${skill_path}/SKILL.md" ]; } ||
             { [ -f "$skill_path" ] && [[ "$skill_path" == *.skill ]]; }; then
             printf '%s\0' "${skill_path##*/}"
@@ -145,6 +163,7 @@ write_live_skill_names() {
     [ -d "$root" ] || return 1
 
     for skill_path in "$root"/*; do
+        is_rex_stub "$skill_path" && continue
         if { [ -L "$skill_path" ] && [ -e "$skill_path" ]; } ||
             { [ -d "$skill_path" ] && [ -f "${skill_path}/SKILL.md" ]; } ||
             { [ -f "$skill_path" ] && [[ "$skill_path" == *.skill ]]; }; then
@@ -724,6 +743,7 @@ prune_skill_dir() {
     mkdir -p "$root"
     for skill_path in "$root"/*; do
         [ -L "$skill_path" ] || [ -e "$skill_path" ] || continue
+        is_rex_stub "$skill_path" && continue
         skill_name="$(basename "$skill_path")"
 
         if [ -L "$skill_path" ] && [ ! -e "$skill_path" ]; then

@@ -739,6 +739,28 @@ prepare_skill_runtime_candidates() {
         ln -s "${AGENT_SKILLS_DIR}/${skill_name}" \
             "${claude_candidate}/${skill_name}" || return 1
     done
+
+    # Rex installs separate stubs. Preserve each after building managed links.
+    local runtime root target
+    while IFS='|' read -r runtime root; do
+        is_rex_stub "$root/rex" || continue
+        target="$canonical_candidate/rex"
+        case "$runtime" in
+        Claude) target="$claude_candidate/rex" ;;
+        Pi)
+            pi_skills_link_current && continue
+            # A standalone Pi directory will become a link to the shared store.
+            if [ -d "$target" ] && diff -qr "$root/rex" "$target" >/dev/null; then
+                continue
+            fi
+            ;;
+        esac
+        if [ -e "$target" ] || [ -L "$target" ]; then
+            echo "[ERROR] Rex stub conflicts with another skill: $root/rex" >&2
+            return 1
+        fi
+        cp -a "$root/rex" "$target" || return 1
+    done < <(skill_runtime_rows)
 }
 
 prepare_staged_live_lock() {

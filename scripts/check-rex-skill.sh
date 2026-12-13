@@ -1,0 +1,70 @@
+#!/bin/bash
+# Exercise export and transactional replacement without touching installed skills.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sandbox="$(mktemp -d)"
+trap 'rm -rf "$sandbox"' EXIT
+export HOME="$sandbox"
+unset DOTFILES_OPERATION_CHANGES
+
+# shellcheck disable=SC2034
+{
+    QUIET=false
+    AGENT_SKILLS_DIR="$HOME/.agents/skills"
+    CLAUDE_SKILLS_DIR="$HOME/.claude/skills"
+    PI_SKILLS_DIR="$HOME/.pi/agent/skills"
+    AGENT_DOCS_DIR="$HOME/.agents/docs"
+    CLAUDE_DOCS_DIR="$HOME/.claude/docs"
+    PI_DOCS_DIR="$HOME/.pi/agent/docs"
+    SKILL_LOCK_REPO="$HOME/repo.json"
+    SKILL_LOCK_LIVE="$HOME/.agents/.skill-lock.json"
+    SKILLS_CLI=skills
+}
+source scripts/agents/common.sh
+source scripts/agents/skills.sh
+source scripts/agents/skills-stage.sh
+
+mkdir -p "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"
+printf '{"skills":{}}\n' >"$SKILL_LOCK_REPO"
+cp "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE"
+cp "$SKILL_LOCK_REPO" "$APPLIED_SKILL_LOCK"
+STAGED_SKILLS_ROOT="$HOME/staged"
+STAGED_SKILLS_HOME="$STAGED_SKILLS_ROOT/home"
+STAGED_SKILL_LOCK="$STAGED_SKILLS_ROOT/lock.json"
+mkdir -p "$STAGED_SKILLS_ROOT/docs" "$STAGED_SKILLS_HOME/.agents/skills"
+cp "$SKILL_LOCK_REPO" "$STAGED_SKILL_LOCK"
+apply_staged_skills
+cmd_skills_check
+[ ! -e "$AGENT_SKILLS_DIR/rex" ]
+
+for root in "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
+    mkdir "$root/rex"
+    printf '%s\n' --- 'name: rex' metadata: '  rex-stub: "2"' --- "$root" >"$root/rex/SKILL.md"
+done
+build_skill_export_candidate "$HOME/export.json"
+jq -e '.skills == {}' "$HOME/export.json" >/dev/null
+cmd_skills_plan | grep '^PASS'
+# Force replacement rather than the unchanged-state shortcut.
+touch "$STAGED_SKILLS_ROOT/docs/updated"
+rm -rf "$STAGED_SKILLS_ROOT/candidates"
+apply_staged_skills
+[ -f "$AGENT_DOCS_DIR/updated" ]
+for root in "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
+    grep -Fxq "$root" "$root/rex/SKILL.md"
+done
+cmd_skills_check
+
+# A managed name collision must stop the replacement, not merge directories.
+rm -rf "$STAGED_SKILLS_ROOT/candidates"
+mkdir "$STAGED_SKILLS_HOME/.agents/skills/rex"
+if apply_staged_skills 2>"$HOME/error"; then exit 1; fi
+grep -q 'Rex stub conflicts' "$HOME/error"
+grep -Fxq "$AGENT_SKILLS_DIR" "$AGENT_SKILLS_DIR/rex/SKILL.md"
+
+# Neither the name alone nor the marker on another skill is an exemption.
+mv "$AGENT_SKILLS_DIR/rex" "$AGENT_SKILLS_DIR/other"
+mkdir "$AGENT_SKILLS_DIR/rex"
+printf '%s\n' --- 'name: rex' --- '  rex-stub: "2"' >"$AGENT_SKILLS_DIR/rex/SKILL.md"
+if build_skill_export_candidate "$HOME/export.json" 2>"$HOME/error"; then exit 1; fi
+grep -Fxq '  - rex' "$HOME/error"
+grep -Fxq '  - other' "$HOME/error"

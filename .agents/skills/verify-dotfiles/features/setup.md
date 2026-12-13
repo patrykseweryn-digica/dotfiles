@@ -35,6 +35,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 ## Verification
 
+- **Local Rex skill.** Run `bash scripts/check-rex-skill.sh` to test export,
+  status, and skill replacement in a temporary home with and without Rex.
 - **Upstream skills preflight.** Run `./sync-agents.sh skills-preflight` to
   validate `.agents/skill-lock.json` against current upstream repositories.
 
