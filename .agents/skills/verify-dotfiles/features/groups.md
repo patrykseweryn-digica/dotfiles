@@ -18,8 +18,8 @@ report skipped elements with `<path>` and their reason.
 - `first-install`: when `install` runs without a `DOTFILES_SELECTION` key,
   on an interactive terminal it runs
   `scripts/install-tree.py pick --first-install` (exit `0` writes the
-  normalized selection and installs; exit `2` writes nothing and exits `1`;
-  exit `1` on `InvalidTree`/`PickerUnavailable` writes nothing and exits `1`).
+  normalized selection and installs; cancel or a picker error stops install
+  with exit `1` without saving a selection).
   Non-interactively, it writes `DOTFILES_SELECTION=` and installs the defaults.
   An existing empty selection skips the picker and installs the defaults.
 - `rules`: `scripts/install-tree.py` resolves the selection (SELECTION
@@ -36,13 +36,16 @@ report skipped elements with `<path>` and their reason.
   path, drops exclusions below it, and runs install. `just disable <path>`
   excludes the path and keeps its installed elements. Required paths cannot
   be disabled.
-- `configure`: Enter reviews the selection. Save with `y`, `Y`, `yes` or `YES`.
-  Esc cancels in the picker. Test with a temporary `DOTFILES_ENV_FILE`.
-  Confirm that cancellation preserves it and saving never runs install.
+- `configure`: point `DOTFILES_ENV_FILE` at an existing temporary file.
+  Run `just configure` or `make configure`. If the selection matches the
+  stored value, Enter prints `Selection unchanged.` without prompting.
+  For a new or changed selection, Enter opens review. Save with `y`, `Y`,
+  `yes` or `YES`. Check that cancelling preserves the file and saving never
+  runs install.
 - `picker`: without a path, `enable` and `disable` open the full-screen
   stdlib Python `curses` tree picker (`scripts/install-tree.py pick`).
   Keys are arrows (move), Right/Left (expand/collapse), Space (toggle),
-  Enter (save), and `q`/Ctrl-C (cancel). Rows show `[x]`/`[ ]`/`[~]`,
+  Enter (save), and Esc/`q`/`Q`/Ctrl-C (cancel). Rows show `[x]`/`[ ]`/`[~]`,
   `n of m` counts, `required` nodes (which cannot be toggled off), unmet
   conditions, and `requires <path>` dependencies. Saving writes normalized
   `DOTFILES_SELECTION` (and `enable` then runs install; `disable` does not).

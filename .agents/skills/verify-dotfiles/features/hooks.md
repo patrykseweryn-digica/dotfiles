@@ -12,7 +12,8 @@ commits.
 CI runs `bash scripts/test.sh` on `pull_request` and `workflow_dispatch`
 in one Ubuntu job, with `SKIP=pi-config-check`, so the runner does not
 install the Pi npm tree. That job pins `uv` 0.13.13 and `prek` 0.6.1 and
-fails if the job exceeds 2 minutes.
+fails if the job exceeds 2 minutes. Before the hooks, CI checks `make help`
+without just, then installs just and runs the [menu tests](README.md).
 
 Pass `--timings` to `just test` or `scripts/test.sh` to report sorted per-hook
 and total wall-clock durations.

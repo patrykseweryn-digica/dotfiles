@@ -12,9 +12,9 @@ also make it fail.
 - `baseline` identifies existing drift before changes.
 - `regression` catches new missing links, config and required tools.
 - `diagnostics` bounds output and omits raw config diffs.
-- `skip` reports every constraint without failing status, sync, or upgrade,
-  as `<element> (<path>): <reason>`. It distinguishes unselected install
-  tree paths (`not selected`) from unmet machine conditions
+- `skip` records constraints without failing status, sync, or upgrade.
+  Element rows use `<element> (<path>): <reason>` to distinguish
+  unselected paths (`not selected`) from unmet machine conditions
   (`needs a screen`, `needs sudo (run: ...)`, `macOS only`, `Linux only`)
   and unusable dependencies (`requires <path>`) via `links`, `tools`,
   `node`, `hooks`, `settings:*`, agent element, `conditions`, and
@@ -24,6 +24,9 @@ also make it fail.
   plans no state of that runtime. `doctor.sh` resolves the selection once
   before planning and fails with exit 1 and stderr naming any invalid path
   before running adapters.
+- Short status shows `SKIP` rows with a `Run:` hint. For an installed but
+  unselected link, check the `groups` row and the runner-specific enable
+  command in both reports ([groups](groups.md#sub-features)).
 
 ## How to get to it (user POV)
 
