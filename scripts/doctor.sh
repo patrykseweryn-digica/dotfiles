@@ -7,6 +7,8 @@ DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 STATE_PLAN="${STATE_PLAN:-${DOTFILES_DIR}/scripts/state-plan.sh}"
 # shellcheck source=scripts/groups.sh
 source "${default_dotfiles_dir}/scripts/groups.sh"
+# shellcheck source=scripts/checkout.sh
+source "${default_dotfiles_dir}/scripts/checkout.sh"
 
 verbose=false
 [ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
@@ -158,10 +160,17 @@ run_plan() {
 
     if [ "$blocked" = true ]; then
         echo "Next: resolve the failures above, then run $runner status."
-    elif [ "$need_export" = true ]; then
-        echo "Next: $runner export  ·  Review local additions before syncing."
-    elif [ "$need_update" = true ]; then
-        echo "Next: $runner sync  ·  Pull and apply the repo configuration."
+    elif [ "$need_export" = true ] || [ "$need_update" = true ]; then
+        local changes
+        if ! changes="$(checkout_changes "$DOTFILES_DIR" 2>/dev/null)"; then
+            echo "Next: git status  ·  Could not inspect the checkout."
+        elif [ -n "$changes" ]; then
+            echo "Next: $(checkout_hint)"
+        elif [ "$need_export" = true ]; then
+            echo "Next: $runner export  ·  Review local additions before syncing."
+        else
+            echo "Next: $runner sync  ·  Pull and apply the repo configuration."
+        fi
     elif [ "$actionable_skip" = true ]; then
         echo "Review the skipped items above."
     elif [ "$warn_count" -eq 0 ] && [ "$fail_count" -eq 0 ]; then

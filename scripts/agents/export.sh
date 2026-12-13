@@ -96,6 +96,9 @@ validate_mcp_candidate() {
     rm -f "$rows" "$classified"
 }
 
+# shellcheck source=scripts/checkout.sh
+source "$DOTFILES_DIR/scripts/checkout.sh"
+
 require_clean_export_checkout() {
     local dirty
     git -C "$EXPORT_GIT_DIR" rev-parse --is-inside-work-tree \
@@ -103,13 +106,12 @@ require_clean_export_checkout() {
         echo "[ERROR] Export requires a Git checkout: $EXPORT_GIT_DIR" >&2
         return 1
     }
-    dirty="$(git -C "$EXPORT_GIT_DIR" status --porcelain \
-        --untracked-files=all)" || {
+    dirty="$(checkout_changes "$EXPORT_GIT_DIR")" || {
         echo "[ERROR] Could not inspect export checkout" >&2
         return 1
     }
     if [ -n "$dirty" ]; then
-        echo "[ERROR] Export requires a clean checkout" >&2
+        echo "[ERROR] Export requires a clean checkout. Run: $(checkout_hint)" >&2
         return 1
     fi
 }

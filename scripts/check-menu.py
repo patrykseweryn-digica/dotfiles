@@ -1,0 +1,145 @@
+"""Exercise both public menus on a PTY without installing anything."""
+
+import errno
+import os
+import pty
+import re
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+from contextlib import suppress
+from pathlib import Path
+
+
+def drive(root, runner, *steps, size=(24, 80), no_color=False):
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(root),
+        "TERM": "xterm-256color",
+        "DOTFILES_PYTHON": sys.executable,
+        "DOTFILES_ENV_FILE": str(root / ".env"),
+        "HAS_SUDO": "false",
+        "DOTFILES_SCREEN": "no",
+        "PYTHONUTF8": "1",
+    }
+    if no_color:
+        env["NO_COLOR"] = "1"
+    master, slave = pty.openpty()
+    termios.tcsetwinsize(slave, size)
+    deadline = time.monotonic() + 10
+    output = b""
+    try:
+        process = subprocess.Popen(
+            runner,
+            cwd=root,
+            env=env,
+            start_new_session=True,
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+        )
+        os.close(slave)
+        try:
+            for prompt, keys in (*steps, (None, None)):
+                start = len(output)
+                while prompt is None or prompt not in output[start:]:
+                    remaining = max(0, deadline - time.monotonic())
+                    if not select.select([master], [], [], remaining)[0]:
+                        raise AssertionError((runner, "timeout", prompt, output[-500:]))
+                    try:
+                        chunk = os.read(master, 8192)
+                    except OSError as exc:
+                        if exc.errno != errno.EIO:
+                            raise
+                        chunk = b""
+                    if not chunk:
+                        assert prompt is None, (runner, prompt, output[-500:])
+                        break
+                    output += chunk
+                if keys:
+                    os.write(master, keys)
+            assert process.wait(timeout=2) == 0, output[-500:]
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+    finally:
+        os.close(master)
+    if no_color:
+        # Allow emphasis and resets, but no foreground/background colors.
+        for sgr in re.findall(rb"\033\[([\d;]*)m", output):
+            for code in map(int, filter(None, sgr.split(b";"))):
+                assert not (
+                    30 <= code <= 38 or 40 <= code <= 48 or 90 <= code <= 107
+                ), sgr
+    return output
+
+
+def check(root, runner):
+    calls = root / "calls"
+    config = root / ".env"
+    original = "DOTFILES_SELECTION=apps\n"
+    config.write_text(original)
+    calls.write_text("")
+    preview = b"Compare with the local repo"
+    drive(
+        root,
+        runner,
+        (preview, b"\033[B"),
+        (b"explain skipped items", b"?"),
+        (b"New machine?", b"?"),
+        (b"explain skipped items", b"kk\r"),
+        (b"pre-commit checks", b"\033"),
+        (b"rebuild the architecture", b"j\r"),
+        no_color=True,
+    )
+    assert calls.read_text() == "status\n"
+    install = [(preview, b"jj\r"), (f"Run {runner} install?".encode(), b"\033")]
+    drive(root, runner, *install, (b"Select", b"q"))
+    assert calls.read_text() == "status\n"
+    drive(root, runner, install[0], (install[1][0], b"y"))
+    assert calls.read_text() == "status\ninstall\n"
+
+    for answer in (b"n", b"y"):
+        drive(
+            root,
+            [runner, "configure"],
+            (b"Enter Review", b"\033OF \r"),
+            (b"Save selection?", answer + b"\r"),
+        )
+        expected = original if answer == b"n" else "DOTFILES_SELECTION=apps,work\n"
+        assert config.read_text() == expected
+        assert calls.read_text() == "status\ninstall\n"
+    small = drive(root, runner, size=(8, 40))
+    assert b"Single path:" in small and f"{runner} configure".encode() in small
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root / "scripts").mkdir()
+    for name in (
+        "Makefile",
+        "justfile",
+        "scripts/menu.sh",
+        "scripts/menu.py",
+        "scripts/groups.sh",
+        "scripts/install-tree.py",
+        "scripts/install_tree",
+    ):
+        (root / name).symlink_to(Path(name).resolve())
+    for name, action in (
+        ("install.sh", "install"),
+        ("scripts/doctor.sh", "status"),
+        ("scripts/sync-local.sh", "sync"),
+        ("sync-agents.sh", "export"),
+    ):
+        script = root / name
+        script.write_text(f"#!/bin/sh\necho {action} >> calls\n")
+        script.chmod(0o700)
+    for runner in ("just", "make"):
+        check(root, runner)
+        print(f"{runner} menu passed")

@@ -335,6 +335,9 @@ def _init_colors() -> dict[str, int]:
         "cursor": curses.A_REVERSE,
         "status": curses.A_BOLD,
     }
+    # curses.wrapper starts colors even when the palette is monochrome.
+    with suppress(curses.error):
+        curses.use_default_colors()
     if (
         os.environ.get("NO_COLOR")
         or os.environ.get("JUST_COLOR") == "never"
@@ -342,8 +345,6 @@ def _init_colors() -> dict[str, int]:
     ):
         return palette
     try:
-        curses.start_color()
-        curses.use_default_colors()
         curses.init_pair(1, curses.COLOR_GREEN, -1)
         curses.init_pair(2, curses.COLOR_YELLOW, -1)
         curses.init_pair(3, curses.COLOR_CYAN, -1)

@@ -118,6 +118,10 @@
     },
     {
       "from": "scripts/doctor.sh",
+      "to": "scripts/checkout.sh"
+    },
+    {
+      "from": "scripts/doctor.sh",
       "to": "scripts/groups.sh"
     },
     {
@@ -182,7 +186,15 @@
     },
     {
       "from": "scripts/sync-local.sh",
+      "to": "scripts/checkout.sh"
+    },
+    {
+      "from": "scripts/sync-local.sh",
       "to": "scripts/groups.sh"
+    },
+    {
+      "from": "scripts/sync-local.sh",
+      "to": "scripts/managed-links.sh"
     },
     {
       "from": "scripts/sync-local.sh",
@@ -319,6 +331,10 @@
     {
       "from": "scripts/agents/common.sh",
       "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/export.sh",
+      "to": "scripts/checkout.sh"
     },
     {
       "from": "scripts/agents/mcp.sh",

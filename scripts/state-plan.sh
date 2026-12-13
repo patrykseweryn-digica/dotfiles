@@ -126,10 +126,14 @@ plan_tools() {
 }
 
 plan_links() {
-    local rows skipped source target path root link
+    local rows skipped source target path root link conflict
     local broken_managed="" broken_skills="" managed_list="" skills_list=""
 
     rows="$(managed_link_rows selected)" || return 1
+    if ! conflict="$(check_link_worktrees "$rows" 2>&1)"; then
+        printf 'FAIL\tlinks\tnone\t%s\n' "$conflict"
+        return 0
+    fi
     skipped="$(managed_link_rows skipped)" || return 1
     while IFS='|' read -r source target; do
         [ -n "$target" ] || continue

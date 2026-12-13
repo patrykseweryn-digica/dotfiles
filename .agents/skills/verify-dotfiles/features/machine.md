@@ -29,7 +29,11 @@ also make it fail.
 
 - `just status` or `make status` for a summary and one next step.
 - `just status --verbose` or `make status ARGS=--verbose` for all rows.
-  Check that mixed `EXPORT` and `UPDATE` rows recommend export first.
+  Resolve blocking failures such as worktree conflicts first. Otherwise,
+  mixed `EXPORT` and `UPDATE` rows recommend export on a clean checkout
+  and `git status` on a dirty checkout.
+  Run `bash scripts/check-cli.sh` to check staged, unstaged and untracked
+  files, including byte-for-byte index preservation.
 
 ## Verification
 
@@ -39,6 +43,10 @@ Preconditions: repository dependencies; retain before/after evidence.
   change, with output paths from SKILL.md. Compare failed categories. For
   changed check code, run `cksum` on affected live files before and after;
   the checksums must match. Investigate every new failure.
+- **Link ownership.** Run `env -i PATH="$PATH" bash scripts/check-cli.sh`.
+  In a second worktree, status names the owning worktree instead of
+  recommending sync. Install, enable, sync and upgrade preserve both links.
+  Without a conflict, install repairs missing and broken links.
 - **Proof.** Retain both logs and exit codes. A nonzero live machine means
   unresolved drift; do not report the machine as fully verified.
   `UPDATE` and `EXPORT` return zero but still report differences.

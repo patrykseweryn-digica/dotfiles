@@ -36,7 +36,7 @@ report skipped elements with `<path>` and their reason.
   path, drops exclusions below it, and runs install. `just disable <path>`
   excludes the path and keeps its installed elements. Required paths cannot
   be disabled.
-- `configure`: Enter reviews the selection. Only `y` or `yes` saves a change.
+- `configure`: Enter reviews the selection. Save with `y`, `Y`, `yes` or `YES`.
   Esc cancels in the picker. Test with a temporary `DOTFILES_ENV_FILE`.
   Confirm that cancellation preserves it and saving never runs install.
 - `picker`: without a path, `enable` and `disable` open the full-screen
