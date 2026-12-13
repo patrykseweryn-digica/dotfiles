@@ -60,6 +60,7 @@ class InstallNode:
     skill: str | None
     plugin: str | None
     mcp: str | None
+    default: bool = False
 
 
 @dataclass(frozen=True)
@@ -229,7 +230,7 @@ class TreeResolver:
         for other in self.lineage(parent):
             if other in entries:
                 return entries[other]
-        return False
+        return any(self.tree.by_path[p].default for p in self.lineage(path))
 
     def chosen(self, path: InstallPath) -> bool:
         if path in self.entries:

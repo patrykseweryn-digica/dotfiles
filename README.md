@@ -24,7 +24,7 @@ and agent configs. On a new machine, `install` creates `.env` from
 `.env.example`, requires `EMAIL`, and requires `WORK_EMAIL` only when
 `work/identity` is selected. If `DOTFILES_SELECTION` is absent from `.env`,
 `install` opens the full-screen tree picker on a terminal (or writes
-`DOTFILES_SELECTION=` non-interactively to install required nodes only).
+`DOTFILES_SELECTION=` non-interactively to install the defaults).
 
 ```bash
 # just
@@ -51,7 +51,7 @@ selection in `.env` as `DOTFILES_SELECTION` (for example,
   that path is selected and usable. Excluding a harness, such as
   `-agents/harness/codex`, skips its config, MCP, plugins, and skill
   directory; `~/.agents/skills` stays while `agents/skills` is selected.
-- Required nodes (shell, Git, SSH, CLI tools, nvim, language runtimes) stay
+- Required nodes (shell, Git tools, SSH, CLI tools, nvim, language runtimes) stay
   selected, cannot be excluded, and are not stored.
 - An unknown path or excluded required node stops `install`, `sync`, `status`,
   `enable`, and `disable` before any change.
@@ -84,7 +84,31 @@ selected but skipped (with a reason such as `needs a screen`, `needs sudo`,
 `n of m` selected elements. Colors appear only on a terminal; set `NO_COLOR` or
 `JUST_COLOR=never` to disable them.
 
-Optional highlights:
+### Git links per machine
+
+Each machine starts with three links in `~/.config/git/`. Use these paths
+in the picker or in `DOTFILES_SELECTION`:
+
+| Install path | File |
+| --- | --- |
+| `git/config/main` | `config` |
+| `git/config/personal` | `config-personal` |
+| `git/config/ignore` | `ignore` |
+
+For example, append `-git/config/personal` to skip the personal identity.
+Use `-git/config,git/config/ignore` to manage only the ignore file.
+Disabling a link leaves it in place. Git still reads it until you remove it.
+
+To use a different file on one machine, put it in the checkout, for example
+`config/git/variants/laptop/ignore`. Set `DOTFILES_GIT_VARIANT=laptop` in
+that machine's `.env`. Missing files use the shared versions in `config/git/`.
+Use regular files, not symlinks. Run `just status` to check the plan.
+If you replace `config`, keep its include rules for the identities you use.
+
+Install and sync migrate the old directory link into `~/.dotfiles-backup/`.
+The new directory keeps `config-work` and `includes` local to the machine.
+
+### Optional highlights
 
 - **`work/identity`**: opt-in employer Git identity (`~/.config/git/config-work`
   and `includes`) and work SSH key/host (`~/.ssh/id_ed25519_work`,

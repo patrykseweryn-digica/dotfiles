@@ -92,6 +92,7 @@ work_identity_apply_git() {
         return 0
     fi
     work_identity_require_email || return 1
+    prepare_git_config_dir || return 1
     config_work="$(work_identity_render_git_config "$WORK_EMAIL")" || return 1
     includes="$(work_identity_render_git_includes)"
     work_identity_write_if_changed "${HOME}/.config/git/config-work" "$config_work" || return 1

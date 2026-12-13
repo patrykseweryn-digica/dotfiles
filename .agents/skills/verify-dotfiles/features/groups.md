@@ -14,15 +14,14 @@ report skipped elements with `<path>` and their reason.
   (`DOTFILES_ENV_FILE`, default `.env`): comma-separated paths, and
   `-<path>` for an exclusion. `.env.example` omits `DOTFILES_SELECTION=`:
   a missing key triggers first-install choice, while a present empty
-  `DOTFILES_SELECTION=` installs required nodes only.
+  `DOTFILES_SELECTION=` installs the default selection.
 - `first-install`: when `install` runs without a `DOTFILES_SELECTION` key,
   on an interactive terminal it runs
   `scripts/install-tree.py pick --first-install` (exit `0` writes the
   normalized selection and installs; exit `2` writes nothing and exits `1`;
   exit `1` on `InvalidTree`/`PickerUnavailable` writes nothing and exits `1`).
-  Non-interactively, it writes `DOTFILES_SELECTION=` and installs required
-  nodes only. When `DOTFILES_SELECTION=` is already present, the picker does
-  not open and only required nodes install.
+  Non-interactively, it writes `DOTFILES_SELECTION=` and installs the defaults.
+  An existing empty selection skips the picker and installs the defaults.
 - `rules`: `scripts/install-tree.py` resolves the selection (SELECTION
   RULES in its source). A selected branch selects its descendants, also
   elements added later. An exclusion removes a descendant. The most
@@ -86,13 +85,15 @@ report skipped elements with `<path>` and their reason.
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
   selected`: `mcp` for every harness, `skills` for Claude and Pi, and
   `plugins` for Codex and Claude.
+- Git links default to selected. See [Git links per machine](../../../../README.md#git-links-per-machine)
+  for per-file exclusions and `DOTFILES_GIT_VARIANT`.
 - `work/identity`: employer Git identity (`~/.config/git/config-work` rendered
   with `WORK_EMAIL` and `~/.config/git/includes`), employer SSH key
   (`~/.ssh/id_ed25519_work`), employer SSH host (`~/.ssh/config.d/work.conf`
   -> `config/ssh/work.conf`), and the `WORK_EMAIL` requirement apply only when
-  `work/identity` is active. Personal Git (`git/config`) and SSH (`ssh/setup`)
-  always install without `WORK_EMAIL`. `status` reports unselected
-  `work/identity` as `SKIP work`, missing `WORK_EMAIL` as `FAIL work`, and
+  `work/identity` is active. Personal Git and SSH do not require `WORK_EMAIL`.
+  `status` reports unselected `work/identity` as `SKIP work`,
+  missing `WORK_EMAIL` as `FAIL work`, and
   missing/drifted employer Git or SSH state as `UPDATE work` (repaired by
   `sync`). `work/tools` stays an empty branch.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
@@ -155,9 +156,8 @@ report skipped elements with `<path>` and their reason.
 
 ## Verification
 
-- Run `uv run --no-project --script scripts/install-tree.py check`.
-- Run `uv run --no-project --script scripts/install-tree.py generate links --check`
-  and `uv run --no-project --script scripts/install-tree.py generate brewfile --check`.
+- Run `bash scripts/check-install-tree.sh` for inventory, generated artifacts,
+  and Git link migration, selection and variants in a temporary home.
 - Run `prek run picker-boundary-check --all-files`.
 - Run `just groups` to confirm live tree status renders below 80 columns.
 

@@ -5,6 +5,7 @@
 # Node keys:
 #   label       Short name shown to the owner. Required.
 #   required    true: every machine selects the node and its descendants.
+#   default     true: select this subtree unless the machine opts out.
 #   conditions  Machine facts the node needs: screen, sudo, darwin, linux.
 #               Descendants inherit them.
 #   requires    Paths of other nodes that the node needs.
@@ -89,37 +90,50 @@ links = ["config/ghostty/config.ghostty"]
 
 ["git"]
 label = "Git and GitHub"
-required = true
+default = true
 
 ["git/config"]
 label = "Git config and ignore"
-links = [
-    "config/git/config",
-    "config/git/config-personal",
-    "config/git/ignore",
-]
+
+["git/config/main"]
+label = "Global Git config"
+links = ["config/git/config"]
+
+["git/config/personal"]
+label = "Personal Git identity"
+links = ["config/git/config-personal"]
+
+["git/config/ignore"]
+label = "Global Git ignore"
+links = ["config/git/ignore"]
 
 ["git/gh-config"]
+required = true
 label = "GitHub CLI config"
 links = ["config/gh/config.yml"]
 
 ["git/gh"]
+required = true
 label = "GitHub CLI"
 tools = ["gh"]
 
 ["git/lazygit"]
+required = true
 label = "lazygit"
 tools = ["lazygit"]
 
 ["git/delta"]
+required = true
 label = "delta"
 tools = ["delta"]
 
 ["git/git-lfs"]
+required = true
 label = "Git LFS"
 tools = ["git-lfs"]
 
 ["git/gh-dash"]
+required = true
 label = "gh-dash"
 tools = ["gh-dash"]
 

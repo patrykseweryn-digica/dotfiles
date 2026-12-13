@@ -77,15 +77,39 @@ for item in data["links"]:
 ' "$file"
 }
 
+# A machine may override any subset of the three Git links.
+git_variant_dir() (
+    local env_file dir
+    env_file="$(groups_env_file)"
+    unset DOTFILES_GIT_VARIANT
+    if [ -f "$env_file" ]; then
+        set +eu
+        # shellcheck disable=SC1090
+        . "$env_file" >/dev/null 2>&1 || exit 1
+    fi
+    [ -n "${DOTFILES_GIT_VARIANT:-}" ] || return 0
+    dir="config/git/variants/$DOTFILES_GIT_VARIANT"
+    if [[ ! "$DOTFILES_GIT_VARIANT" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] ||
+        [ -L "$DOTFILES_DIR/config/git/variants" ] || [ -L "$DOTFILES_DIR/$dir" ] ||
+        [ ! -d "$DOTFILES_DIR/$dir" ]; then
+        echo "[ERROR] Invalid or missing DOTFILES_GIT_VARIANT directory" >&2
+        return 1
+    fi
+    printf '%s\n' "$dir"
+)
+
 # Print source|target rows for active paths (mode selected), path|target
 # rows that inactive paths skip (mode skipped), or the install tree path of
 # each unselected link that still points into the checkout (mode installed).
 managed_link_rows() {
     local mode="${1:-selected}" current_platform path platform source target
-    local active state raw_rows
+    local active state raw_rows variant candidate linked
 
     current_platform="$(managed_link_platform)" || return 1
     paths_load || return 1
+    if [ "$mode" = selected ]; then
+        variant="$(git_variant_dir)" || return 1
+    fi
     raw_rows="$(_managed_links_read_json "$MANAGED_LINKS_FILE")" || return 1
 
     while IFS='|' read -r path platform source target; do
@@ -108,14 +132,23 @@ managed_link_rows() {
         [ "$state" != selected ] || active=true
         case "$mode:$active" in
         selected:true)
+            if [[ "$path" == git/config/* && -n "$variant" ]]; then
+                candidate="$variant/${source##*/}"
+                if [ -L "$DOTFILES_DIR/$candidate" ] ||
+                    { [ -e "$DOTFILES_DIR/$candidate" ] && [ ! -f "$DOTFILES_DIR/$candidate" ]; }; then
+                    echo "[ERROR] Expected a regular Git variant file: $candidate" >&2
+                    return 1
+                fi
+                [ ! -f "$DOTFILES_DIR/$candidate" ] || source="$candidate"
+            fi
             printf '%s|%s\n' "${DOTFILES_DIR}/${source}" "${HOME}/${target}"
             ;;
         skipped:false) printf '%s|%s\n' "$path" "$target" ;;
         installed:false)
-            if [ "$state" = not_selected ] &&
-                [ -L "${HOME}/${target}" ] &&
-                [ "$(readlink "${HOME}/${target}" 2>/dev/null)" = \
-                    "${DOTFILES_DIR}/${source}" ]; then
+            [ "$state" = not_selected ] && [ -L "${HOME}/${target}" ] || continue
+            linked="$(readlink "${HOME}/${target}")" || return 1
+            if [[ "$linked" == "$DOTFILES_DIR/$source" ||
+                ( "$path" == git/config/* && "$linked" == "$DOTFILES_DIR/config/git/variants/"*/"${source##*/}" ) ]]; then
                 printf '%s\n' "$path"
             fi
             ;;

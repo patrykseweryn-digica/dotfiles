@@ -16,3 +16,51 @@ run_tree() {
 run_tree check
 run_tree generate links --check
 run_tree generate brewfile --check
+
+# Exercise real planning and deployment without touching the user's checkout or HOME.
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
+export MANAGED_LINKS_FILE="$scratch/links.json"
+jq '{links: [.links[] | select(.target | startswith(".config/git/"))]}' \
+    "$DOTFILES_DIR/config/managed-links.json" >"$MANAGED_LINKS_FILE"
+# shellcheck source=install.sh
+source "$DOTFILES_DIR/install.sh"
+install_tree_ensure_python
+DOTFILES_DIR="$scratch/repo"
+repo_git="$DOTFILES_DIR/config/git"
+live="$HOME/.config/git"
+mkdir -p "$HOME/.config" "$repo_git/variants/laptop"
+touch "$repo_git"/{config,config-personal,ignore} "$repo_git/variants/laptop/ignore"
+printf '[user]\n\temail = template\n' >"$repo_git/config-work"
+ln -s "$repo_git" "$live"
+
+printf 'DOTFILES_GIT_VARIANT=../git\n' >"$DOTFILES_ENV_FILE"
+if update_managed_links 2>/dev/null; then exit 1; fi
+[ -L "$live" ]
+printf 'DOTFILES_SELECTION=work/identity,-git/config/personal\nWORK_EMAIL=test@example.org\nDOTFILES_GIT_VARIANT=laptop\n' >"$DOTFILES_ENV_FILE"
+update_managed_links
+work_identity_apply_git
+[ ! -L "$live" ]
+[ -d "$live" ]
+for saved in "$HOME"/.dotfiles-backup/git.*/git; do
+    [ "$(readlink "$saved")" = "$repo_git" ]
+done
+[ "$(readlink "$live/config")" = "$repo_git/config" ]
+[ "$(readlink "$live/ignore")" = "$repo_git/variants/laptop/ignore" ]
+[ ! -e "$live/config-personal" ]
+[ -f "$live/includes" ]
+[ ! -e "$repo_git/includes" ]
+grep -q template "$repo_git/config-work"
+grep -q test@example.org "$live/config-work"
+
+printf 'DOTFILES_SELECTION=-git/config,git/config/personal\n' >"$DOTFILES_ENV_FILE"
+[ "$(managed_link_rows installed)" = $'git/config/main\ngit/config/ignore' ]
+[ "$(managed_link_rows)" = "$repo_git/config-personal|$live/config-personal" ]
+printf 'DOTFILES_SELECTION=\n' >"$DOTFILES_ENV_FILE"
+update_managed_links
+for name in config config-personal ignore; do
+    [ "$(readlink "$live/$name")" = "$repo_git/$name" ]
+done
+if install_tree select --selection= --disable git/gh >/dev/null 2>&1; then exit 1; fi
+[ "$(install_tree select --selection= --disable git/config/ignore | tail -1)" = $'selection\t-git/config/ignore' ]

@@ -56,7 +56,7 @@ from install_tree.agent_filter import AGENT_FILTERS, run_agents
 # SELECTION RULES
 #   - Selecting a branch selects all its descendants, also future ones.
 #   - "-<path>" excludes a descendant of a selected branch.
-#   - The most specific path wins.
+#   - The most specific path wins. Defaults apply without an explicit choice.
 #   - Required nodes are always selected, cannot be excluded, and are never
 #     stored. A branch whose elements are all required counts as required.
 #   - An unknown path, or a path both selected and excluded, is an error.
@@ -117,6 +117,7 @@ def node_dict(node):
         "parent": parent,
         "label": node.label,
         "required": node.required,
+        "default": node.default,
         "branch": node.branch,
         "conditions": [condition.value for condition in node.conditions],
         "requires": list(node.requires),
@@ -380,7 +381,7 @@ def main():
     pick_mode.add_argument(
         "--first-install",
         action="store_true",
-        help="start with required nodes only for first-time install",
+        help="start with the default selection for first-time install",
     )
     pick_parser.add_argument("--env-file", default="the env file", help="for errors")
     agents_parser = commands.add_parser("agents", parents=[root])

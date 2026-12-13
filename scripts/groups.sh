@@ -127,7 +127,7 @@ groups_env_file() {
 # Read only the environment file, so every entry point uses one source, and
 # set SELECTION_ARGS for scripts/install-tree.py. When DOTFILES_SELECTION is
 # absent, SELECTION_MISSING=true marks a first install and non-install commands
-# resolve required nodes only. A file that cannot be sourced fails instead of
+# resolve the default selection. A file that cannot be sourced fails instead of
 # selecting anything.
 selection_read() {
     local env_file values is_set="" selection=""
@@ -558,7 +558,7 @@ selection_write() {
 
 # Choose the first-install selection when the env file omits DOTFILES_SELECTION.
 # On a TTY, open the picker (cancel exits 1 without writing); non-interactively,
-# write DOTFILES_SELECTION= (required nodes only).
+# write DOTFILES_SELECTION= (default selection).
 selection_first_install() {
     local env_file picked status=0
     env_file="$(groups_env_file)"
@@ -575,12 +575,12 @@ selection_first_install() {
             return "$status"
         fi
         selection_write "$picked" || return 1
-        echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
+        echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     else
         install_tree select --selection= "--env-file=${env_file}" >/dev/null ||
             return 1
         selection_write "" || return 1
-        echo "[INFO] Non-interactive first install: wrote DOTFILES_SELECTION= (required nodes only)"
+        echo "[INFO] Non-interactive first install: wrote DOTFILES_SELECTION= (default selection)"
     fi
 }
 
@@ -608,7 +608,7 @@ groups_change() {
         return 0
     fi
     selection_write "$DOTFILES_SELECTION_VALUE" || return 1
-    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
+    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     if [ "$command" = disable ]; then
         echo "[INFO] Installed elements of ${path} stay on this machine;" \
             "dotfiles no longer install or update them"
@@ -636,7 +636,7 @@ groups_pick() {
         return "$status"
     fi
     selection_write "$picked" || return 1
-    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
+    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     if [ "$command" = disable ]; then
         echo "[INFO] Installed elements stay on this machine;" \
             "dotfiles no longer install or update them"

@@ -31,19 +31,19 @@
       "target": "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
     },
     {
-      "path": "git/config",
+      "path": "git/config/main",
       "platform": "all",
       "source": "config/git/config",
       "target": ".config/git/config"
     },
     {
-      "path": "git/config",
+      "path": "git/config/personal",
       "platform": "all",
       "source": "config/git/config-personal",
       "target": ".config/git/config-personal"
     },
     {
-      "path": "git/config",
+      "path": "git/config/ignore",
       "platform": "all",
       "source": "config/git/ignore",
       "target": ".config/git/ignore"

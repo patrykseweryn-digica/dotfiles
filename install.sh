@@ -262,13 +262,33 @@ install_git_hooks() {
     prek --cd "$DOTFILES_DIR" install -c .pre-commit-config.yaml
 }
 
+# The retired directory link would redirect variant and work writes into Git.
+prepare_git_config_dir() {
+    local dir="$HOME/.config/git" backup
+    [ -L "$dir" ] || return 0
+    path_active git/config || path_active work/identity || return 0
+    if [ ! "$dir" -ef "$DOTFILES_DIR/config/git" ]; then
+        echo "[ERROR] Refusing to replace unrelated directory link: $dir" >&2
+        return 1
+    fi
+    mkdir -p "$HOME/.dotfiles-backup" || return 1
+    backup="$(mktemp -d "$HOME/.dotfiles-backup/git.XXXXXX")" || return 1
+    mv "$dir" "$backup/git" || return 1
+    if ! mkdir "$dir"; then
+        mv "$backup/git" "$dir"
+        return 1
+    fi
+    echo "[INFO] Moved old Git directory link to $backup/git"
+}
+
 update_managed_links() {
     local rows source_path target_path
 
     ensure_install_dirs
     rows="$(managed_link_rows)" || return 1
+    prepare_git_config_dir || return 1
     while IFS='|' read -r source_path target_path; do
-        deploy_symlink_target "$source_path" "$target_path"
+        deploy_symlink_target "$source_path" "$target_path" || return 1
     done <<<"$rows"
 }
 
@@ -330,7 +350,7 @@ setup_dotfiles() {
     if path_active agents/config/summarize; then
         mkdir -p "${HOME}/.summarize"
     fi
-    update_managed_links
+    update_managed_links || return 1
     work_identity_apply_git || return 1
     configure_mise_env_profile || return 1
     configure_ssh_auto_zsh || return 1
@@ -404,7 +424,7 @@ main() {
     echo "[INFO] Starting dotfiles installation..."
     echo "[INFO] Sudo available: ${HAS_SUDO}"
     echo "[INFO] Install directory: ${INSTALL_DIR}"
-    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-required nodes only}"
+    echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     RUN_STEP_RESULTS=()
 
     # Install tools. Required steps abort; optional failures are summarized.

@@ -113,7 +113,7 @@ _DERIVED = {
     "plugins": ("plugin", "plugin", "marketplace"),
     "mcp": ("mcp", "MCP server", None),
 }
-_KEYS = {"label": str, "required": bool, "derive": str, "empty": bool}
+_KEYS = {"label": str, "required": bool, "default": bool, "derive": str, "empty": bool}
 _KEYS.update(dict.fromkeys(_LISTS, list))
 _SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
@@ -123,6 +123,7 @@ class _RawNode(TypedDict):
     parent: str | None
     label: str
     required: bool
+    default: bool
     branch: bool
     conditions: list[str]
     requires: list[str]
@@ -182,6 +183,7 @@ def _make_node(path: str, label: str, **fields: object) -> _RawNode:
         parent=parent,
         label=label,
         required=cast(bool, fields.pop("required", False)),
+        default=cast(bool, fields.pop("default", False)),
         branch=cast(bool, fields.pop("empty", False))
         or fields.get("derive") is not None,
         conditions=cast(list[str], fields.pop("conditions", [])),
@@ -439,6 +441,7 @@ def _typed_node(node: _RawNode) -> InstallNode:
         path=InstallPath(node["path"]),
         label=node["label"],
         required=node["required"],
+        default=node["default"],
         branch=node["branch"],
         conditions=tuple(Condition(value) for value in node["conditions"]),
         requires=tuple(InstallPath(value) for value in node["requires"]),

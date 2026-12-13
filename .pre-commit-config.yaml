@@ -45,7 +45,8 @@ repos:
           (?x)^(?:Brewfile|config/(?:install-tree\.toml|linux-apps\.json|
           managed-links\.json)|\.agents/(?:mcp-servers|plugin-manifest|
           skill-lock|tool-versions)\.json|scripts/install_tree/.+\.py|
-          scripts/(?:check-install-tree\.sh|install-tree\.py))$
+          install\.sh|scripts/(?:(?:check-install-tree|managed-links|groups|
+          work-identity)\.sh|install-tree\.py))$
         types: []
         name: Install tree and generated artifacts check
         description: >-
