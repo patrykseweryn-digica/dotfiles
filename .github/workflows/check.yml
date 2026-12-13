@@ -30,6 +30,14 @@ jobs:
           curl -LsSf https://astral.sh/uv/0.13.13/install.sh \
             | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
           uv tool install 'prek==0.6.1'
+      - name: Check menus in a pseudo-terminal
+        run: |
+          mkdir "$RUNNER_TEMP/without-just"
+          ln -s /usr/bin/{bash,dirname} "$RUNNER_TEMP/without-just/"
+          PATH="$RUNNER_TEMP/without-just" /usr/bin/make help |
+            grep 'make configure'
+          uv tool install 'rust-just==1.59.0'
+          python3 scripts/check-menu.py
       - name: Run repository checks
         env:
           # pi-config-check runs npm ci (~230 MB) when node_modules is absent.

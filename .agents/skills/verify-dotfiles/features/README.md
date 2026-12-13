@@ -13,8 +13,10 @@ hooks (`check-json`, `check-toml`, `check-yaml`, `check-symlinks`,
 - [Machine check](machine.md): live drift, safe diagnostics and read-only checks.
 - [Install groups](groups.md): install tree declaration, resolver, and picker.
 - [Commit hooks](hooks.md): staged-file selection and full-suite coverage.
-- Command menu: run `just` and `make` on an 80-column terminal, with
-  `NO_COLOR=1`, piped, and `PATH=/usr/bin:/bin make help` without `just`.
+- Command menu: run `python3 scripts/check-menu.py` with Python 3.11+,
+  just and GNU Make. It tests both menus and configure in a temporary
+  home at 80×24, with NO_COLOR and in a small terminal. Also check
+  `PATH=/usr/bin:/bin make help` without just.
 - Architecture map: run `just architecture` or `make architecture`. Then run
   `prek run architecture-map --all-files` to check both generated files.
 
