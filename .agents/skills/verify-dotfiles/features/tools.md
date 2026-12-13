@@ -39,10 +39,10 @@ developer releases without editing that inventory.
 
 ## Verification
 
-- **Live report.** Run `./scripts/agent-tools.sh outdated`; capture the exit
-  code. This queries npm metadata but does not install tools. It omits current
-  tools and reports only drift or missing commands. Claude native releases
-  use npm metadata; other native updater versions remain unchecked.
+- **Live report.** Run `./scripts/agent-tools.sh outdated`. Record the exit
+  code and inspect the rows. The report can exit 0 even when tools are
+  missing or outdated. It queries npm without installing tools. This includes
+  native Claude releases, but not versions from other native updaters.
   One bounded message reports that limitation.
 - **Offline plan.** Run `just status` to check installed tools against the
   inventory without network access.

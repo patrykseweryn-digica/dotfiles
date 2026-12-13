@@ -7,17 +7,19 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 - `setup` creates links and invokes the agent adapters of active harnesses
   ([groups](groups.md) `harnesses`).
 - `sync` applies repository config and detects drift on a second read.
-- `update` plans local state and stops before any change when a row needs
-  `EXPORT` or reports a blocking failure. Otherwise it applies MCP and
-  settings, link, shell and hook categories, and checks the final state.
+- `sync` and `upgrade` fast-forward the checkout before `update` plans local
+  changes. An `EXPORT` row or a blocking failure stops local application
+  without undoing the pull. Otherwise `update` applies MCP, settings, links,
+  shell and hook changes, then checks the final state.
 - `export` prepares settings, MCP, skills, plugins, and recognized tools in one
   transaction. `export skills` lets the user select global skill additions,
   removals, and source changes without changing installed skills.
 - `portable-shell` starts Zsh on simulated macOS/Linux layouts.
 - `groups` limits install, sync, upgrade, and status to active install tree
   paths ([groups](groups.md)). First `just install` without
-  `DOTFILES_SELECTION` opens the picker on a TTY (aborting with exit 1 and
-  no write on cancel) or writes `DOTFILES_SELECTION=` non-interactively.
+  `DOTFILES_SELECTION` opens the picker on a TTY or writes
+  `DOTFILES_SELECTION=` non-interactively. Cancelling exits 1 without saving
+  a selection. Install can create `.env` and bootstrap `uv` before the picker.
 - `apps` installs selected GUI applications via filtered `Brewfile` on
   macOS and `apt-get`/`snap` on screened Linux with `sudo` (`scripts/apps.sh`).
 
@@ -28,6 +30,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   The checkout must be clean.
 - `just upgrade` for the same pull plus upstream tool, skill, and plugin
   updates.
+- `just update` applies local state without pulling the checkout. This
+  private recipe does not appear in the menu.
 - `just export` for one confirmed portable export into a clean checkout.
 - `just export skills` for a searchable list of global skill changes.
 - With GNU Make, use `make install`, `make sync`, `make upgrade`,
