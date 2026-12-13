@@ -45,10 +45,53 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 - **Link backups.** Run `bash scripts/check-install-tree.sh`. A replacement
   reports both paths, never file contents, even in the verbose sync log.
   A failed backup leaves the original intact.
+- **Export transaction.** Check [export rollback](#export-rollback) for both
+  export commands. The `skills-check` hook also runs this check.
 - **Skill export and sync.** Run `bash scripts/check-skills.sh` to verify local
   changes, pending repository updates, and Rex preservation in a temporary home.
 - **Upstream skills preflight.** Run `./sync-agents.sh skills-preflight` to
   validate `.agents/skill-lock.json` against current upstream repositories.
+
+### Export rollback
+
+If one write fails and recovery works, every target must retain its original
+bytes or remain absent. A partial export can mix old and new settings.
+
+Run `bash scripts/check-export.sh` from the checkout (tested with Bash 3.2.57).
+It calls the real Bash functions in a temporary directory, not a model.
+Expect 189 passing cases:
+
+- For 1-3 targets, try every combination of existing and missing files.
+  For 4-7, use existing files only. Seven is the full export plan.
+- For each layout, check a successful write, then fail each `mkdir` or `cp`
+  once in execution order. Failed copies leave partial bytes.
+- In two more cases, fail the third target's directory creation or copy,
+  then fail the first restore. Check the warning, target, retained backup
+  and remaining files after staging cleanup.
+- Assume distinct regular files and no concurrent writers. The check does
+  not cover crashes, metadata, candidate generation or all recovery failures.
+
+Compare the covered code with the last verified commit:
+
+```bash
+base=64df2168e38e50185eed33169a682d9a35b70582
+git diff "$base" -- scripts/agents/export.sh scripts/agents/skills.sh
+```
+
+- `scripts/agents/export.sh`: check the target list in `cmd_export` and
+  the writes in `apply_export_candidates` and `rollback_export_targets`.
+- `scripts/agents/skills.sh`: `cmd_export_skills` passes one lock file
+  to the same transaction.
+
+On failure, read the target count, presence mask (bit 0 is target 0),
+failed call and mismatched file. Check whether the call still represents
+a real write. If the sequence changed intentionally, update the injection
+points and bounds. If a target differs after recovery, report the sequence
+as a bug. Do not relax the assertion.
+
+In a scratch checkout, remove the rollback call after a failed candidate
+copy. The check must fail. Restore the call and rerun. Advance the sync
+commit only after checking that the harness still matches the code.
 
 ## Gotchas
 

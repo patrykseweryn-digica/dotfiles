@@ -58,10 +58,13 @@ repos:
         include_deleted: true
         priority: 0
       - id: skills-check
-        name: Skill export and sync
-        entry: bash scripts/check-skills.sh
+        name: Skill sync and export transactions
+        entry: >-
+          bash -c 'bash scripts/check-skills.sh && bash scripts/check-export.sh'
         language: system
-        files: '^scripts/(agents/skills(-stage)?|check-skills)\.sh$'
+        files: >-
+          (?x)^scripts/(agents/(skills(-stage)?|export)|
+          check-(skills|export))\.sh$
         pass_filenames: false
         priority: 0
       - id: pi-config-check

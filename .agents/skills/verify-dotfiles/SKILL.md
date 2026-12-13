@@ -1,6 +1,6 @@
 ---
 name: verify-dotfiles
-description: Verify dotfiles CLI setup, latest tool updates and live machine drift on macOS or Linux before applying configuration or committing changes.
+description: Verify dotfiles CLI setup, export rollback, tool updates and machine drift on macOS or Linux before applying configuration or committing changes.
 ---
 
 # Verify dotfiles
@@ -79,5 +79,6 @@ kill processes by name or remove live configuration to make a check pass.
 
 ## Helpers
 
-No new helper. Use the repository's existing checks from the feature map.
-Keep the map current when behavior changes.
+For export writes or rollback changes, run `bash scripts/check-export.sh`.
+Follow [export rollback](features/setup.md#export-rollback) to check coverage
+and interpret failures. Keep the map current when behavior changes.

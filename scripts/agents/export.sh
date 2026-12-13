@@ -117,42 +117,53 @@ require_clean_export_checkout() {
 }
 
 rollback_export_targets() {
-    local backup_root="$1" failed=false index target
-    for index in "${!EXPORT_TARGETS[@]}"; do
+    local backup_root="$1" last="$2" failed=false index target backup
+    for ((index = 0; index <= last; index++)); do
         target="${EXPORT_TARGETS[$index]}"
-        if [ -f "${backup_root}/${index}" ]; then
-            cp -p "${backup_root}/${index}" "$target" || failed=true
+        backup="${backup_root}/${index}"
+        if [ -f "$backup" ]; then
+            cp -p "$backup" "$target" || {
+                echo "[ERROR] Cannot restore $target from $backup" >&2
+                failed=true
+            }
         else
-            rm -f "$target" || failed=true
+            rm -f "$target" || {
+                echo "[ERROR] Cannot remove new export target: $target" >&2
+                failed=true
+            }
         fi
     done
     [ "$failed" = false ]
 }
 
 apply_export_candidates() {
-    local root="$1"
-    local backup_root="${root}/backups"
-    local index target candidate
-    mkdir -p "$backup_root" || return 1
+    # Both callers delete the staging directory even when recovery fails.
+    local backup_root="${1}.backups"
+    local index target candidate last=-1
+    mkdir -m 700 "$backup_root" || return 1
     for index in "${!EXPORT_TARGETS[@]}"; do
         target="${EXPORT_TARGETS[$index]}"
-        [ ! -e "$target" ] || cp -a "$target" "${backup_root}/${index}" ||
+        if [ -e "$target" ] && ! cp -a "$target" "${backup_root}/${index}"; then
+            rm -rf "$backup_root"
             return 1
+        fi
     done
     for index in "${!EXPORT_TARGETS[@]}"; do
         target="${EXPORT_TARGETS[$index]}"
         candidate="${EXPORT_CANDIDATES[$index]}"
-        mkdir -p "$(dirname "$target")" || {
-            rollback_export_targets "$backup_root" || true
-            return 1
-        }
-        if ! cp "$candidate" "$target"; then
-            echo "[ERROR] Export apply failed; rolling back checkout" >&2
-            rollback_export_targets "$backup_root" ||
-                echo "[ERROR] Export rollback incomplete" >&2
-            return 1
+        if mkdir -p "$(dirname "$target")"; then
+            last=$index
+            cp "$candidate" "$target" && continue
         fi
+        echo "[ERROR] Export apply failed; rolling back checkout" >&2
+        if rollback_export_targets "$backup_root" "$last"; then
+            rm -rf "$backup_root"
+        else
+            echo "[ERROR] Export rollback incomplete; backups retained at $backup_root" >&2
+        fi
+        return 1
     done
+    rm -rf "$backup_root"
 }
 
 cmd_export() {

@@ -189,6 +189,10 @@ additions enter the repository only through `export`.
   with `Tab` or all matches with `Ctrl+A`, review with `Enter`, or cancel with
   `Esc`. Unmarked skills keep their repository entries.
 
+If rollback fails, export lists the affected files and keeps the backups
+in a temporary directory. Recover the files from the printed paths before
+the system clears temporary files.
+
 Both export modes compare local skills with the last successful sync.
 They preserve pending repository changes. A missing skill is a removal
 only if this machine previously applied the same entry. Without a recorded
