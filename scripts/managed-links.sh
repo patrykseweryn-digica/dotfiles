@@ -47,8 +47,6 @@ link_file() {
         if [ ! -L "$target_path" ] && [ -f "$target_path" ] && [ -f "$source_path" ] &&
             ! diff -q "$source_path" "$target_path" >/dev/null 2>&1; then
             echo "[WARN] $target_path differs from dotfiles source. Backed up to $backup_path"
-            echo "[WARN] Diff (source vs target):"
-            diff -u "$source_path" "$target_path" | head -n 20 || true
         else
             _link_file_log_info "Backed up $target_path to $backup_path"
         fi

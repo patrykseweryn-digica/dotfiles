@@ -35,6 +35,9 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 ## Verification
 
+- **Link backups.** Run `bash scripts/check-install-tree.sh`. A replacement
+  reports both paths, never file contents, even in the verbose sync log.
+  A failed backup leaves the original intact.
 - **Skill export and sync.** Run `bash scripts/check-skills.sh` to verify local
   changes, pending repository updates, and Rex preservation in a temporary home.
 - **Upstream skills preflight.** Run `./sync-agents.sh skills-preflight` to

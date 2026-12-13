@@ -52,12 +52,34 @@ jq '{links: [.links[] | select(.target | startswith(".config/git/"))]}' \
 # shellcheck source=install.sh
 source "$DOTFILES_DIR/install.sh"
 install_tree_ensure_python
+# shellcheck source=scripts/operation.sh
+source "$DOTFILES_DIR/scripts/operation.sh"
+# shellcheck source=scripts/sync-report.sh
+source "$DOTFILES_DIR/scripts/sync-report.sh"
 DOTFILES_DIR="$scratch/repo"
 repo_git="$DOTFILES_DIR/config/git"
 live="$HOME/.config/git"
 mkdir -p "$HOME/.config" "$repo_git/variants/laptop"
 touch "$repo_git"/{config,config-personal,ignore} "$repo_git/variants/laptop/ignore"
 printf '[user]\n\temail = template\n' >"$repo_git/config-work"
+# A failed backup must leave the original intact. Never log either file.
+printf 'local-marker-203\n' >"$scratch/original"
+printf 'repo-marker-203\n' >"$scratch/source"
+cp "$scratch/original" "$HOME/example"
+if (cp() { return 1; }; link_file "$scratch/source" "$HOME/example"); then exit 1; fi
+cmp "$scratch/original" "$HOME/example"
+export DOTFILES_OPERATION_LOG="$scratch/operations"
+deploy_symlink_target "$scratch/source" "$HOME/example" >"$scratch/out" 2>"$scratch/err"
+DOTFILES_VERBOSE=1 process_phase_output links 0 0 "$scratch/out" "$scratch/warnings" \
+    >"$scratch/verbose" 2>>"$scratch/err"
+if grep -Eq '(local|repo)-marker-203' "$scratch"/{out,err,verbose,warnings,operations}; then exit 1; fi
+[ "$(readlink "$HOME/example")" = "$scratch/source" ]
+for saved in "$HOME"/.dotfiles-backup/example.*/example; do
+    cmp "$scratch/original" "$saved"
+    grep -F "$HOME/example" "$scratch/out" | grep -Fq "$saved"
+    grep -Fq "$saved" "$DOTFILES_OPERATION_LOG"
+done
+
 ln -s "$repo_git" "$live"
 
 printf 'DOTFILES_GIT_VARIANT=../git\n' >"$DOTFILES_ENV_FILE"
