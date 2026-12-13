@@ -168,6 +168,9 @@
     "ui-ux-pro-max": {
       "claude": "ui-ux-pro-max@ui-ux-pro-max-skill"
     },
+    "video-tool": {
+      "codex": "plugin_connector_1p_d3fcf9f3f67c81918a46a9873c8145e2"
+    },
     "visualize": {
       "codex": "plugin_connector_1p_e27075fa9af48191968b90b68ab08ba3"
     },

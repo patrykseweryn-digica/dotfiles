@@ -629,7 +629,7 @@
           "kunchenguid/kun": 1,
           "kunchenguid/no-mistakes": 1,
           "kunchenguid/vision": 1,
-          "mattpocock/skills": 27,
+          "mattpocock/skills": 28,
           "mlflow/skills": 7,
           "mvanhorn/last30days-skill": 1,
           "p-severin/skills": 15,
@@ -639,7 +639,7 @@
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 176,
+        "skill_count": 177,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",
@@ -656,7 +656,7 @@
         ],
         "plugins_by_harness": {
           "claude": 24,
-          "codex": 14
+          "codex": 15
         }
       }
     },
