@@ -46,7 +46,7 @@ repos:
           managed-links\.json)|\.agents/(?:mcp-servers|plugin-manifest|
           skill-lock|tool-versions)\.json|scripts/install_tree/.+\.py|
           install\.sh|scripts/(?:(?:check-cli|check-install-tree|checkout|sync-local|agents/export|
-          managed-links|groups|menu|doctor|
+          managed-links|groups|menu|doctor|state-plan|
           work-identity)\.sh|install-tree\.py))$
         types: []
         name: Install tree and generated artifacts check

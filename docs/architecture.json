@@ -194,6 +194,10 @@
     },
     {
       "from": "scripts/sync-local.sh",
+      "to": "scripts/managed-links.sh"
+    },
+    {
+      "from": "scripts/sync-local.sh",
       "to": "scripts/operation.sh"
     },
     {

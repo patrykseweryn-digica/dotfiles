@@ -85,6 +85,14 @@ if [ -n "$worktree_state" ]; then
     exit 1
 fi
 
+# Check before fetching. The state plan checks again after fast-forward.
+# shellcheck source=scripts/managed-links.sh
+source "${default_dotfiles_dir}/scripts/managed-links.sh"
+if ! check_link_worktrees; then
+    print_sync_fail
+    exit 1
+fi
+
 # Only the network fetch is bounded; a fast-forward is never interrupted.
 operation_ui_phase "Fetching upstream"
 phase_started=$SECONDS

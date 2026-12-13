@@ -8,7 +8,7 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   ([groups](groups.md) `harnesses`).
 - `sync` applies repository config and detects drift on a second read.
 - `update` plans local state and stops before any change when a row needs
-  `EXPORT`. Otherwise it applies managed MCP state plus independent
+  `EXPORT` or reports a blocking failure. Otherwise it applies MCP and
   settings, link, shell and hook categories, and checks the final state.
 - `export` prepares settings, MCP, skills, plugins, and recognized tools in one
   transaction. `export skills` lets the user select global skill additions,
@@ -48,5 +48,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 ## Gotchas
 
+- If a selected link belongs to another worktree, run install, sync or
+  upgrade from the directory in the error. Sync and upgrade stop before
+  fetching. See [Link ownership](machine.md#verification).
 - `just install`, `just sync`, and `just upgrade` can replace local
   preferences and skills. Back up and review before live application.

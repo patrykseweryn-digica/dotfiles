@@ -10,7 +10,8 @@ developer releases without editing that inventory.
 - `plan` checks every platform-applicable inventory entry offline.
   `core-tools.sh plan` and `agent-tools.sh plan` each check their own
   scope; `state-plan.sh tools` joins them.
-- `install` provisions portable core tools through mise and just through uv.
+- `install` provisions portable core tools through mise. Make skips just.
+  Other runners install just through uv when selected.
 - `update` resolves current stable releases and preserves explicit release pins.
   When `dev/runtimes/node` is not active, `upgrade` skips Node and agent
   tools in one `SKIP` row.

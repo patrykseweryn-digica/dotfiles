@@ -154,6 +154,26 @@ managed_link_rows() {
     done <<<"$raw_rows"
 }
 
+# Match the same selected source in a sibling worktree, not just its prefix.
+check_link_worktrees() {
+    local trees line owner rows="${1:-}" source target
+    [ -e "$DOTFILES_DIR/.git" ] || return 0
+    trees="$(git -C "$DOTFILES_DIR" worktree list --porcelain)" || return 1
+    while IFS= read -r line; do
+        [[ "$line" == "worktree "* ]] || continue
+        owner="${line#worktree }"
+        [ -e "$owner/.git" ] && [ ! "$owner" -ef "$DOTFILES_DIR" ] || continue
+        [ -n "$rows" ] || rows="$(managed_link_rows selected)" || return 1
+        while IFS='|' read -r source target; do
+            [ -L "$target" ] && [ -e "$target" ] || continue
+            if [ "$target" -ef "$owner/${source#"$DOTFILES_DIR"/}" ]; then
+                echo "Managed link $target belongs to another worktree. Run from: $owner" >&2
+                return 1
+            fi
+        done <<<"$rows"
+    done <<<"$trees"
+}
+
 # Print darwin or linux for the link rows of this machine.
 managed_link_platform() {
     case "${DOTFILES_PLATFORM:-${OS:-$(uname -s)}}" in

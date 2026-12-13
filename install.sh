@@ -418,6 +418,7 @@ main() {
     trap 'paths_cleanup_shared_cache' EXIT
     paths_load || return 1
     groups_export_cache
+    check_link_worktrees || return 1
     work_identity_require_email || return 1
     ensure_install_dirs
     setup_repo_git

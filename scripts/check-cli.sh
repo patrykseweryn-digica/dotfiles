@@ -24,7 +24,10 @@ install_node() { :; }
 activate_node() { :; }
 install_developer_tools() { :; }
 install_tmux_plugins() { :; }
-setup_dotfiles() { echo "Reached setup"; }
+setup_dotfiles() {
+    echo "Reached setup"
+    if [ -n "${TEST_LINKS:-}" ]; then update_managed_links; fi
+}
 main "$@"
 EOF
 chmod +x install.sh
@@ -34,13 +37,13 @@ for runner in make just; do
     command -v "$runner" >/dev/null || continue
     output="$("$runner" install)"
     [[ "$output" == *"Installation complete!"* ]]
-    [[ "$output" == *"needs a screen"* && "$output" == *"requires dev/hooks/prek"* ]]
+    [[ "$output" == *"needs a screen"* && "$output" == *"requires dev/hooks/prek"* ]] || exit 1
     if output="$(TOOLS_EXIT=42 "$runner" install 2>&1)"; then exit 1; fi
-    [[ "$output" == *"Reached setup"* && "$output" == *"failed: CLI tools"* ]]
-    [[ "$output" == *"Installation incomplete"* && "$output" != *"Installation complete!"* ]]
+    [[ "$output" == *"Reached setup"* && "$output" == *"failed: CLI tools"* ]] || exit 1
+    [[ "$output" == *"Installation incomplete"* && "$output" != *"Installation complete!"* ]] || exit 1
     if output="$(JQ_EXIT=43 "$runner" install 2>&1)"; then exit 1; fi
-    [[ "$output" == *"failed: jq"* && "$output" != *"Running optional step"* ]]
-    [[ "$output" != *"Reached setup"* && "$output" != *"Installation complete!"* ]]
+    [[ "$output" == *"failed: jq"* && "$output" != *"Running optional step"* ]] || exit 1
+    [[ "$output" != *"Reached setup"* && "$output" != *"Installation complete!"* ]] || exit 1
 done
 
 # Exercise the real entry points against a separate, offline Git checkout.
@@ -61,17 +64,17 @@ check_status() {
 }
 printf 'PASS\ttools\tnone\tOK\nSKIP\tapps\tnone\tLinux only\n' >"$scratch/rows"
 summary="$(check_status)"
-[[ "$summary" == *"No action needed"* && "$summary" != *"[PASS]"* && "$summary" != *"[SKIP]"* ]]
+[[ "$summary" == *"No action needed"* && "$summary" != *"[PASS]"* && "$summary" != *"[SKIP]"* ]] || exit 1
 details="$(check_status --verbose)"
-[[ "$details" == *"[PASS] tools:"* && "$details" == *"[SKIP] apps:"* ]]
+[[ "$details" == *"[PASS] tools:"* && "$details" == *"[SKIP] apps:"* ]] || exit 1
 printf 'UPDATE\tshell\tupdate\tDrift\n' >>"$scratch/rows"
 [[ "$(check_status)" == *"Next: make sync"* ]]
 printf 'EXPORT\tplugins\texport\tNew plugin\n' >>"$scratch/rows"
 summary="$(check_status)"
-[[ "$summary" == *"Next: make export"* && "$summary" != *"make sync"* ]]
+[[ "$summary" == *"Next: make export"* && "$summary" != *"make sync"* ]] || exit 1
 printf 'FAIL\twork\tnone\tMissing setting\n' >>"$scratch/rows"
 if summary="$(check_status)"; then exit 1; fi
-[[ "$summary" == *"[FAIL] work:"* && "$summary" != *"Next: make export"* ]]
+[[ "$summary" == *"[FAIL] work:"* && "$summary" != *"Next: make export"* ]] || exit 1
 
 printf 'UPDATE\tshell\tupdate\tDrift\n' >"$scratch/rows"
 for state in unstaged staged untracked; do
@@ -91,11 +94,11 @@ for state in unstaged staged untracked; do
     for runner in make just; do
         command -v "$runner" >/dev/null || continue
         summary="$("$runner" status)"
-        [[ "$summary" == *"Drift"* && "$summary" == *"Next: git status"* ]]
+        [[ "$summary" == *"Drift"* && "$summary" == *"Next: git status"* ]] || exit 1
         [[ "$summary" != *"Next: $runner sync"* ]]
         for action in sync upgrade export; do
             if output="$("$runner" "$action" </dev/null 2>&1)"; then exit 1; fi
-            [[ "$output" == *"git status"* && "$output" == *"commit"* && "$output" == *"stash"* ]]
+            [[ "$output" == *"git status"* && "$output" == *"commit"* && "$output" == *"stash"* ]] || exit 1
             [[ "$output" != *"or export"* ]]
         done
     done
@@ -108,3 +111,51 @@ printf 'EXPORT\tplugins\texport\tNew plugin\n' >>"$scratch/rows"
 [[ "$(check_status)" == *"Next: git status"* ]]
 printf 'PASS\ttools\tnone\tOK\n' >"$scratch/rows"
 [[ "$(check_status)" == *"No action needed"* ]]
+
+# Use the stubbed installer but real link deployment and state planning.
+unset DOTFILES_DIR STATE_PLAN
+cd "$scratch/repo"
+owner="$(pwd -P)"
+other="$scratch/second worktree"
+ln -s "$root"/scripts/{doctor,checkout,state-plan,sync-local,sync-report,operation}.sh scripts/
+mkdir bootstrap.d
+ln -s "$root/bootstrap.d/02-zsh.sh" bootstrap.d/
+mkdir -p config/git "$HOME/.config/git"
+touch .zshrc config/git/ignore
+git init -q
+git add .
+git -c user.name=test -c user.email=test@example.org commit -qm base
+git worktree add -q --detach "$other"
+export TEST_LINKS=1 MANAGED_LINKS_FILE="$scratch/links.json"
+jq '{links: [.links[] | select(.target == ".zshrc" or .target == ".config/git/ignore")]}' \
+    "$root/config/managed-links.json" >"$MANAGED_LINKS_FILE"
+export SYNC_AGENTS=/usr/bin/true AGENT_TOOLS=/usr/bin/true CORE_TOOLS=/usr/bin/true
+export GUI_APPS=/usr/bin/true NODE_CHECK=/dev/null
+cd "$other"
+for runner in make just; do
+    command -v "$runner" >/dev/null || continue
+    printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=git/config/ignore\n' >"$DOTFILES_ENV_FILE"
+    ln -s "$owner/config/git/ignore" "$HOME/.config/git/ignore"
+    ln -s "$owner/missing" "$HOME/.zshrc"
+    for action in status sync upgrade install enable; do
+        args=("$action")
+        if [ "$action" = enable ]; then
+            printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=-git/config/ignore\n' >"$DOTFILES_ENV_FILE"
+            if [ "$runner" = make ]; then args+=(path=git/config/ignore); else args+=(git/config/ignore); fi
+        fi
+        if output="$("$runner" "${args[@]}" </dev/null 2>&1)"; then exit 1; fi
+        [[ "$output" == *"belongs to another worktree"* && "$output" == *"$owner"* ]] || exit 1
+        [[ "$output" != *"Next: $runner sync"* && "$output" != *"Reached setup"* ]] || exit 1
+        [ "$(readlink "$HOME/.config/git/ignore")" = "$owner/config/git/ignore" ]
+        [ "$(readlink "$HOME/.zshrc")" = "$owner/missing" ]
+    done
+    [ ! -e "$(git rev-parse --git-path FETCH_HEAD)" ]
+    rm "$HOME/.config/git/ignore"
+    if output="$("$runner" status 2>&1)"; then exit 1; fi
+    [[ "$output" == *"missing or broken"* && "$output" == *"Next: $runner sync"* ]] || exit 1
+    "$runner" install >/dev/null
+    [ "$HOME/.zshrc" -ef .zshrc ] && [ "$HOME/.config/git/ignore" -ef config/git/ignore ] || exit 1
+    output="$("$runner" status)"
+    [[ "$output" != *"[FAIL] links"* ]] || exit 1
+    rm "$HOME/.config/git/ignore" "$HOME/.zshrc"
+done
