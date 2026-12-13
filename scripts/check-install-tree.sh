@@ -16,6 +16,7 @@ run_tree() {
 run_tree check
 run_tree generate links --check
 run_tree generate brewfile --check
+env -i PATH="$PATH" bash "$DOTFILES_DIR/scripts/check-cli.sh"
 
 # Exercise real planning and deployment without touching the user's checkout or HOME.
 scratch="$(mktemp -d)"

@@ -35,6 +35,9 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 
 ## Verification
 
+- **Installation results.** Run `bash scripts/check-cli.sh` with Make and
+  just installed. Optional failures allow later steps but fail the command.
+  Required failures stop immediately. Skipped steps do not count as failures.
 - **Link backups.** Run `bash scripts/check-install-tree.sh`. A replacement
   reports both paths, never file contents, even in the verbose sync log.
   A failed backup leaves the original intact.

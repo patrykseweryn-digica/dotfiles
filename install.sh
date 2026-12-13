@@ -221,6 +221,7 @@ run_optional_step() {
         record_step_result "$label" "ok"
     else
         record_step_result "$label" "failed"
+        OPTIONAL_STEP_FAILED=true
         echo "[WARN] Optional step failed: ${label}"
     fi
 
@@ -426,6 +427,7 @@ main() {
     echo "[INFO] Install directory: ${INSTALL_DIR}"
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     RUN_STEP_RESULTS=()
+    OPTIONAL_STEP_FAILED=false
 
     # Install tools. Required steps abort; optional failures are summarized.
     run_path_step cli/utils/jq required "jq" ensure_jq
@@ -481,6 +483,10 @@ main() {
     fi
 
     print_step_summary
+    if [ "$OPTIONAL_STEP_FAILED" = true ]; then
+        echo "[ERROR] Installation incomplete. Review the failed steps above." >&2
+        return 1
+    fi
     echo "[INFO] Installation complete!"
     if [ -n "${ZSH_VERSION:-}" ]; then
         echo "[INFO] Please restart your shell or run: source ~/.zshrc"
