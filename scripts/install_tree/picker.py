@@ -3,6 +3,7 @@
 import curses
 import os
 import sys
+from contextlib import suppress
 from dataclasses import dataclass
 
 from .resolver import (
@@ -34,8 +35,7 @@ CONDITION_TEXT: dict[Condition, str] = {
 }
 
 HELP_BAR = (
-    "Arrows: move  Right/Left: expand/collapse  Space: toggle  "
-    "Enter: save  q: cancel"
+    "↑↓ Move   ←→ Expand/collapse   Space Toggle   Enter {action}   Esc Cancel"
 )
 
 
@@ -60,7 +60,10 @@ class PickerState:
         tree: InstallTree,
         initial: Selection,
         facts: MachineFacts,
+        *,
+        review: bool = False,
     ) -> None:
+        self.review = review
         self.tree = tree
         self.facts = facts
         self.selection = initial
@@ -317,10 +320,8 @@ def _safe_addnstr(
 ) -> None:
     if width <= 0 or y < 0 or x < 0:
         return
-    try:
+    with suppress(curses.error):
         stdscr.addnstr(y, x, text, width, attr)
-    except curses.error:
-        pass
 
 
 def _init_colors() -> dict[str, int]:
@@ -334,7 +335,11 @@ def _init_colors() -> dict[str, int]:
         "cursor": curses.A_REVERSE,
         "status": curses.A_BOLD,
     }
-    if os.environ.get("NO_COLOR") or not curses.has_colors():
+    if (
+        os.environ.get("NO_COLOR")
+        or os.environ.get("JUST_COLOR") == "never"
+        or not curses.has_colors()
+    ):
         return palette
     try:
         curses.start_color()
@@ -363,7 +368,8 @@ def _draw(
 
     _safe_addnstr(stdscr, 0, 0, state.header_text(), max_cols, palette["header"])
     if height > 1:
-        _safe_addnstr(stdscr, 1, 0, HELP_BAR, max_cols, palette["help"])
+        help_bar = HELP_BAR.format(action="Review" if state.review else "Save")
+        _safe_addnstr(stdscr, 1, 0, help_bar, max_cols, palette["help"])
 
     rows = state.rendered_rows()
     viewport_top = 2
@@ -412,7 +418,7 @@ def _draw(
     stdscr.refresh()
 
 
-def _read_key(stdscr: curses.window) -> int:
+def read_key(stdscr: curses.window) -> int:
     ch = stdscr.getch()
     if ch != 27:
         return ch
@@ -436,25 +442,23 @@ def _read_key(stdscr: curses.window) -> int:
         stdscr.timeout(-1)
 
 
-def _run_loop(stdscr: curses.window, state: PickerState) -> Selection | None:
-    try:
+def init_screen(stdscr: curses.window) -> dict[str, int]:
+    with suppress(curses.error):
         curses.curs_set(0)
-    except curses.error:
-        pass
-    if hasattr(curses, "set_escdelay"):
-        try:
-            curses.set_escdelay(25)
-        except curses.error:
-            pass
-    curses.raw()
+    with suppress(curses.error):
+        curses.set_escdelay(25)
     stdscr.keypad(True)
-    palette = _init_colors()
+    return _init_colors()
 
+
+def _run_loop(stdscr: curses.window, state: PickerState) -> Selection | None:
+    palette = init_screen(stdscr)
+    curses.raw()
     try:
         while True:
             _draw(stdscr, state, palette)
-            ch = _read_key(stdscr)
-            if ch in (-1, ord("q"), ord("Q"), 3):
+            ch = read_key(stdscr)
+            if ch in (-1, 27, ord("q"), ord("Q"), 3):
                 return None
             if ch in (curses.KEY_ENTER, 10, 13):
                 return state.selection
@@ -481,10 +485,8 @@ def _run_loop(stdscr: curses.window, state: PickerState) -> Selection | None:
             elif ch == curses.KEY_RESIZE:
                 continue
     finally:
-        try:
+        with suppress(curses.error):
             curses.noraw()
-        except curses.error:
-            pass
 
 
 def _terminal_uses_stderr() -> bool:
@@ -502,11 +504,11 @@ def _terminal_uses_stderr() -> bool:
 
 
 def pick_selection(
-    tree: InstallTree, initial: Selection, facts: MachineFacts
+    tree: InstallTree, initial: Selection, facts: MachineFacts, *, review: bool = False
 ) -> Selection | None:
     """Open the full-screen terminal picker and return Selection or None."""
     use_stderr = _terminal_uses_stderr()
-    state = PickerState(tree, initial, facts)
+    state = PickerState(tree, initial, facts, review=review)
     sys.stdout.flush()
     sys.stderr.flush()
     saved_stdout = os.dup(1) if use_stderr else None

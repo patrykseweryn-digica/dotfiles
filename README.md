@@ -61,15 +61,21 @@ Inspect or update your machine's selection with these commands:
 ```bash
 # just
 just groups                  # show install tree status of this machine
+just configure               # review and save a selection without installing
 just enable agents           # select a path, then run install
 just disable agents/mcp/exa  # exclude a path; keep installed elements
 just enable                  # open the interactive full-screen tree picker
 
 # GNU Make (without just)
 make groups
+make configure
 make enable path=agents
 make disable path=agents/mcp/exa
 ```
+
+After setup, use `configure` to change several paths. Toggle paths with Space,
+press Enter to review, then type `y` to save. Esc cancels in the picker.
+Run `status` to check the selection, then `install` to apply it.
 
 Without a path, `enable` and `disable` open the full-screen terminal tree
 picker (arrows move, Right/Left expand or collapse, Space toggles, Enter saves,
@@ -121,7 +127,10 @@ The new directory keeps `config-work` and `includes` local to the machine.
 
 Use `just` or GNU Make as the public interface; both run the same scripts.
 Make does not require `just` and works without sudo. Run `just` or `make` with
-no arguments to view the group summary and command menu.
+no arguments to choose a task. Use ↑/↓ to preview its effect, Enter to select,
+`?` for help and Esc to go back or quit. The menu asks before running any
+command except `status` and `groups`. Direct commands keep their own prompts.
+For a static list, use `just --list`, `make help`, or pipe the menu.
 
 ```bash
 # just
@@ -153,17 +162,19 @@ flowchart LR
 Repository state is authoritative for `sync` and `upgrade`. Portable machine
 additions enter the repository only through `export`.
 
-- **`just status`**: inspects local state offline without writes. It ignores
-  Codex's active model and reasoning choice; repo values stay install
-  defaults.
+- **`just status`**: compares this machine with the local checkout, not GitHub.
+  It writes nothing. It shows problems and one next step. If local additions
+  and repo updates coexist, review the additions first. Use
+  `just status --verbose` or `make status ARGS=--verbose` for all checks and
+  skip reasons. Status ignores Codex's active model and reasoning choice.
 - **`just sync`**: requires a clean checkout. It fetches upstream,
   fast-forwards, applies settings, managed links, MCP, and the Herdr hook, and
   installs missing tools, skills, and plugins without upgrading installed
   versions.
 - **`just upgrade`**: runs `sync`, then refreshes managed tools, Node LTS,
   remote skills, and plugins from upstream.
-- **Results and verbosity**: pass `--verbose` to `status`, `sync`, or
-  `upgrade` to show unchanged `PASS` rows. Final results are `PASS`, `EXPORT`,
+- **Sync results**: pass `--verbose` to `sync` or `upgrade` to show unchanged
+  `PASS` rows. Final results are `PASS`, `EXPORT`,
   or `FAIL`. `SKIP` rows keep the result at `PASS` and explain why no action
   ran. Neither `sync` nor `upgrade` exports, commits, or pushes.
 - **`just export`**: requires a clean checkout and builds one plan for

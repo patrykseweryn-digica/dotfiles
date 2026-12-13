@@ -82,7 +82,7 @@ The main repository supports only the platforms and shells its owner uses. Forks
 Homelab provisioning stays out unless the owner can identify a concrete benefit.
 The owner runs `sync` or `upgrade` on each machine. Machines do not synchronize automatically.
 The main commands are `just install`, `just status`, `just sync`, `just upgrade`, and `just export`.
-The install-tree commands `just groups`, `just enable`, and `just disable` are also public.
+The install-tree commands `just groups`, `just configure`, `just enable`, and `just disable` are also public.
 Internal scripts are not a public interface.
 
 A change aligns when it consolidates declarations, makes results clearer, or removes duplication, unneeded harnesses, or retired tools.

@@ -36,6 +36,9 @@ report skipped elements with `<path>` and their reason.
   path, drops exclusions below it, and runs install. `just disable <path>`
   excludes the path and keeps its installed elements. Required paths cannot
   be disabled.
+- `configure`: Enter reviews the selection. Only `y` or `yes` saves a change.
+  Esc cancels in the picker. Test with a temporary `DOTFILES_ENV_FILE`.
+  Confirm that cancellation preserves it and saving never runs install.
 - `picker`: without a path, `enable` and `disable` open the full-screen
   stdlib Python `curses` tree picker (`scripts/install-tree.py pick`).
   Keys are arrows (move), Right/Left (expand/collapse), Space (toggle),
@@ -100,8 +103,8 @@ report skipped elements with `<path>` and their reason.
   installs `uv` first on a machine with neither. `scripts/groups.sh` and
   `scripts/host-tools.sh` resolve a native Python 3.11+ once and export
   `DOTFILES_PYTHON` for child processes.
-- `menu`: the `just` and `make` menu header shows the nine top-level
-  groups with "n of m" below 80 columns.
+- `menu`: verify the selection total, arrow-key preview and Esc. Cancel a
+  write at confirmation. Check that piped output lists direct commands.
 - `install` selects each step, tool, and managed link by install tree
   path, installs Node via `dev/runtimes/node` even when `agents` is not
   selected, and skips unselected paths with `<path>` and `not selected`.
@@ -148,7 +151,7 @@ report skipped elements with `<path>` and their reason.
 ## How to get to it (user POV)
 
 - Run `just groups`, `just enable agents` or `just disable agents/mcp/exa`.
-- Run `just` or `make` alone: the menu header shows the group status
+- Run `just` or `make` alone: the menu header shows the selection total
   ([command menu](README.md)).
 - Run `just install`, `just sync`, `just upgrade`, or `just status`.
 - With Make, use `make groups`, `make enable path=agents`, or

@@ -30,6 +30,9 @@
     "export": [
       "sync-agents.sh"
     ],
+    "configure": [
+      "scripts/groups.sh"
+    ],
     "groups": [
       "scripts/groups.sh"
     ],

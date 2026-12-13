@@ -42,15 +42,15 @@ repos:
         priority: 0
       - id: install-tree-check
         files: >-
-          (?x)^(?:Brewfile|config/(?:install-tree\.toml|linux-apps\.json|
+          (?x)^(?:Brewfile|Makefile|justfile|scripts/menu\.py|config/(?:install-tree\.toml|linux-apps\.json|
           managed-links\.json)|\.agents/(?:mcp-servers|plugin-manifest|
           skill-lock|tool-versions)\.json|scripts/install_tree/.+\.py|
-          install\.sh|scripts/(?:(?:check-install-tree|managed-links|groups|
+          install\.sh|scripts/(?:(?:check-install-tree|managed-links|groups|menu|doctor|
           work-identity)\.sh|install-tree\.py))$
         types: []
         name: Install tree and generated artifacts check
         description: >-
-          Verify install-tree.toml matches inventories, managed-links.json, and Brewfile
+          Check the install tree, generated files, menu and offline status
         entry: bash scripts/check-install-tree.sh
         language: system
         pass_filenames: false
@@ -89,8 +89,9 @@ repos:
           scripts/check-install-tree-contract\.py)$
         name: Install tree contract and picker boundary check
         description: >-
-          Verify install tree contract symbols and keep TOML/.env access out of the picker
-        entry: uv run --no-project --script scripts/check-install-tree-contract.py
+          Verify install tree symbols and keep TOML/.env out of the picker
+        entry: >-
+          uv run --no-project --script scripts/check-install-tree-contract.py
         language: system
         pass_filenames: false
         include_deleted: true

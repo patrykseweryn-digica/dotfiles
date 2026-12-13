@@ -10,8 +10,7 @@
   install-tree.py generate Generate derived artifacts (links, brewfile).
   install-tree.py select   Validate the selection; print the normalized
                            selection, optionally after enable or disable.
-  install-tree.py show     Print the tree status (tree) or the top-level
-                           groups (menu).
+  install-tree.py show     Print the tree status (tree) or totals (menu).
   install-tree.py pick     Open the full-screen terminal picker and print
                            the normalized selection (exit 2 on cancel).
   install-tree.py agents   Write the agent inventories with only the
@@ -233,10 +232,7 @@ def show(tree, resolved, view, styles):
     chosen = sum(by_path[path].chosen_elements for path in top)
     total = sum(by_path[path].total_elements for path in top)
     if view == "menu":
-        print(
-            f"{styles.bold}dotfiles - {chosen} of {total} elements selected{styles.reset}"
-        )
-        print("\n".join(render_rows(by_path, elements, top, styles)))
+        print(f"dotfiles   {chosen}/{total} selected")
         return
     print(
         f"{styles.bold}Install tree - {chosen} of {total} elements selected{styles.reset}"
@@ -246,7 +242,7 @@ def show(tree, resolved, view, styles):
             render_rows(by_path, elements, tree_paths(tree, by_path, elements), styles)
         )
     )
-    print(f"\nChange: {command('enable', '<path>')}, {command('disable', '<path>')}")
+    print(f"\nChange: {command('configure')}")
 
 
 def describe_state(state):
@@ -383,6 +379,7 @@ def main():
         action="store_true",
         help="start with the default selection for first-time install",
     )
+    pick_parser.add_argument("--review", action="store_true")
     pick_parser.add_argument("--env-file", default="the env file", help="for errors")
     agents_parser = commands.add_parser("agents", parents=[root])
     agents_parser.add_argument("--resolved", required=True, help="resolve output")
@@ -411,7 +408,9 @@ def main():
             tree = load_tree(args.root)
             raw_selection = "" if args.first_install else args.selection
             initial = parse_selection(tree, raw_selection, args.env_file)
-            picked = pick_selection(tree, initial, MachineFacts.detect(os.environ))
+            picked = pick_selection(
+                tree, initial, MachineFacts.detect(os.environ), review=args.review
+            )
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
         except (InvalidSelection, PickerUnavailable) as error:

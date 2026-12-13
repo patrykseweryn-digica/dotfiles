@@ -615,18 +615,20 @@ groups_change() {
     fi
 }
 
-# Open the full-screen terminal picker for `enable` or `disable` without a
-# path. Enter writes the normalized selection (and runs install for `enable`);
-# cancel (exit 2 from the picker) leaves the env file unchanged and exits 0.
+# Only enable runs install. Configure reviews the selection before saving.
 groups_pick() {
-    local command="$1" env_file picked status=0
+    local command="$1" env_file picked answer status=0
+    local -a options=()
+    if [ "$command" = configure ]; then
+        options=(--review)
+    fi
     env_file="$(groups_env_file)"
     [ -f "$env_file" ] || {
         echo "[ERROR] ${env_file} does not exist. Run: ${DOTFILES_RUNNER:-just} install" >&2
         return 1
     }
     groups_load || return 1
-    picked="$(install_tree pick \
+    picked="$(install_tree pick ${options[@]+"${options[@]}"} \
         "--selection=${DOTFILES_SELECTION_VALUE}" \
         "--env-file=${env_file}")" || status=$?
     if [ "$status" -eq 2 ]; then
@@ -635,8 +637,26 @@ groups_pick() {
     if [ "$status" -ne 0 ]; then
         return "$status"
     fi
+    if [ "$command" = configure ]; then
+        if [ "$SELECTION_MISSING" = false ] && [ "$picked" = "$DOTFILES_SELECTION_VALUE" ]; then
+            echo "Selection unchanged."
+            return 0
+        fi
+        printf 'Current selection: %s\nNew selection:     %s\n' \
+            "${DOTFILES_SELECTION_VALUE:-default}" "${picked:-default}" >&2
+        printf 'A minus sign excludes a path. No tools will be installed or removed.\nSave selection? [y/N] ' >&2
+        IFS= read -r answer || answer=n
+        case "$answer" in
+        y | Y | yes | YES) ;;
+        *) echo "Selection unchanged."; return 0 ;;
+        esac
+    fi
     selection_write "$picked" || return 1
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
+    if [ "$command" = configure ]; then
+        echo "Next: $(dotfiles_command status) to check the new selection."
+        return 0
+    fi
     if [ "$command" = disable ]; then
         echo "[INFO] Installed elements stay on this machine;" \
             "dotfiles no longer install or update them"
@@ -654,15 +674,15 @@ groups_apply() {
 groups_main() {
     case "${1:-}:${2:-}" in
     show:) groups_show ;;
-    enable: | disable:)
+    configure: | enable: | disable:)
         groups_pick "$1"
         ;;
     enable:?* | disable:?*) groups_apply "$1" "$2" ;;
     *)
         if [ "${DOTFILES_RUNNER:-just}" = make ]; then
-            echo "Usage: make groups | make enable [path=PATH] | make disable [path=PATH]" >&2
+            echo "Usage: make groups | make configure | make enable [path=PATH] | make disable [path=PATH]" >&2
         else
-            echo "Usage: $0 show | enable [path] | disable [path]" >&2
+            echo "Usage: $0 show | configure | enable [path] | disable [path]" >&2
         fi
         return 1
         ;;

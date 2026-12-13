@@ -27,7 +27,9 @@ also make it fail.
 
 ## How to get to it (user POV)
 
-- `just status` or `make status` for the current machine.
+- `just status` or `make status` for a summary and one next step.
+- `just status --verbose` or `make status ARGS=--verbose` for all rows.
+  Check that mixed `EXPORT` and `UPDATE` rows recommend export first.
 
 ## Verification
 

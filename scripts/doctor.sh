@@ -28,9 +28,6 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-failed=false
-unaligned=false
-
 init_status_colors() {
     groups_colors
     COLOR_PASS="" COLOR_FAIL="" COLOR_WARN="" COLOR_UPDATE="" COLOR_EXPORT="" COLOR_SKIP=""
@@ -64,9 +61,10 @@ print_row() {
 run_plan() {
     local output status category action message
     local -a fail_rows=() warn_rows=() export_rows=() update_rows=() pass_rows=() skip_rows=()
-    local -a tool_pass_rows=()
     local pass_count=0 fail_count=0 warn_count=0 update_count=0 export_count=0 skip_count=0
-    local need_update=false need_export=false
+    local need_update=false need_export=false blocked=false actionable_skip=false
+    local runner="${DOTFILES_RUNNER:-just}" details="status --verbose"
+    [ "$runner" != make ] || details="status ARGS=--verbose"
     local row
 
     output=$(mktemp) || {
@@ -88,7 +86,9 @@ run_plan() {
         esac
         case "$status" in
         FAIL)
-            failed=true
+            if [ "$action" = none ] || [ "$category" = platform ]; then
+                blocked=true
+            fi
             fail_count=$((fail_count + 1))
             fail_rows+=("$row")
             ;;
@@ -97,74 +97,80 @@ run_plan() {
             warn_rows+=("$row")
             ;;
         EXPORT)
-            unaligned=true
             export_count=$((export_count + 1))
             export_rows+=("$row")
             ;;
         UPDATE)
-            unaligned=true
             update_count=$((update_count + 1))
             update_rows+=("$row")
             ;;
         PASS)
             pass_count=$((pass_count + 1))
-            if [ "$category" = tools ]; then
-                tool_pass_rows+=("$row")
-            else
-                pass_rows+=("$row")
-            fi
+            if [ "$verbose" = true ]; then pass_rows+=("$row"); fi
             ;;
         SKIP)
             skip_count=$((skip_count + 1))
-            skip_rows+=("$row")
+            # Keep actionable skips visible even in the short report.
+            if [[ "$message" == *[Rr]un:* ]]; then
+                actionable_skip=true
+                skip_rows+=("$row")
+            elif [ "$verbose" = true ]; then
+                skip_rows+=("$row")
+            fi
             ;;
         esac
     done <"$output"
     rm -f "$output"
 
+    local headline color
+    if [ "$fail_count" -gt 0 ]; then
+        headline="✗ Checks failed"
+        color="$COLOR_FAIL"
+    elif [ "$export_count" -gt 0 ] || [ "$update_count" -gt 0 ]; then
+        headline="! Changes detected"
+        color="$COLOR_UPDATE"
+    elif [ "$warn_count" -gt 0 ]; then
+        headline="! Review warnings"
+        color="$COLOR_WARN"
+    else
+        headline="✓ This machine matches the local repo"
+        color="$COLOR_PASS"
+    fi
+    printf '%s%s%s  ·  offline\n' "$color" "$headline" "$GROUPS_RESET"
+
     for row in \
         ${fail_rows[@]+"${fail_rows[@]}"} \
         ${warn_rows[@]+"${warn_rows[@]}"} \
         ${export_rows[@]+"${export_rows[@]}"} \
-        ${update_rows[@]+"${update_rows[@]}"}; do
+        ${update_rows[@]+"${update_rows[@]}"} \
+        ${pass_rows[@]+"${pass_rows[@]}"} \
+        ${skip_rows[@]+"${skip_rows[@]}"}; do
         IFS=$'\t' read -r status category message <<<"$row"
         print_row "$status" "$category" "$message"
     done
 
-    for row in ${pass_rows[@]+"${pass_rows[@]}"}; do
-        IFS=$'\t' read -r status category message <<<"$row"
-        print_row "$status" "$category" "$message"
-    done
+    printf '%d passed' "$pass_count"
+    if [ "$fail_count" -gt 0 ]; then printf ' · %d failed' "$fail_count"; fi
+    if [ "$warn_count" -gt 0 ]; then printf ' · warnings: %d' "$warn_count"; fi
+    if [ "$export_count" -gt 0 ]; then printf ' · to export: %d' "$export_count"; fi
+    if [ "$update_count" -gt 0 ]; then printf ' · to update: %d' "$update_count"; fi
+    printf ' · %d skipped\n' "$skip_count"
 
-    if [ "${#tool_pass_rows[@]}" -gt 0 ]; then
-        if [ "$verbose" = true ] || [ "${#tool_pass_rows[@]}" -eq 1 ]; then
-            for row in "${tool_pass_rows[@]}"; do
-                IFS=$'\t' read -r status category message <<<"$row"
-                print_row "$status" "$category" "$message"
-            done
-        else
-            print_row PASS tools "${#tool_pass_rows[@]} checks passed"
-        fi
+    if [ "$blocked" = true ]; then
+        echo "Next: resolve the failures above, then run $runner status."
+    elif [ "$need_export" = true ]; then
+        echo "Next: $runner export  ·  Review local additions before syncing."
+    elif [ "$need_update" = true ]; then
+        echo "Next: $runner sync  ·  Pull and apply the repo configuration."
+    elif [ "$actionable_skip" = true ]; then
+        echo "Review the skipped items above."
+    elif [ "$warn_count" -eq 0 ] && [ "$fail_count" -eq 0 ]; then
+        echo "No action needed."
     fi
-
-    for row in ${skip_rows[@]+"${skip_rows[@]}"}; do
-        IFS=$'\t' read -r status category message <<<"$row"
-        print_row "$status" "$category" "$message"
-    done
-
-    if [ "$warn_count" -gt 0 ]; then
-        printf 'Summary: %d passed, %d failed, %d warn, %d update, %d export, %d skipped\n' \
-            "$pass_count" "$fail_count" "$warn_count" "$update_count" "$export_count" "$skip_count"
-    else
-        printf 'Summary: %d passed, %d failed, %d update, %d export, %d skipped\n' \
-            "$pass_count" "$fail_count" "$update_count" "$export_count" "$skip_count"
+    if [ "$verbose" = false ]; then
+        printf '%sDetails: %s %s%s\n' "$COLOR_SKIP" "$runner" "$details" "$GROUPS_RESET"
     fi
-    if [ "$need_export" = true ]; then
-        echo "Run: ${DOTFILES_RUNNER:-just} export"
-    fi
-    if [ "$need_update" = true ]; then
-        echo "Run: ${DOTFILES_RUNNER:-just} sync"
-    fi
+    [ "$fail_count" -eq 0 ]
 }
 
 init_status_colors
@@ -175,13 +181,4 @@ if ! paths_load; then
     exit 1
 fi
 groups_export_cache
-if ! run_plan || [ "$failed" = true ]; then
-    echo "[ERROR] Live machine failures detected" >&2
-    exit 1
-fi
-
-if [ "$unaligned" = true ]; then
-    echo "[INFO] Live machine differs from repository intent"
-else
-    echo "[INFO] Live machine matches repository intent"
-fi
+run_plan

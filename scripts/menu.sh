@@ -1,65 +1,55 @@
 #!/bin/bash
-# Print the default command menu of `just` and `make help`: the top-level
-# install groups with "n of m" selected elements, the first step on a new machine, and the command list. Each runner
-# pipes its own list into stdin: `just --list`, or the Makefile help text,
-# because make must work without just.
+# Keep plain help available even before Python or just is installed.
 set -uo pipefail
-
 DOTFILES_DIR="${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 # shellcheck source=scripts/groups.sh
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
-if [ -t 0 ]; then
-    echo "Usage: <command list> | $0" >&2
-    exit 1
+runner="${DOTFILES_RUNNER:-just}"
+skills="export skills"
+[ "$runner" != make ] || skills=export-skills
+# Section headings and task | target | effect. Both views use this list.
+items=(
+    'Inspect'
+    'Check this machine|status|Compare with the local repo. No writes or network access.'
+    'Inspect install groups|groups|Show the install tree and explain skipped items.'
+    'Repository → Machine'
+    'Set up or repair machine|install|Install the selection and configure links, SSH and hooks.'
+    'Apply repo changes|sync|Pull from a clean checkout. Install missing tools without upgrades.'
+    'Sync and upgrade tools|upgrade|Sync, then upgrade tools, Node, skills and plugins.'
+    'Machine → Repository'
+    'Save local additions|export|Review changes in a clean checkout. No commit or push.'
+    "Choose skills to save|$skills|Choose global skill changes to record in the repo."
+    'Manage'
+    'Choose what to install|configure|Review and save the selection. This does not run install.'
+    'Developer commands'
+    'Run repository checks|test|Run all pre-commit checks. This may install test dependencies.'
+    'Rebuild architecture map|architecture|Rewrite the architecture SVG and JSON in the repo.'
+)
+
+title='dotfiles   ·   Start with install on a new machine'
+if install_tree_runtime && selection_read && summary="$(groups_view menu)"; then
+    title="$summary"
+    if [ "$SELECTION_MISSING" = true ]; then
+        title+="   ·   New machine? Run $runner install"
+    fi
+    if [ "${1:-}" != --help ] && [ -t 0 ] && [ -t 1 ] && [ -t 2 ] &&
+        [ "${TERM:-dumb}" != dumb ] && [ -n "${DOTFILES_PYTHON:-}" ]; then
+        "$DOTFILES_PYTHON" scripts/menu.py "${1:-$runner}" "$runner" "$title" "${items[@]}"
+        result=$?
+        [ "$result" = 125 ] || exit "$result"
+    fi
 fi
 
 groups_colors
-# An invalid selection prints its error; the command list still follows.
-if groups_load && groups_view menu; then
-    :
-else
-    printf '%sdotfiles%s\n' "$GROUPS_BOLD" "$GROUPS_RESET"
-fi
-printf '\nNew machine: run `%s`, then `%s`.\n\n' \
-    "$(dotfiles_command install)" "$(dotfiles_command status)"
-printf '%sCommands%s\n' "$GROUPS_BOLD" "$GROUPS_RESET"
-
-# Just has no syntax for an optional argument, so its recipes declare an
-# empty default: `enable path=''`. Show that argument as `[path]`, then
-# align the descriptions again. Bold the [group] titles.
-awk -v bold="$GROUPS_BOLD" -v reset="$GROUPS_RESET" -v q="'" '
-    function render(command,    count, i, word, words, out) {
-        count = split(command, words, " ")
-        out = words[1]
-        for (i = 2; i <= count; i++) {
-            word = words[i]
-            if (word ~ ("^[a-z_-]+=(" q q "|\"\")$")) {
-                sub(/=.*/, "", word)
-                word = "[" word "]"
-            }
-            out = out " " word
-        }
-        return out
-    }
-    {
-        lines[NR] = $0
-        split_at = index($0, " # ")
-        if ($0 ~ /^    [a-z]/ && split_at) {
-            commands[NR] = render(substr($0, 5, split_at - 5))
-            docs[NR] = substr($0, split_at + 3)
-            if (length(commands[NR]) > width) width = length(commands[NR])
-        }
-    }
-    END {
-        for (n = 1; n <= NR; n++) {
-            if (n in commands) {
-                printf "    %-" width "s # %s\n", commands[n], docs[n]
-            } else if (lines[n] ~ /^    \[.*\]$/) {
-                print "    " bold substr(lines[n], 5) reset
-            } else {
-                print lines[n]
-            }
-        }
-    }
-'
+printf '%s%s%s\n' "$GROUPS_BOLD" "$title" "$GROUPS_RESET"
+for item in "${items[@]}"; do
+    IFS='|' read -r label target _ <<<"$item"
+    if [ -z "$target" ]; then
+        printf '\n%s%s%s\n' "$GROUPS_BOLD" "$label" "$GROUPS_RESET"
+    else
+        printf '  %-33s %s %s\n' "$label" "$runner" "$target"
+    fi
+done
+printf '\nSingle path: %s  ·  %s\n' \
+    "$(dotfiles_command enable PATH)" "$(dotfiles_command disable PATH)"

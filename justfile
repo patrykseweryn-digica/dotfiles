@@ -6,13 +6,9 @@ set quiet
 
 sync_agents := env_var_or_default("SYNC_AGENTS", "./sync-agents.sh")
 
-# Show the install group status and the public commands. Keep Makefile help
-# in the same order. scripts/menu.sh adds the colors: it follows NO_COLOR and
-# JUST_COLOR, but cannot see the --color option of this just process.
 [private]
 default:
-    "{{ just_executable() }}" --justfile "{{ justfile() }}" --list --unsorted \
-        --list-heading '' --color never | bash scripts/menu.sh
+    DOTFILES_RUNNER=just bash scripts/menu.sh "{{ just_executable() }}"
 
 # Install tools, links, agent config, SSH and hooks.
 [group('start')]
@@ -42,6 +38,11 @@ upgrade *args:
 [positional-arguments]
 update *args:
     ./scripts/update-local.sh "$@"
+
+# Choose what to install without applying changes.
+[group('install groups')]
+configure:
+    bash scripts/groups.sh configure
 
 # Show the install tree status of this machine.
 [group('install groups')]
