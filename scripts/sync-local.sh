@@ -30,6 +30,8 @@ source "${default_dotfiles_dir}/scripts/operation.sh"
 source "${default_dotfiles_dir}/scripts/sync-report.sh"
 # shellcheck source=scripts/groups.sh
 source "${default_dotfiles_dir}/scripts/groups.sh"
+# shellcheck source=scripts/checkout.sh
+source "${default_dotfiles_dir}/scripts/checkout.sh"
 
 DOTFILES_RUN_START_EPOCH="${DOTFILES_RUN_START_EPOCH:-$(operation_epoch)}"
 export DOTFILES_RUN_START_EPOCH
@@ -64,7 +66,7 @@ operation_log_note "start ${mode}"
 
 operation_ui_phase "Checking repository"
 phase_started=$SECONDS
-if ! worktree_state="$(git -C "$DOTFILES_DIR" status --porcelain 2>"$step_err")"; then
+if ! worktree_state="$(checkout_changes "$DOTFILES_DIR" 2>"$step_err")"; then
     operation_log_phase "check repository" 1 "$((SECONDS - phase_started))" "$step_err"
     print_sync_error "dotfiles repo" "inspect checkout" \
         "could not inspect the dotfiles checkout" \
@@ -78,7 +80,7 @@ if [ -n "$worktree_state" ]; then
     operation_log_note "blocked: dotfiles repo working tree is not clean"
     print_sync_error "dotfiles repo" "check working tree" \
         "working tree is not clean" \
-        "Commit, discard, or export local changes, then run: ${runner} ${mode}"
+        "$(checkout_hint)"
     print_sync_fail
     exit 1
 fi

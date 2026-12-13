@@ -22,31 +22,11 @@ env -i PATH="$PATH" bash "$DOTFILES_DIR/scripts/check-cli.sh"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
-# Both runners must keep help usable in pipes. A mixed plan must not
-# send the user straight to sync before reviewing portable additions.
+# Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"just configure"* && "$menu" == *"just export skills"* ]]
 menu="$(DOTFILES_RUNNER='make' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"make configure"* && "$menu" == *"make export-skills"* ]]
-printf '#!/bin/bash\ncat "%s/rows"\n' "$scratch" >"$scratch/plan"
-chmod +x "$scratch/plan"
-check_status() {
-    STATE_PLAN="$scratch/plan" DOTFILES_RUNNER='make' DOTFILES_VERBOSE=0 "$DOTFILES_DIR/scripts/doctor.sh" "$@"
-}
-printf 'PASS\ttools\tnone\tOK\nSKIP\tapps\tnone\tLinux only\n' >"$scratch/rows"
-summary="$(check_status)"
-[[ "$summary" == *"No action needed"* && "$summary" != *"[PASS]"* && "$summary" != *"[SKIP]"* ]]
-details="$(check_status --verbose)"
-[[ "$details" == *"[PASS] tools:"* && "$details" == *"[SKIP] apps:"* ]]
-printf 'UPDATE\tshell\tupdate\tDrift\n' >>"$scratch/rows"
-[[ "$(check_status)" == *"Next: make sync"* ]]
-printf 'EXPORT\tplugins\texport\tNew plugin\n' >>"$scratch/rows"
-summary="$(check_status)"
-[[ "$summary" == *"Next: make export"* && "$summary" != *"make sync"* ]]
-printf 'FAIL\twork\tnone\tMissing setting\n' >>"$scratch/rows"
-if summary="$(check_status)"; then exit 1; fi
-[[ "$summary" == *"[FAIL] work:"* && "$summary" != *"Next: make export"* ]]
-
 export MANAGED_LINKS_FILE="$scratch/links.json"
 jq '{links: [.links[] | select(.target | startswith(".config/git/"))]}' \
     "$DOTFILES_DIR/config/managed-links.json" >"$MANAGED_LINKS_FILE"

@@ -29,7 +29,10 @@ also make it fail.
 
 - `just status` or `make status` for a summary and one next step.
 - `just status --verbose` or `make status ARGS=--verbose` for all rows.
-  Check that mixed `EXPORT` and `UPDATE` rows recommend export first.
+  With a clean checkout, mixed `EXPORT` and `UPDATE` rows recommend export
+  first. With repository changes, run `git status` before either action.
+  Run `bash scripts/check-cli.sh` to check staged, unstaged and untracked
+  files, including byte-for-byte index preservation.
 
 ## Verification
 
