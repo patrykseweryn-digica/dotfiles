@@ -761,6 +761,16 @@ prepare_skill_runtime_candidates() {
         fi
         cp -a "$root/rex" "$target" || return 1
     done < <(skill_runtime_rows)
+
+    # The Claude app syncs account skills here. It is not a skill directory.
+    local synced="$CLAUDE_SKILLS_DIR/synced"
+    runtime_active claude && [ -d "$synced" ] && [ ! -L "$synced" ] &&
+        [ ! -e "$synced/SKILL.md" ] || return 0
+    if [ -e "$claude_candidate/synced" ] || [ -L "$claude_candidate/synced" ]; then
+        echo "[ERROR] Claude synced skills conflict with another skill: $synced" >&2
+        return 1
+    fi
+    cp -a "$synced" "$claude_candidate/synced"
 }
 
 prepare_staged_live_lock() {

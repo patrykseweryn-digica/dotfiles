@@ -44,11 +44,15 @@ done
 build_skill_export_candidate "$HOME/export.json"
 jq -e '.skills == {}' "$HOME/export.json" >/dev/null
 cmd_skills_plan | grep '^PASS'
+# The Claude app's account skills are not managed and survive replacement.
+mkdir -p "$CLAUDE_SKILLS_DIR/synced/account/demo"
+touch "$CLAUDE_SKILLS_DIR/synced/account/demo/SKILL.md"
 # Force replacement rather than the unchanged-state shortcut.
 touch "$STAGED_SKILLS_ROOT/docs/updated"
 rm -rf "$STAGED_SKILLS_ROOT/candidates"
 apply_staged_skills
 [ -f "$AGENT_DOCS_DIR/updated" ]
+[ -f "$CLAUDE_SKILLS_DIR/synced/account/demo/SKILL.md" ]
 for root in "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
     grep -Fxq "$root" "$root/rex/SKILL.md"
 done

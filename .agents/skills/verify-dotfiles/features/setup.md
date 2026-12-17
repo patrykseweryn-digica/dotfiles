@@ -48,7 +48,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 - **Export transaction.** Check [export rollback](#export-rollback) for both
   export commands. The `skills-check` hook also runs this check.
 - **Skill export and sync.** Run `bash scripts/check-skills.sh` to verify local
-  changes, pending repository updates, and Rex preservation in a temporary home.
+  changes, pending repository updates, and preservation of Rex stubs and Claude
+  app synced skills in a temporary home.
 - **Upstream skills preflight.** Run `./sync-agents.sh skills-preflight` to
   validate `.agents/skill-lock.json` against current upstream repositories.
 
