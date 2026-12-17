@@ -920,18 +920,6 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
-    "scrapy-build": {
-      "skillPath": "skills/scraping/scrapy-build/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
-    "scrapy-deploy": {
-      "skillPath": "skills/scraping/scrapy-deploy/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
     "setup-matt-pocock-skills": {
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "source": "mattpocock/skills",
@@ -1100,6 +1088,18 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "web-scraping-build": {
+      "skillPath": "skills/scraping/web-scraping-build/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
+    "web-scraping-deploy": {
+      "skillPath": "skills/scraping/web-scraping-deploy/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
     },
     "web-scraping-ops": {
       "skillPath": "skills/scraping/web-scraping-ops/SKILL.md",
