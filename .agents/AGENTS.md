@@ -17,6 +17,10 @@
 - Use active voice. Name the actor, target, action, and result.
 - Put a condition before the action that depends on it.
 - Use one term for one concept. Do not replace it with synonyms.
+- When explaining data flow, name the general problem in the title.
+  Trace one example to the final answer without asking whether to show steps.
+  Show each step's input, operation and output.
+  Where paths meet, show how the next step uses both results.
 
 ## Tech Stack
 
