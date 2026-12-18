@@ -57,6 +57,8 @@ or where the repository has no established tooling.
 - Before you stop work, commit only the task's changes and push the branch.
 - When the task is complete, open or update its pull request without asking.
   If review must wait, open a draft. Include the link in your final reply.
+- When writing or updating a pull request description, read and apply
+  `~/.agents/skills/show-me/SKILL.md` within the `/pr` template.
 - In repos with `auto-merge`, pass `--label auto-merge` only for clear,
   low-risk pull requests where little can break. Omit `auto-merge` on
   ambitious changes or when you need my comment; add
