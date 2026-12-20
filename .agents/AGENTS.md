@@ -53,8 +53,12 @@ or where the repository has no established tooling.
   (`feat|fix|refactor|build|ci|chore|docs|style|perf|test`).
 - Commit helper on PATH: `committer` (bash). Prefer it; if repo has
   `./scripts/committer`, use that.
-- Push any branch except `main` and `master` to open or update a pull
-  request.
+- Use a separate branch for each task. Reuse it for follow-up changes.
+- Before you stop work, commit only the task's changes and push the branch.
+- When the task is complete, open or update its pull request without asking.
+  If review must wait, open a draft. Include the link in your final reply.
+- When writing or updating a pull request description, read and apply
+  `~/.agents/skills/show-me/SKILL.md` within the `/pr` template.
 - In repos with `auto-merge`, pass `--label auto-merge` only for clear,
   low-risk pull requests where little can break. Omit `auto-merge` on
   ambitious changes or when you need my comment; add
