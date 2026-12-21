@@ -542,9 +542,6 @@ label = "p-severin skills"
 ["agents/plugins/ui-ux-pro-max-skill"]
 label = "UI UX Pro Max"
 
-["agents/plugins/ponytail"]
-label = "Ponytail"
-
 ["agents/mcp"]
 label = "MCP servers"
 derive = "mcp"
