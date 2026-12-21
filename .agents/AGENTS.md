@@ -50,12 +50,28 @@ or where the repository has no established tooling.
 - Before editing, identify the requested outcome, its acceptance
   criteria and what falls outside the task. If different interpretations
   lead to different outcomes, ask before implementing.
-- Choose how to deliver the agreed outcome without asking.
+- Choose routine implementation details without asking.
   Get approval before changing scope, outcome, cost or deadline.
 - If you discover an unrelated problem, leave it unchanged.
   Report significant findings at completion. Stop and ask immediately
   if the problem blocks delivery, changes the expected outcome or
   threatens security or data integrity.
+
+### Collaborative engineering
+
+For design decisions that change behavior, interfaces or architecture:
+
+1. Use `show-change` to explain one concrete problem from first principles.
+   Show the current code, its effect and the proposed change on the same case.
+2. Compare the trade-offs and recommend one solution.
+3. Use `step-by-step` for multiple decisions. Wait for my approval
+   before implementing each decision.
+4. Implement the agreed change and verify it against the original case.
+5. If the lesson applies elsewhere, propose a rule and where to keep it:
+   lint, a test, documentation or a skill.
+
+Skip the discussion for mechanical changes, decisions I already approved
+or tasks I explicitly ask you to complete autonomously.
 
 ### Git
 
