@@ -42,7 +42,10 @@ build_json_settings_candidate() {
                     (startswith("mcp__") and endswith("__*")) | not
                 )))
          elif $runtime == "pi" then
-            .packages = ((.packages // []) | map(unpin_pi_package))
+            .packages = ((.packages // []) | map(
+                if type == "object" then .source |= unpin_pi_package
+                else unpin_pi_package end
+            ))
          else . end) as $live |
         import_managed($live; $managed[0])
     ' "$live" >"$target"

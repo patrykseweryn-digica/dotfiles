@@ -13,9 +13,7 @@
     "anthropic/claude-haiku-5-5",
     "openai-codex/gpt-6.3-astra"
   ],
-  "extensions": [
-    "-builtin:mcp"
-  ],
+  "extensions": [],
   "followUpMode": "all",
   "hideThinkingBlock": true,
   "images": {
@@ -25,21 +23,24 @@
     "git:github.com/DietrichGebert/ponytail",
     "git:github.com/ghoseb/pi-askuserquestion",
     "npm:@porche/pi-usage",
-    "npm:billion-context",
+    {
+      "source": "npm:billion-context",
+      "extensions": [
+        "+dist/agent/billion-context.js"
+      ]
+    },
     "npm:pi-lens",
-    "npm:pi-mcp-adapter",
     "npm:pi-web-access",
     "npm:@upstash/context7-pi",
-    "npm:pi-mcporter",
     "npm:@narumitw/pi-goal",
     "npm:pi-simplify",
     "npm:pi-codex-fast-mode",
     "npm:openwiki",
     "git:github.com/algal/pi-openai-server-compaction",
     "npm:pi-subagents",
-    "npm:pi-powerline-footer",
     "npm:pi-processes",
-    "git:github.com/p-severin/skills"
+    "git:github.com/p-severin/skills",
+    "npm:@tifan/pi-inline-skills"
   ],
   "quietStartup": true,
   "steeringMode": "all",

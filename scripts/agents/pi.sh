@@ -63,6 +63,10 @@ sync_pi_settings() {
     fi
 }
 
+pi_package_sources() {
+    jq -r '.packages[] | if type == "object" then .source else . end' "$PI_SETTINGS_TEMPLATE"
+}
+
 pi_package_installed() {
     local source="$1"
     local spec package version repo ref host path target
@@ -130,7 +134,7 @@ restore_pi_packages() {
             operation_run "Pi package $package" install install -- \
                 pi install "$package" || return 1
         fi
-    done < <(jq -r '.packages[]' "$PI_SETTINGS_TEMPLATE")
+    done < <(pi_package_sources)
 }
 
 pi_models() {
@@ -258,7 +262,7 @@ cmd_pi_check() {
             echo "[ERROR] Pi package drift: $package" >&2
             failed=true
         fi
-    done < <(jq -r '.packages[]' "$PI_SETTINGS_TEMPLATE")
+    done < <(pi_package_sources)
 
     [ "$failed" = false ] || return 2
 }
@@ -323,7 +327,7 @@ plan_pi_settings() {
         if ! pi_package_installed "$pkg_name"; then
             missing_pkgs="${missing_pkgs:+${missing_pkgs}$'\n'}${pkg_name}"
         fi
-    done < <(jq -r '.packages[]' "$PI_SETTINGS_TEMPLATE")
+    done < <(pi_package_sources)
     [ -z "$missing_pkgs" ] ||
         reasons+=("missing packages: $(format_plan_list "$missing_pkgs")")
 

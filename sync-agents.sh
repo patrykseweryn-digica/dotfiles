@@ -27,7 +27,7 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     # Each runtime links its docs directory to ~/.agents/docs.
     CLAUDE_DOCS_DIR="${CLAUDE_SKILLS_DIR%/*}/docs"
     PI_DOCS_DIR="${PI_SKILLS_DIR%/*}/docs"
-    PI_MCP_CONFIG="${PI_MCP_CONFIG:-${HOME}/.agents/mcp.json}"
+    PI_MCP_CONFIG="${PI_MCP_CONFIG:-${PI_AGENT_DIR}/mcp.json}"
     PLUGIN_MANIFEST="${PLUGIN_MANIFEST:-${DOTFILES_DIR}/.agents/plugin-manifest.json}"
     CLAUDE_MANIFEST="${CLAUDE_MANIFEST:-${PLUGIN_MANIFEST}}"
     CODEX_PLUGIN_MANIFEST="${CODEX_PLUGIN_MANIFEST:-${PLUGIN_MANIFEST}}"

@@ -20,6 +20,41 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 bin_dir="${pi_dir}/node_modules/.bin"
 
+# Exercise sync and export without installing packages or using live credentials.
+(
+    export HOME="$tmp_dir/home"
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    source "$DOTFILES_DIR/scripts/agents/pi.sh"
+    source "$DOTFILES_DIR/scripts/agents/mcp.sh"
+    source "$DOTFILES_DIR/scripts/agents/export.sh"
+
+    PI_SETTINGS_TEMPLATE="$tmp_dir/settings.json"
+    printf '%s\n' '{"packages":["npm:plain",{"source":"npm:filtered","extensions":["+main.js"]}]}' >"$PI_SETTINGS_TEMPLATE"
+    [ "$(pi_package_sources)" = $'npm:plain\nnpm:filtered' ]
+    jq '.packages[1].source += "@1.0.0"' "$PI_SETTINGS_TEMPLATE" >"$tmp_dir/live.json"
+    build_json_settings_candidate pi "$tmp_dir/live.json" "$PI_SETTINGS_TEMPLATE" "$tmp_dir/export.json"
+    jq -e --slurpfile expected "$PI_SETTINGS_TEMPLATE" '. == $expected[0]' "$tmp_dir/export.json" >/dev/null
+
+    export MCP_SERVERS="$DOTFILES_DIR/.agents/mcp-servers.json"
+    mkdir -p "$HOME/.pi/agent"
+    live="$HOME/.pi/agent/mcp.json"
+    render_pi_mcp_config "$live" "$tmp_dir/first.json"
+    jq -e '.mcpServers.telegram.env == null' "$tmp_dir/first.json" >/dev/null
+    printf 'fixture' >"$HOME/.pi/agent/telegram-bot.session-string"
+    printf '%s\n' '{"mcpServers":{"browse":{"command":"/local/browse"},"telegram":{"enabled":false}}}' >"$live"
+    render_pi_mcp_config "$live" "$tmp_dir/second.json"
+    jq -e '.mcpServers | .browse.command == "/local/browse" and
+        .telegram.enabled == false and
+        .telegram.env.TELEGRAM_SESSION_STRING == "!cat ~/.pi/agent/telegram-bot.session-string"
+    ' "$tmp_dir/second.json" >/dev/null
+    jq '.mcpServers.telegram.env.TELEGRAM_SESSION_STRING = "local"' "$live" >"$tmp_dir/local.json"
+    mv "$tmp_dir/local.json" "$live"
+    render_pi_mcp_config "$live" "$tmp_dir/third.json"
+    jq -e '.mcpServers.telegram.env.TELEGRAM_SESSION_STRING == "local"' "$tmp_dir/third.json" >/dev/null
+    printf '[]' >"$live"
+    if render_pi_mcp_config "$live" "$tmp_dir/invalid.json" 2>/dev/null; then exit 1; fi
+)
+
 pids=()
 labels=()
 logs=()

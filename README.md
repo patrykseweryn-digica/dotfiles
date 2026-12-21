@@ -323,7 +323,8 @@ pinned versions without rewriting the inventory.
   trust, notices, and hook hashes stay local. Declare new portable keys in the
   template before exporting live values.
 - **Pi**: `config/pi/settings.json` owns provider, model, thinking level, and
-  unpinned package sources (including `pi-mcp-adapter`).
+  unpinned package sources. Pi reads its built-in MCP configuration from
+  `~/.pi/agent/mcp.json`.
   `auth.json`, sessions, `trust.json`, `deviceId`, `trackingId`, `apiKeys`,
   changelog, and Fast Mode preference stay local. Global preferences in
   `.agents/AGENTS.md` link to `~/.pi/agent/AGENTS.md`.

@@ -29,7 +29,9 @@ The model selector remains separate from the startup default.
 Temporary credit routing and Fast Mode remain local.
 
 `defaultTools: ["+codemode"]` enables the batching tool alongside defaults.
-Subagents and the powerline footer install through the existing package list.
+The package list includes `pi-subagents` and `@tifan/pi-inline-skills`.
+The Billion Context package filter selects its Pi entry point.
+Sync installs the package by source. Export keeps the filter.
 `billion-context.json` tells Pi sync to keep `pi-subagents` as the only
 subagent extension. Sync disables `acp_delegate` in the default Billion
 Context JSON file under `${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/`.
@@ -98,21 +100,18 @@ session totals. Expect extra usage; never commit artifacts or credentials.
 Emergency bypass: `PI_OPENAI_SERVER_COMPACTION_ENABLED=0 pi`, or run with
 `--no-extensions` to bypass extensions entirely.
 
-## MCP: one adapter
+## Built-in MCP
 
-Built-in MCP is explicitly disabled with `extensions: ["-builtin:mcp"]`:
-`pi-mcp-adapter` owns `/mcp` and `mcpScript`. This avoids the duplicate-command
-warning without changing MCP credentials.
-`pi-web-access` 0.36.0 declares host-provided `typebox` as a `"*"` peer,
-fixing the dependency warning without patching installed package files.
+Pi reads `~/.pi/agent/mcp.json` directly. Sync merges the shared servers from
+`.agents/mcp-servers.json` into that file. Keep machine-specific commands
+such as `browse` and credentials there. Sync no longer writes the adapter's
+`~/.agents/mcp.json`. Move any local overrides from that file before switching.
 
-`pi-mcporter` was removed on 2026-12-10. In 201 sessions since 2026-09-15 it
-had two calls; the adapter had ten. Both bridged the same servers, and both
-added tool descriptions to every prompt. The adapter reads
-`~/.agents/mcp.json`, rendered from `.agents/mcp-servers.json`, plus
-machine-local Pi overrides in `~/.pi/agent/mcp.json`. Keep local-only servers,
-such as `browse`, in that override file. MCPorter's own configuration and
-OAuth store in `~/.mcporter` were left in place.
+For the Telegram bot, store the Telethon session string, not the bot token,
+in `~/.pi/agent/telegram-bot.session-string` with mode `0600`.
+Run `./sync-agents.sh pi-install` and `/reload`. If the file exists, Pi reads
+the session at startup. An existing `TELEGRAM_SESSION_STRING` setting in
+the server's `env` takes precedence. Export omits the session and its path.
 
 ## Verification: 2026-09-15
 

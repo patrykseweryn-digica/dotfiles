@@ -349,7 +349,7 @@ mcp_config_rows() {
 }
 
 cmd_mcp_check() {
-    local rows wanted actual runtime config failed=false
+    local rows wanted actual runtime config classified failed=false
     while IFS='|' read -r runtime config; do
         if [ ! -f "$config" ]; then
             echo "[ERROR] ${runtime} MCP config missing: $config" >&2
@@ -372,6 +372,17 @@ cmd_mcp_check() {
     normalize_mcp_inventory "$MCP_SERVERS" >"$wanted"
 
     for runtime in $AGENT_RUNTIMES; do
+        # The native Pi file also contains machine-local servers such as browse.
+        if [ "$runtime" = pi ]; then
+            classified="$(mktemp)"
+            if ! classify_mcp_rows "$rows" "$classified" ||
+                ! jq -c 'select(.runtime != "pi" or .managed or .portable)' \
+                    "$classified" >"$rows"; then
+                rm -f "$rows" "$wanted" "$classified"
+                return 1
+            fi
+            rm -f "$classified"
+        fi
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
         if [ "$runtime" = "codex" ]; then
@@ -401,16 +412,24 @@ render_pi_mcp_config() {
     local source_file="$1"
     local target_file="$2"
 
-    local excluded
+    local excluded telegram_session="" config='{}'
     excluded="$(excluded_mcp_servers)" || return 1
-    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" '
+    if [ -e "$source_file" ] || [ -L "$source_file" ]; then
+        config="$(read_json_config "$source_file")" || return 1
+    fi
+    if [ "$source_file" = "$HOME/.pi/agent/mcp.json" ] &&
+        [ -s "$HOME/.pi/agent/telegram-bot.session-string" ]; then
+        telegram_session='!cat ~/.pi/agent/telegram-bot.session-string'
+    fi
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" \
+        --arg telegram_session "$telegram_session" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
             ((.mcpServers // {}) | with_entries(
                 select(.key as $name | $excluded | index($name) | not)));
             .[$entry.key] as $live
             | .[$entry.key] = (
-                (($live // {}) | del(.command, .args, .url, .type, .enabled, .disabled))
+                (($live // {}) | del(.command, .args, .url, .type, .disabled))
                 + ($entry.value
                     | if ((.type // "") == "http") then
                         {url}
@@ -424,13 +443,10 @@ render_pi_mcp_config() {
                   end)
             )
         )
-    ' < <(
-        if [ -f "$source_file" ]; then
-            cat "$source_file"
-        else
-            echo '{}'
-        fi
-    ) >"$target_file"
+        | if $telegram_session != "" and ($mcp[0] | has("telegram")) then
+            .mcpServers.telegram.env.TELEGRAM_SESSION_STRING //= $telegram_session
+          else . end
+    ' <<<"$config" >"$target_file"
 }
 
 sync_pi_mcp_config() {
