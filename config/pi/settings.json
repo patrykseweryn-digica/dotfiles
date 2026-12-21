@@ -8,7 +8,6 @@
   ],
   "enabledModels": [
     "openai-codex/gpt-6.2-sol",
-    "anthropic/claude-opus-5-5",
     "anthropic/claude-fable-5-2",
     "anthropic/claude-haiku-5-5",
     "openai-codex/gpt-6.3-astra",
