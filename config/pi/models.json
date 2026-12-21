@@ -15,11 +15,13 @@
         "claude-opus-4-8": { "contextWindow": 300000 },
         "claude-opus-5": { "contextWindow": 300000 },
         "claude-opus-5-5": { "contextWindow": 300000 },
+        "claude-opus-5-6": { "contextWindow": 300000 },
         "claude-sonnet-4-5": { "contextWindow": 60000 },
         "claude-sonnet-4-5-20250929": { "contextWindow": 60000 },
         "claude-sonnet-4-6": { "contextWindow": 300000 },
         "claude-sonnet-5": { "contextWindow": 300000 },
-        "claude-sonnet-5-5": { "contextWindow": 300000 }
+        "claude-sonnet-5-5": { "contextWindow": 300000 },
+        "claude-sonnet-5-6": { "contextWindow": 300000 }
       }
     },
     "openai-codex": {
