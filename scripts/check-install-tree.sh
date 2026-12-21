@@ -22,6 +22,25 @@ env -i PATH="$PATH" bash "$DOTFILES_DIR/scripts/check-cli.sh"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
+# An old installation must drop the retired server without exporting it first.
+(
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    source "$DOTFILES_DIR/scripts/agents/mcp.sh"
+    export MCP_SERVERS="$DOTFILES_DIR/.agents/mcp-servers.json"
+    export AGENT_RUNTIMES="pi claude"
+    PI_MCP_CONFIG="$scratch/pi.json"
+    CLAUDE_USER_CONFIG="$scratch/claude.json"
+    log_info() { :; }
+    for config in "$PI_MCP_CONFIG" "$CLAUDE_USER_CONFIG"; do
+        printf '%s\n' '{"mcpServers":{"garmin-givemydata":{"type":"stdio","command":"uvx"},"local":{"type":"stdio","command":"local"}}}' >"$config"
+    done
+    build_mcp_candidate "$scratch/export.json" true
+    sync_pi_mcp_config
+    sync_claude_mcp_config
+    for config in "$scratch/export.json" "$PI_MCP_CONFIG" "$CLAUDE_USER_CONFIG"; do
+        jq -e '(.mcpServers // .) | .garmin and .local and (has("garmin-givemydata") | not)' "$config" >/dev/null
+    done
+)
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"just configure"* && "$menu" == *"just export skills"* ]]

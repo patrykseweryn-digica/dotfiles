@@ -1,6 +1,15 @@
 # shellcheck shell=bash
 # MCP server collection (Codex, Claude, Pi), classification, push, check, and plan.
 
+# A retired server must trigger removal, not a local addition on the next export.
+RETIRED_MCP_SERVER=garmin-givemydata
+
+excluded_mcp_servers() {
+    local excluded
+    excluded="$(excluded_agent_json mcp)" || return 1
+    jq -c --arg retired "$RETIRED_MCP_SERVER" '. + [$retired]' <<<"$excluded"
+}
+
 normalize_mcp_inventory() {
     jq -S '
         with_entries(
@@ -238,7 +247,9 @@ build_mcp_candidate() {
         rm -f "$rows" "$filtered"
         return 1
     }
-    mv "$filtered" "$rows"
+    jq -c --arg retired "$RETIRED_MCP_SERVER" 'select(.name != $retired)' \
+        "$filtered" >"$rows" || { rm -f "$rows" "$filtered"; return 1; }
+    rm -f "$filtered"
 
     if [ "$preserve_managed" = true ]; then
         conflicts=$(jq -s --slurpfile wanted "$MCP_SERVERS" '
@@ -391,7 +402,7 @@ render_pi_mcp_config() {
     local target_file="$2"
 
     local excluded
-    excluded="$(excluded_agent_json mcp)" || return 1
+    excluded="$(excluded_mcp_servers)" || return 1
     jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
@@ -488,7 +499,7 @@ sync_claude_mcp_config() {
     }
 
     local excluded
-    excluded="$(excluded_agent_json mcp)" || {
+    excluded="$(excluded_mcp_servers)" || {
         rm -f "$tmp"
         return 1
     }
@@ -612,7 +623,7 @@ cmd_mcp_plan() {
 
     # An excluded repository server is drift for apply to remove, not a
     # local addition to export.
-    if ! excluded="$(excluded_agent_json mcp)" ||
+    if ! excluded="$(excluded_mcp_servers)" ||
         ! unselected="$(jq -r -s --argjson excluded "$excluded" '
             map(select(.name as $name | $excluded | index($name)) | .name) |
             unique | .[]
