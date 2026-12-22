@@ -167,8 +167,8 @@ classify_mcp_rows() {
     jq -c -s --arg home "$HOME" --slurpfile wanted "$MCP_SERVERS" '
         def sensitive:
             test(
-                "(^|[-_])(access[-_]?token|api[-_]?key|secret|" +
-                "password|oauth)(=|:|$)";
+                "(^|[-_=?&])((access)?token|api[-_]?key|secret|" +
+                "password|oauth|authorization)(=|:|$)|\\bbearer\\s";
                 "i"
             );
         def portable:
@@ -186,7 +186,7 @@ classify_mcp_rows() {
                 (.url |
                     (test("^[a-z][a-z0-9+.-]*://[^/@]+@"; "i") or
                      test(
-                        "[?&](access_?token|api_?key|secret|" +
+                        "[?&]((access_?)?token|api_?key|secret|" +
                         "password|oauth)=";
                         "i"
                      )) | not

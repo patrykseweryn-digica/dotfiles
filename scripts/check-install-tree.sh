@@ -47,6 +47,27 @@ export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
     }
     [ "$(collect_codex_mcp | jq -r .name)" = shared ]
 )
+# A token in a server definition must keep that server out of the repository.
+(
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    source "$DOTFILES_DIR/scripts/agents/mcp.sh"
+    export MCP_SERVERS="$DOTFILES_DIR/.agents/mcp-servers.json"
+    jq -c 'to_entries[] | {name: .key, server: .value}' "$MCP_SERVERS" >"$scratch/rows"
+    jq -nc '
+        (["--header", "Authorization: Bearer EXAMPLE"], ["--header=Authorization: Basic EXAMPLE"],
+         ["Authorization:", "EXAMPLE"], ["bearer EXAMPLE"], ["--token", "EXAMPLE"],
+         ["--token=EXAMPLE"], ["GITHUB_TOKEN=EXAMPLE"], ["--api-key", "EXAMPLE"],
+         ["https://example.com/mcp?token=EXAMPLE"] |
+         {name: "secret", server: {type: "stdio", command: "npx", args: .}}),
+        ("token", "api_key", "access_token" |
+         {name: "secret", server: {type: "http", url: "https://example.com/mcp?\(.)=EXAMPLE"}}),
+        (["-y", "token-counter@latest"], ["--max-tokens", "5"], ["bearer-docs"] |
+         {name: "plain", server: {type: "stdio", command: "npx", args: .}})
+    ' >>"$scratch/rows"
+    classify_mcp_rows "$scratch/rows" "$scratch/classified"
+    jq -ces 'map(select(.portable == (.name == "secret"))) | if . == [] then true else ., false end' \
+        "$scratch/classified"
+) >&2
 # An old installation must drop the retired server without exporting it first.
 (
     source "$DOTFILES_DIR/scripts/agents/common.sh"
