@@ -77,6 +77,27 @@ cmd_skills_check
 rm -rf "$AGENT_SKILLS_DIR/leave-alone" "$CLAUDE_SKILLS_DIR/leave-alone"
 cp "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE"
 
+# Repair a missing skill without refreshing another from the same source.
+(
+    mkdir "$AGENT_SKILLS_DIR/current"
+    echo original >"$AGENT_SKILLS_DIR/current/SKILL.md"
+    stage="$STAGED_SKILLS_HOME/.agents/skills"
+    mkdir "$stage/current" "$stage/missing"
+    echo upstream >"$stage/current/SKILL.md"
+    echo restored >"$stage/missing/SKILL.md"
+    echo '{"skills":{"current":{"source":"test/a"},"missing":{"source":"test/a"}}}' >"$SKILL_LOCK_REPO"
+    cp "$SKILL_LOCK_REPO" "$STAGED_SKILL_LOCK"
+    echo '{"skills":{"current":{"source":"test/a","commit":"before"}}}' >"$SKILL_LOCK_LIVE"
+    reuse_installed_skills
+    grep -qx original "$stage/current/SKILL.md"
+    grep -qx restored "$stage/missing/SKILL.md"
+    jq -e '.skills.current.commit == "before"' "$STAGED_SKILL_LOCK" >/dev/null
+    rm -rf "$stage/current" "$stage/missing" "$AGENT_SKILLS_DIR/current"
+    echo '{"skills":{}}' >"$SKILL_LOCK_REPO"
+    cp "$SKILL_LOCK_REPO" "$STAGED_SKILL_LOCK"
+    cp "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE"
+)
+
 # A managed name collision must stop the replacement, not merge directories.
 rm -rf "$STAGED_SKILLS_ROOT/candidates"
 mkdir "$STAGED_SKILLS_HOME/.agents/skills/rex"

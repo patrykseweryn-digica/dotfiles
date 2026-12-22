@@ -566,6 +566,9 @@ apply_declared_tool() {
     local package_spec managed_by_mise script after_ver
     local -a update_args uv_args
 
+    if [ "${DOTFILES_UPDATE_MODE:-}" = sync ] && [ -n "$current" ]; then
+        return 0
+    fi
     case "$installer" in
     uv)
         if [ "$expected" = latest ]; then
@@ -789,7 +792,7 @@ install | update)
         }
     fi
     log_skipped_tools
-    [ -n "${DOTFILES_ENABLE_BEFORE+x}" ] || retire_opencode || exit 1
+    [ "$refresh" != true ] || retire_opencode || exit 1
     write_mise_agent_tools_config || exit 1
     install_declared_tools "$refresh"
     ;;

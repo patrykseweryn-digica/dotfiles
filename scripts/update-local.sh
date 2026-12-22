@@ -238,7 +238,7 @@ not_run=0
 refreshed=0
 remaining=0
 failed_phases=()
-cleanup_done=false
+export DOTFILES_UPDATE_MODE="$mode"
 
 finish_report() {
     print_final_report "$warnings_file" "$not_run_file" \
@@ -296,19 +296,6 @@ if [ "$blocked_fail" = true ] || [ "$blocked_export" = true ]; then
     print_blocked_plan_report "$blocked_fail" "$runner" \
         ${blocked_rows[@]+"${blocked_rows[@]}"} || exit 1
     exit 1
-fi
-
-has_pending_work=false
-if [ "$mode" = upgrade ] || awk -F '\t' \
-    '($1 == "UPDATE" || $1 == "FAIL") && $3 == "update" { found = 1; exit }
-     END { exit(found ? 0 : 1) }' "$plan_file"; then
-    has_pending_work=true
-fi
-
-# When fast sync has no pending installs, let old-version cleanup reclaim space first.
-if [ "$has_pending_work" = false ] && disk_has_old_versions; then
-    refresh_phase "old tool versions" disk_cleanup_old_versions || true
-    cleanup_done=true
 fi
 
 while IFS=$'\t' read -r status category action message; do
@@ -383,9 +370,8 @@ if [ "$mode" = upgrade ]; then
         node_ready=false
     fi
 
-    if disk_has_old_versions; then
+    if [ "$failed" -eq 0 ] && disk_has_old_versions; then
         refresh_phase "old tool versions" disk_cleanup_old_versions || true
-        cleanup_done=true
     fi
 
     if ! path_active agents/config/pi-packages; then
@@ -470,10 +456,6 @@ else
     fi
     if [ "$need_apps" = true ] && path_active apps; then
         refresh_phase "apps" "$GUI_APPS" install || true
-    fi
-    if [ "$cleanup_done" = false ] && disk_has_old_versions; then
-        refresh_phase "old tool versions" disk_cleanup_old_versions || true
-        cleanup_done=true
     fi
 fi
 

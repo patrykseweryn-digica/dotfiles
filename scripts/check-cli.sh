@@ -118,6 +118,45 @@ printf 'EXPORT\tplugins\texport\tNew plugin\n' >>"$scratch/rows"
 printf 'PASS\ttools\tnone\tOK\n' >"$scratch/rows"
 [[ "$(check_status)" == *"No action needed"* ]]
 
+# Run the real sync and upgrade workflows against a local upstream. Only
+# installation, tool execution, the plan and the open-file probe are stubs.
+(
+    rm "$DOTFILES_DIR/new"
+    git clone -q --bare "$DOTFILES_DIR" "$scratch/upstream"
+    git -C "$DOTFILES_DIR" remote add origin "$scratch/upstream"
+    git -C "$DOTFILES_DIR" fetch -q origin
+    branch="$(git -C "$DOTFILES_DIR" branch --show-current)"
+    git -C "$DOTFILES_DIR" branch -q -u "origin/$branch"
+    export UPDATE_SCRIPT="$root/scripts/update-local.sh" INSTALL_SCRIPT="$scratch/setup"
+    echo 'activate_node() { :; }' >"$INSTALL_SCRIPT"
+    export CORE_TOOLS="$scratch/core" AGENT_TOOLS="$scratch/agent" SYNC_AGENTS="$scratch/agents"
+    export GUI_APPS="$scratch/apps" PATH="$scratch:$PATH" GIT_ALLOW_PROTOCOL=file
+    for cmd in "$CORE_TOOLS" "$AGENT_TOOLS" "$SYNC_AGENTS" "$GUI_APPS"; do
+        printf '%s\n' '#!/bin/bash' 'echo "${0##*/} $*" >>"$HOME/calls"' >"$cmd"
+        chmod +x "$cmd"
+    done
+    printf '%s\n' '#!/bin/bash' 'case "$*" in *1.8.0) exit 0 ;; *) exit 1 ;; esac' >"$scratch/lsof"
+    chmod +x "$scratch/lsof"
+    echo DOTFILES_SELECTION=agents >"$DOTFILES_ENV_FILE"
+    versions="$HOME/.local/share/claude/versions"
+    mkdir -p "$versions" "$HOME/.local/bin"
+    ln -s "$versions/1.10.0" "$HOME/.local/bin/claude"
+    printf '#!/bin/bash\nexit 0\n' >"$versions/1.10.0"
+    chmod +x "$versions/1.10.0"
+    for runner in make just; do
+        command -v "$runner" >/dev/null || continue
+        touch "$versions"/{1.8.0,1.9.0,2.0.0,1.5.0-rc}
+        : >"$HOME/calls"
+        "$runner" sync >/dev/null
+        [ ! -s "$HOME/calls" ] && [ -e "$versions/1.9.0" ] || exit 1
+        "$runner" upgrade >/dev/null
+        grep -qx 'core update' "$HOME/calls"
+        [ ! -e "$versions/1.9.0" ]
+        for ver in 1.8.0 1.10.0 2.0.0 1.5.0-rc; do [ -e "$versions/$ver" ]; done
+    done
+)
+printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository\n' >"$DOTFILES_ENV_FILE"
+
 # Use the stubbed installer but real link deployment and state planning.
 unset DOTFILES_DIR STATE_PLAN
 cd "$scratch/repo"
