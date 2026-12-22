@@ -197,6 +197,7 @@ write_mise_agent_tools_config() {
         rm -f "$candidate"
         return 1
     }
+    keep_inactive_mise_entries "$MISE_AGENT_TOOLS_FILE" "$candidate" "$VERSIONS_FILE" || return 1
     if [ -f "$MISE_AGENT_TOOLS_FILE" ] &&
         cmp -s "$candidate" "$MISE_AGENT_TOOLS_FILE"; then
         rm -f "$candidate"

@@ -32,12 +32,14 @@ disk_collect_old_versions() {
         else
             installs_real="$(disk_canonical_path "$mise_installs" 2>/dev/null || true)"
             local mise_rows=""
-            if ! mise_rows="$(jq -r --argjson ls "$ls_json" '
+            if ! mise_rows="$(jq -r --argjson ls "$ls_json" \
+                --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+                '"$TOOL_TREE_JQ"'
                 def managed:
                     [{id: "node", name: "Node", cmd: "node"}] +
-                    [.tools[] | select(.scope == "core") |
+                    [.tools[] | select(tool_active and .scope == "core") |
                         {id: (.mise // .name), name: .name, cmd: .commands[0]}] +
-                    [.tools[] | select(.installer == "npm") |
+                    [.tools[] | select(tool_active and .installer == "npm") |
                         {id: ("npm:" + .package), name: .name, cmd: .command}];
                 if ($ls | type) != "object" then
                     error("invalid mise ls json")
@@ -89,7 +91,7 @@ disk_collect_old_versions() {
     local claude_dir="${CLAUDE_VERSIONS_DIR:-${xdg_data}/claude/versions}"
     local claude_bin="${CLAUDE_BIN:-${HOME}/.local/bin/claude}"
     local versions_real entry ver
-    if [ -d "$claude_dir" ]; then
+    if [ -d "$claude_dir" ] && path_active agents/harness/claude-code; then
         if [ ! -e "$claude_bin" ] && [ ! -L "$claude_bin" ]; then
             claude_bin="$(command -v claude 2>/dev/null || true)"
         fi
@@ -116,7 +118,7 @@ disk_collect_old_versions() {
     local cursor_dir="${CURSOR_VERSIONS_DIR:-${xdg_data}/cursor-agent/versions}"
     local cursor_bin="${CURSOR_BIN:-${HOME}/.local/bin/agent}"
     local rel_active
-    if [ -d "$cursor_dir" ]; then
+    if [ -d "$cursor_dir" ] && path_active agents/harness/cursor-cli; then
         if [ ! -e "$cursor_bin" ] && [ ! -L "$cursor_bin" ]; then
             cursor_bin="$(command -v agent 2>/dev/null || true)"
         fi

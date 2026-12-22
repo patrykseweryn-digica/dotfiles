@@ -254,6 +254,10 @@
     },
     {
       "from": "scripts/disk-cleanup.sh",
+      "to": "scripts/groups.sh"
+    },
+    {
+      "from": "scripts/disk-cleanup.sh",
       "to": "scripts/operation.sh"
     },
     {

@@ -120,6 +120,20 @@ TOOL_TREE_JQ="$ACTIVE_NODE_JQ"'
         end;
 '
 
+# A disabled tool keeps its existing mise entry. Never add it on a fresh host.
+keep_inactive_mise_entries() {
+    local previous="$1" candidate="$2" inventory="$3"
+    [ -f "$previous" ] || return 0
+    jq -r --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+        '"$TOOL_TREE_JQ"'
+        .tools[] | select(tool_active | not) |
+        if .scope == "core" then (.mise // .name)
+        elif .installer == "npm" then ("npm:" + .package)
+        else empty end | @json
+    ' "$inventory" | awk 'FILENAME == "-" {keep[$0] = 1; next}
+        $1 in keep && $2 == "=" {print}' - "$previous" >>"$candidate"
+}
+
 groups_env_file() {
     printf '%s\n' "${DOTFILES_ENV_FILE:-${DOTFILES_DIR}/.env}"
 }

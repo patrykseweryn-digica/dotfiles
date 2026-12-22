@@ -124,8 +124,9 @@ report skipped elements with `<path>` and their reason.
   (`agents/mcp/<server>`) by path for each active harness of Claude,
   Codex, and Pi. `install-tree.py agents` writes the selected copies of the
   inventories.
-- Apply removes an installed element that the selection excludes.
-  Status reports it as `UPDATE` with `not selected: <name>` until then.
+- After disabling Exa, apply another MCP change. Check that Codex, Claude
+  and Pi keep Exa and status reports no drift for it. Repeat with a skill
+  when replacing the shared directory. Only explicit removal should delete it.
 - A new skill under a selected author branch installs on the next sync or
   upgrade. `DOTFILES_SELECTION` stays unchanged.
 - Skipped branches and elements print `<path>` and their reason.

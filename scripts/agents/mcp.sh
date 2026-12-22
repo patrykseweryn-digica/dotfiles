@@ -4,10 +4,10 @@
 # A retired server must trigger removal, not a local addition on the next export.
 RETIRED_MCP_SERVER=garmin-givemydata
 
-excluded_mcp_servers() {
-    local excluded
-    excluded="$(excluded_agent_json mcp)" || return 1
-    jq -c --arg retired "$RETIRED_MCP_SERVER" '. + [$retired]' <<<"$excluded"
+selected_mcp_rows() {
+    jq -c --argjson disabled "$(excluded_agent_json mcp)" '
+        select(.name as $name | $disabled | index($name) | not)
+    '
 }
 
 normalize_mcp_inventory() {
@@ -366,7 +366,7 @@ cmd_mcp_check() {
 
     rows="$(mktemp)"
     wanted="$(mktemp)"
-    collect_mcp_rows >"$rows" || {
+    collect_mcp_rows | selected_mcp_rows >"$rows" || {
         rm -f "$rows" "$wanted"
         return 1
     }
@@ -413,8 +413,7 @@ render_pi_mcp_config() {
     local source_file="$1"
     local target_file="$2"
 
-    local excluded telegram_session="" config='{}'
-    excluded="$(excluded_mcp_servers)" || return 1
+    local telegram_session="" config='{}'
     if [ -e "$source_file" ] || [ -L "$source_file" ]; then
         config="$(read_json_config "$source_file")" || return 1
     fi
@@ -422,12 +421,11 @@ render_pi_mcp_config() {
         [ -s "$HOME/.pi/agent/telegram-bot.session-string" ]; then
         telegram_session='!cat ~/.pi/agent/telegram-bot.session-string'
     fi
-    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" \
+    jq -S --slurpfile mcp "$MCP_SERVERS" --arg retired "$RETIRED_MCP_SERVER" \
         --arg telegram_session "$telegram_session" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
-            ((.mcpServers // {}) | with_entries(
-                select(.key as $name | $excluded | index($name) | not)));
+            ((.mcpServers // {}) | del(.[$retired]));
             .[$entry.key] as $live
             | .[$entry.key] = (
                 (($live // {}) | del(.command, .args, .url, .type, .disabled))
@@ -475,12 +473,14 @@ sync_claude_mcp_permissions() {
     tmp="$(mktemp)"
     mkdir -p "$(dirname "$CLAUDE_SETTINGS_FILE")"
 
-    jq -S --slurpfile mcp "$MCP_SERVERS" '
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson disabled "$(excluded_agent_json mcp)" '
+        ($disabled | map("mcp__" + . + "__*")) as $keep |
         ($mcp[0] | keys | map("mcp__" + . + "__*")) as $wanted
         | .permissions.allow = (
             (.permissions.allow // [])
             | map(select(
-                (startswith("mcp__") and endswith("__*")) | not
+                . as $rule | ($keep | index($rule)) != null or
+                ((startswith("mcp__") and endswith("__*")) | not)
             ))
             | . + $wanted
         )
@@ -515,16 +515,10 @@ sync_claude_mcp_config() {
         return 1
     }
 
-    local excluded
-    excluded="$(excluded_mcp_servers)" || {
-        rm -f "$tmp"
-        return 1
-    }
-    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson excluded "$excluded" '
+    jq -S --slurpfile mcp "$MCP_SERVERS" --arg retired "$RETIRED_MCP_SERVER" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
-            ((.mcpServers // {}) | with_entries(
-                select(.key as $name | $excluded | index($name) | not)));
+            ((.mcpServers // {}) | del(.[$retired]));
             .[$entry.key] as $live
             | .[$entry.key] = (
                 $entry.value
@@ -579,7 +573,7 @@ cmd_mcp_plan() {
     local claude_json="" pi_json=""
     local rows filtered wanted conflicts actual runtime names
     local missing_configs="" filter_err non_portable mcp_err drifted=""
-    local excluded unselected unselected_runtimes
+    local retired_runtimes
     local status=PASS
     if runtime_active claude &&
         ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
@@ -616,7 +610,7 @@ cmd_mcp_plan() {
         { ! runtime_active codex || collect_codex_mcp; } &&
             { ! runtime_active claude || collect_claude_mcp - <<<"$claude_json"; } &&
             { ! runtime_active pi || collect_pi_mcp - <<<"$pi_json"; }
-    } >"$rows"; then
+    } | selected_mcp_rows >"$rows"; then
         rm -f "$rows" "$wanted"
         mcp_err="$(jq -r '.mcpError // empty' <<<"$codex_plan" 2>/dev/null || true)"
         emit_category_plan FAIL mcp MCP "" \
@@ -638,24 +632,12 @@ cmd_mcp_plan() {
     fi
     mv "$filtered" "$rows"
 
-    # An excluded repository server is drift for apply to remove, not a
-    # local addition to export.
-    if ! excluded="$(excluded_mcp_servers)" ||
-        ! unselected="$(jq -r -s --argjson excluded "$excluded" '
-            map(select(.name as $name | $excluded | index($name)) | .name) |
-            unique | .[]
-        ' "$rows")" ||
-        ! unselected_runtimes="$(jq -r -s --argjson excluded "$excluded" '
-            map(select(.name as $name | $excluded | index($name)) | .runtime) |
-            unique | .[]
-        ' "$rows")"; then
-        rm -f "$rows" "$wanted"
-        return 1
-    fi
     filtered="$(mktemp)"
-    if ! jq -c --argjson excluded "$excluded" '
-        select(.name as $name | $excluded | index($name) | not)
-    ' "$rows" >"$filtered"; then
+    if ! retired_runtimes="$(jq -r --arg retired "$RETIRED_MCP_SERVER" '
+        select(.name == $retired) | .runtime' "$rows")" ||
+        ! jq -c --arg retired "$RETIRED_MCP_SERVER" '
+            select(.name != $retired)
+        ' "$rows" >"$filtered"; then
         rm -f "$rows" "$wanted" "$filtered"
         return 1
     fi
@@ -693,16 +675,14 @@ cmd_mcp_plan() {
         rm -f "$actual"
     done
     rm -f "$rows" "$wanted"
-    if [ -n "$unselected" ]; then
+    if [ -n "$retired_runtimes" ]; then
         status="$(merge_plan_status "$status" UPDATE)"
-        drifted="$(printf '%s\n' "$drifted" "$unselected_runtimes" |
+        drifted="$(printf '%s\n' "$drifted" "$retired_runtimes" |
             awk 'NF && !seen[$0]++')"
     fi
     if [ "$status" = UPDATE ] && [ -n "$drifted" ]; then
         local detail
         detail="drifted: $(format_plan_list "$drifted")"
-        [ -z "$unselected" ] ||
-            detail="${detail}; not selected: $(format_plan_list "$unselected")"
         emit_category_plan "$status" mcp MCP "$names" "$detail"
     else
         emit_category_plan "$status" mcp MCP "$names"

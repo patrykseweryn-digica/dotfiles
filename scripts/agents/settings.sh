@@ -94,16 +94,25 @@ render_claude_settings() {
     }
     validate_plugin_manifest "$CLAUDE_MANIFEST" || return 1
 
-    jq -S --slurpfile m "$CLAUDE_MANIFEST" --slurpfile mcp "$MCP_SERVERS" '
+    local live=/dev/null
+    [ ! -f "$CLAUDE_SETTINGS_FILE" ] || live="$CLAUDE_SETTINGS_FILE"
+    jq -S --slurpfile m "$CLAUDE_MANIFEST" --slurpfile mcp "$MCP_SERVERS" \
+        --slurpfile live "$live" --slurpfile off "${AGENT_EXCLUDED_FILE:-/dev/null}" '
+        def preserved($keys):
+            (. // {} | with_entries(select(.key as $k | $keys | index($k))));
+        ($off[0].mcp // [] | map("mcp__" + . + "__*")) as $keep |
+        ($live[0].permissions.allow // [] | map(select(. as $p | $keep | index($p)))) as $local |
         ($mcp[0] // {} | keys | map("mcp__" + . + "__*")) as $mcp_permissions |
         .permissions.allow = ((.permissions.allow // []) as $allow |
-            $allow + ($mcp_permissions - $allow)) |
+            $allow + (($local + $mcp_permissions) - $allow)) |
         .enabledPlugins = ($m[0].plugins | to_entries |
             map(select(.value.claude != null) | {
                 (.value.claude): true
             }) | add // {}) |
         .extraKnownMarketplaces = ($m[0].marketplaces // {} | to_entries |
-            map({(.key): {"source": .value}}) | add // {})
+            map({(.key): {"source": .value}}) | add // {}) |
+        .enabledPlugins += ($live[0].enabledPlugins | preserved($off[0].claudePlugins // [])) |
+        .extraKnownMarketplaces += ($live[0].extraKnownMarketplaces | preserved($off[0].marketplaces // []))
     ' "$CLAUDE_TEMPLATE_FILE" >"$target_file"
 }
 

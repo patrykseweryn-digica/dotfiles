@@ -62,7 +62,7 @@ def select(live, managed):
     }
 
 
-def plan_settings(live_text, live, managed, inventory, loads):
+def plan_settings(live_text, live, managed, inventory, loads, disabled=()):
     result = merge(copy.deepcopy(live), managed)
     if inventory is None:
         return result, {}
@@ -70,7 +70,7 @@ def plan_settings(live_text, live, managed, inventory, loads):
     if not isinstance(servers, dict):
         raise TypeError("Codex mcp_servers must be a TOML table")
 
-    # Keep recognizing old managed blocks so removed servers stay removed.
+    # Move disabled servers out of the managed block without dropping them.
     lines = live_text.splitlines()
     if START in lines:
         start = lines.index(START)
@@ -79,7 +79,7 @@ def plan_settings(live_text, live, managed, inventory, loads):
         end = lines.index(END, start + 1)
         old = loads("\n".join(lines[start + 1 : end]))
         for name in old.get("mcp_servers", {}):
-            if name not in inventory:
+            if name not in inventory and name not in disabled:
                 servers.pop(name, None)
 
     managed_servers = {}
@@ -324,9 +324,13 @@ def main():
     try:
         # The MCP category is off on this machine: leave its servers alone.
         inventory = None if mcp == os.devnull else json.loads(Path(mcp).read_text())
+        exclusions = os.environ.get("AGENT_EXCLUDED_FILE")
+        disabled = json.loads(Path(exclusions).read_text())["mcp"] if exclusions else ()
     except (OSError, ValueError) as exc:
         raise ValueError(f"Cannot read MCP inventory {mcp}: {exc}") from exc
-    local, managed_servers = plan_settings(live_text, live, managed, inventory, loads)
+    local, managed_servers = plan_settings(
+        live_text, live, managed, inventory, loads, disabled
+    )
     expected = copy.deepcopy(local)
     if managed_servers:
         expected.setdefault("mcp_servers", {}).update(managed_servers)
