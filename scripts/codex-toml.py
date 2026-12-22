@@ -64,6 +64,8 @@ def select(live, managed):
 
 def plan_settings(live_text, live, managed, inventory, loads):
     result = merge(copy.deepcopy(live), managed)
+    if inventory is None:
+        return result, {}
     servers = result.setdefault("mcp_servers", {})
     if not isinstance(servers, dict):
         raise TypeError("Codex mcp_servers must be a TOML table")
@@ -319,7 +321,8 @@ def main():
         return 0
 
     try:
-        inventory = json.loads(Path(mcp).read_text())
+        # The MCP category is off on this machine: leave its servers alone.
+        inventory = None if mcp == os.devnull else json.loads(Path(mcp).read_text())
     except (OSError, ValueError) as exc:
         raise ValueError(f"Cannot read MCP inventory {mcp}: {exc}") from exc
     local, managed_servers = plan_settings(live_text, live, managed, inventory, loads)

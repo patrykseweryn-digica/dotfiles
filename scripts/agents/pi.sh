@@ -220,7 +220,7 @@ pi_resources() {
     done
 }
 
-cmd_pi_install() {
+install_pi_config() {
     log_info "Installing Pi agent config..."
     mkdir -p "$PI_AGENT_DIR" || return 1
     ln -sfn "$PI_AGENTS_SOURCE" "$PI_AGENTS_FILE" || return 1
@@ -228,8 +228,12 @@ cmd_pi_install() {
     pi_resources install || return 1
     pi_models install || return 1
     pi_billion_context install || return 1
-    restore_pi_packages || return 1
-    sync_pi_mcp_config || return 1
+    restore_pi_packages
+}
+
+cmd_pi_install() {
+    install_pi_config || return 1
+    sync_pi_mcp_config
 }
 
 cmd_pi_check() {

@@ -211,14 +211,18 @@ plan_herdr_hook() {
     fi
 }
 
-cmd_claude_install() {
+install_claude_config() {
     log_info "Installing Claude agent config..."
     link_file "$CLAUDE_AGENTS_SOURCE" "$CLAUDE_AGENTS_FILE" || return 1
 
     log_info "Installing Claude Code config..."
     mkdir -p "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR" || return 1
 
-    generate_claude_settings || return 1
+    generate_claude_settings
+}
+
+cmd_claude_install() {
+    install_claude_config || return 1
     sync_claude_mcp_config || return 1
 
     cmd_claude_plugins_push || return 1

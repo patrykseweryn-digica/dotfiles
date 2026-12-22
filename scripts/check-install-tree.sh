@@ -21,6 +21,10 @@ env -i PATH="$PATH" bash "$DOTFILES_DIR/scripts/check-cli.sh"
 # Exercise real planning and deployment without touching the user's checkout or HOME.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
+# Keep the uv cache: the scratch HOME has none.
+UV_CACHE_DIR="$(uv cache dir)"
+UV_PYTHON_INSTALL_DIR="$(uv python dir)"
+export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
 # An old installation must drop the retired server without exporting it first.
 (
@@ -55,6 +59,30 @@ assert changed["settings"] == 0, changed
 assert changed["modelDrift"] == ["model b, repo a"], changed
 assert "modelDrift" not in plan("config", dict(repo), dict(repo), home)
 PYTHON
+# Setup must leave every category that is off as it is.
+(
+    export HOME="$scratch/off" PATH="$scratch/off/bin:$PATH"
+    mkdir -p "$HOME/bin" "$HOME/.codex"
+    for tool in claude codex npx pi skills; do
+        printf '#!/bin/bash\necho "%s $*" >>"%s/calls"\n' "$tool" "$HOME" >"$HOME/bin/$tool"
+        chmod +x "$HOME/bin/$tool"
+    done
+    # Print the live server names and whether repository settings arrived.
+    install_codex() {
+        printf 'DOTFILES_SELECTION=agents/harness/codex,%s\n' "$1" >"$DOTFILES_ENV_FILE"
+        printf '[mcp_servers.local]\ncommand = "local"\n' >"$HOME/.codex/config.toml"
+        bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
+            cat "$scratch/out" >&2
+            return 1
+        }
+        [ ! -e "$HOME/calls" ] || { cat "$HOME/calls" >&2; return 1; }
+        grep -c '^personality = ' "$HOME/.codex/config.toml" || true
+        grep -c '^\[mcp_servers\.exa\]' "$HOME/.codex/config.toml" || true
+        grep -q '^\[mcp_servers\.local\]' "$HOME/.codex/config.toml"
+    }
+    [ "$(install_codex agents/config/codex)" = $'1\n0' ]
+    [ "$(install_codex agents/mcp)" = $'0\n1' ]
+)
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"just configure"* && "$menu" == *"just export skills"* ]]

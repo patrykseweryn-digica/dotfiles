@@ -562,11 +562,11 @@ sync_claude_mcp_config() {
 cmd_push_mcp() {
     log_skipped_agent_elements mcp
     if runtime_active codex; then
-        sync_codex_mcp_config
+        sync_codex_mcp_config || return 1
     fi
     if runtime_active claude; then
-        sync_claude_mcp_config
-        sync_claude_mcp_permissions
+        sync_claude_mcp_config || return 1
+        sync_claude_mcp_permissions || return 1
     fi
     if runtime_active pi; then
         sync_pi_mcp_config

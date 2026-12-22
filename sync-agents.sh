@@ -260,20 +260,32 @@ cmd_settings_install() {
     esac
 }
 
-# Sync shared agent config into each runtime whose harness is active.
+# Sync each selected category into the runtimes whose harness is active.
 cmd_install() {
-    cmd_plugin_provider_preflight || return 1
-    if cmd_skills_check >/dev/null 2>&1; then
-        log_info "Runtime skills already match repository intent"
-    else
-        cmd_push_skills || return 1
+    ! path_active agents/plugins || cmd_plugin_provider_preflight || return 1
+    if path_active agents/skills; then
+        if cmd_skills_check >/dev/null 2>&1; then
+            log_info "Runtime skills already match repository intent"
+        else
+            cmd_push_skills || return 1
+        fi
     fi
-    ! runtime_active codex || cmd_codex_install || return 1
-    ! runtime_active pi || cmd_pi_install || return 1
-    ! runtime_active claude || cmd_claude_install || return 1
-    if runtime_active codex; then
-        cmd_codex_marketplace_plugins_push || return 1
-        cmd_codex_plugins_check || return 1
+    if runtime_active codex && path_active agents/config/codex; then
+        cmd_codex_install || return 1
+    fi
+    if runtime_active pi && path_active agents/config/pi-packages; then
+        install_pi_config || return 1
+    fi
+    if runtime_active claude && path_active agents/config/claude; then
+        install_claude_config || return 1
+    fi
+    ! path_active agents/mcp || cmd_push_mcp || return 1
+    if path_active agents/plugins; then
+        ! runtime_active claude || cmd_claude_plugins_push || return 1
+        if runtime_active codex; then
+            cmd_codex_marketplace_plugins_push || return 1
+            cmd_codex_plugins_check || return 1
+        fi
     fi
 
     log_info "Agent config sync complete"
@@ -304,6 +316,19 @@ state-plan | settings-install | install | push-mcp | mcp-check | \
     codex-plugins-check | pi-install | pi-check | claude-install | \
     claude-prune | claude-settings-check)
     prepare_selected_agent_inventories || exit 1
+    ;;
+esac
+
+# Codex keeps settings and MCP servers in one file. An empty source leaves
+# the part whose category is off as it is.
+case "${1:-}" in
+state-plan | install | push-mcp)
+    path_active agents/config/codex || CODEX_SETTINGS_TEMPLATE=/dev/null
+    ;;
+esac
+case "${1:-}" in
+state-plan | install | settings-install)
+    path_active agents/mcp || MCP_SERVERS=/dev/null
     ;;
 esac
 
