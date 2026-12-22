@@ -75,7 +75,7 @@ required = true
 conditions = ["screen"]
 
 ["shell/terminal/fonts"]
-label = "Maple Mono NF, JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts"
+label = "Maple Mono NF, Figtree, JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts"
 files = ["bootstrap.d/06-fonts.sh"]
 
 ["shell/terminal/gnome-terminal"]
@@ -250,6 +250,11 @@ links = ["config/Code/keybindings.json"]
 label = "VS Code extensions"
 requires = ["apps/dev/vscode"]
 files = ["config/Code/extensions.txt"]
+
+["editors/obsidian"]
+label = "Obsidian settings, theme and snippets"
+conditions = ["screen"]
+files = ["bootstrap.d/11-obsidian.sh"]
 
 ["dev"]
 label = "Development tools"

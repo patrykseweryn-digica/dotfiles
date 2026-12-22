@@ -1,0 +1,17 @@
+{
+  "pdfExportSettings": {
+    "includeName": true,
+    "pageSize": "A4",
+    "landscape": false,
+    "margin": "0",
+    "downscalePercent": 100
+  },
+  "promptDelete": false,
+  "alwaysUpdateLinks": true,
+  "spellcheck": false,
+  "vimMode": true,
+  "attachmentFolderPath": "_resources",
+  "newFileLocation": "folder",
+  "newFileFolderPath": "Inbox",
+  "openBehavior": "daily"
+}

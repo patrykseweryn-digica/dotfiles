@@ -1,0 +1,229 @@
+/* Dashboard nawyków: Osiąganie swoich celów/Nawyki.md */
+.nawyki {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 0.15rem 0.5rem 1.25rem;
+  box-sizing: border-box;
+}
+
+.nawyki__title {
+  margin: 1.5rem 0 0.9rem;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted, #9a9a9a);
+  text-decoration: none !important;
+}
+
+.nawyki__title:first-child {
+  margin-top: 0.2rem;
+}
+
+.nawyki-streaks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.nawyki-card {
+  flex: 1 1 10.25rem;
+  max-width: 13rem;
+  min-width: 9.25rem;
+  padding: 0.95rem 0.9rem 0.9rem;
+  border-radius: 14px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(94, 179, 158, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.nawyki-card.is-all {
+  border-color: rgba(217, 155, 67, 0.5);
+  background: rgba(217, 155, 67, 0.09);
+}
+
+.nawyki-card__name {
+  font-size: 0.74rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: #5eb39e;
+  margin-bottom: 0.4rem;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.nawyki-card.is-all .nawyki-card__name {
+  color: #d99b43;
+}
+
+.nawyki-card__current {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  font-size: 2.05rem;
+  font-weight: 750;
+  line-height: 1.05;
+  color: var(--text-normal, #e8e8e8);
+}
+
+.nawyki-card__fire {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.nawyki-card__record {
+  margin-top: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--text-muted, #9a9a9a);
+}
+
+.nawyki-cal__legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.85rem 1.1rem;
+  font-size: 0.68rem;
+  color: var(--text-muted, #9a9a9a);
+  margin: 0 0 1.15rem;
+}
+
+.nawyki-cal__swatch {
+  display: inline-block;
+  width: 0.68rem;
+  height: 0.68rem;
+  border-radius: 3px;
+  margin-right: 0.32rem;
+  vertical-align: -1px;
+}
+
+.nawyki-cal__swatch.is-done { background: #5eb39e; }
+.nawyki-cal__swatch.is-missed {
+  background: #24302e;
+  box-shadow: inset 0 0 0 1px rgba(94, 179, 158, 0.2);
+}
+.nawyki-cal__swatch.is-today {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px #d99b43;
+}
+
+.nawyki-cal__month {
+  margin: 0 0 1.6rem;
+}
+
+.nawyki-cal__month-title {
+  display: block;
+  text-align: center;
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #d99b43;
+  margin: 0 0 0.95rem;
+  text-decoration: none !important;
+}
+
+.nawyki-cal__habits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 1.35rem 1.85rem;
+}
+
+.nawyki-cal__habit {
+  text-align: center;
+}
+
+.nawyki-cal__habit-name {
+  font-size: 0.76rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: #5eb39e;
+  margin: 0 0 0.5rem;
+  text-align: center;
+}
+
+.nawyki-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1.9rem);
+  gap: 5px;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.nawyki-cal__dow {
+  text-align: center;
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, #9a9a9a);
+  padding-bottom: 0.05rem;
+}
+
+.nawyki-cal__cell {
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none !important;
+  color: inherit;
+  box-sizing: border-box;
+}
+
+.nawyki-cal__cell.is-pad {
+  background: transparent;
+}
+
+.nawyki-cal__cell.is-done {
+  background: #5eb39e;
+  color: #142422;
+  font-weight: 700;
+}
+
+.nawyki-cal__cell.is-missed {
+  background: #24302e;
+  color: rgba(255, 255, 255, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(94, 179, 158, 0.16);
+}
+
+.nawyki-cal__cell.is-future,
+.nawyki-cal__cell.is-empty {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-faint, #5c5c5c);
+  font-weight: 500;
+}
+
+.nawyki-cal__cell.is-today {
+  box-shadow: inset 0 0 0 2px #d99b43;
+}
+
+.nawyki-cal__cell.is-done.is-today {
+  box-shadow: inset 0 0 0 2px #d99b43;
+}
+
+.nawyki-cal__cell:not(.is-pad):hover {
+  filter: brightness(1.14);
+}
+
+@media (max-width: 720px) {
+  .nawyki {
+    padding-inline: 0.2rem;
+  }
+  .nawyki-cal__grid {
+    grid-template-columns: repeat(7, 1.6rem);
+    gap: 4px;
+  }
+  .nawyki-cal__cell {
+    width: 1.6rem;
+    height: 1.6rem;
+    font-size: 0.68rem;
+  }
+}

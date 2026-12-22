@@ -1,0 +1,7 @@
+.markdown-preview-view table {
+  width: 100%;
+}
+.markdown-preview-view table th,
+.markdown-preview-view table td {
+  width: auto;
+}

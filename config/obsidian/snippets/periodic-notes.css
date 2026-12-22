@@ -1,0 +1,120 @@
+.callout[data-callout="goals"] {
+  --callout-color: 94, 179, 158;
+  --callout-icon: lucide-target;
+  border: 1px solid rgba(94, 179, 158, 0.22);
+  border-left: 3px solid rgba(94, 179, 158, 0.7);
+  border-radius: 10px;
+  background: rgba(94, 179, 158, 0.07);
+}
+
+.callout[data-callout="ritual"] {
+  --callout-color: 217, 155, 67;
+  --callout-icon: lucide-calendar-check;
+  border: 1px solid rgba(217, 155, 67, 0.22);
+  border-left: 3px solid rgba(217, 155, 67, 0.65);
+  border-radius: 10px;
+  background: rgba(217, 155, 67, 0.06);
+}
+
+.callout[data-callout="goals"] > .callout-title,
+.callout[data-callout="ritual"] > .callout-title {
+  gap: 0.5rem;
+  font-size: 0.9em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.callout[data-callout="goals"] > .callout-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.callout[data-callout="goals"] > .callout-title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.callout[data-callout="goals"] > .callout-content,
+.callout[data-callout="ritual"] > .callout-content {
+  padding-top: 0.35rem;
+  line-height: 1.5;
+}
+
+.callout[data-callout="goals"] .markdown-embed {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.callout[data-callout="goals"] .markdown-embed-title {
+  display: none;
+}
+
+.callout[data-callout="goals"] .markdown-embed-link,
+.callout[data-callout="goals"] .file-embed-link {
+  display: none;
+}
+
+.callout[data-callout="goals"] .markdown-embed-content {
+  max-height: none;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+  overflow: visible;
+}
+
+.callout[data-callout="goals"] .markdown-preview-view {
+  padding: 0;
+}
+
+.callout[data-callout="goals"] .markdown-preview-sizer {
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+
+.callout[data-callout="goals"] .markdown-embed-content h2:first-child,
+.callout[data-callout="goals"] .markdown-embed-content .el-h2:first-child {
+  display: none;
+}
+
+.callout[data-callout="goals"] ul {
+  margin: 0.25rem 0 0.1rem;
+  padding-inline-start: 1.25rem;
+}
+
+.callout[data-callout="goals"] ul.contains-task-list {
+  padding-inline-start: 1.75rem;
+}
+
+.callout[data-callout="goals"] li {
+  margin: 0.28rem 0;
+  padding-inline-start: 0.15rem;
+}
+
+.callout[data-callout="goals"] li::marker {
+  color: rgb(94, 179, 158);
+}
+
+.callout[data-callout="ritual"] p {
+  margin: 0.2rem 0;
+}
+
+.markdown-source-view.mod-cm6 .cm-callout:has(.callout[data-callout="goals"]),
+.markdown-source-view.mod-cm6 .cm-callout:has(.callout[data-callout="ritual"]) {
+  pointer-events: none;
+}
+
+.markdown-source-view.mod-cm6 .cm-callout:has(.callout[data-callout="goals"]) a,
+.markdown-source-view.mod-cm6 .cm-callout:has(.callout[data-callout="ritual"]) a {
+  pointer-events: auto;
+}
+
+.markdown-source-view.mod-cm6 .cm-callout:has(.callout[data-callout="goals"]) .edit-block-button,
+.markdown-source-view.mod-cm6 .cm-callout:has(.callout[data-callout="ritual"]) .edit-block-button {
+  display: none;
+}
+
+/* Nawyki: pełne nazwy długich properties (np. wykonaj-top3-zadania) */
+body {
+  --metadata-label-width: 15em;
+}

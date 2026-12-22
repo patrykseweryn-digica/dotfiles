@@ -1,0 +1,11 @@
+{
+  "colorGroups": [
+    {
+      "query": "path: \"Daily Notes\"  ",
+      "color": {
+        "a": 1,
+        "rgb": 14701138
+      }
+    }
+  ]
+}

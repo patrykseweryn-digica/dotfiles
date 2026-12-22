@@ -1,0 +1,13 @@
+{
+  "accentColor": "#d9840d",
+  "theme": "obsidian",
+  "cssTheme": "Things",
+  "interfaceFontFamily": "Figtree",
+  "textFontFamily": "Figtree",
+  "monospaceFontFamily": "Maple Mono NF",
+  "enabledCssSnippets": [
+    "wide-tables",
+    "periodic-notes",
+    "nawyki"
+  ]
+}

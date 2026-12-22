@@ -216,6 +216,7 @@ def build_graph():
                 link_source,
                 "bootstrap.d/06-fonts.sh",
                 "bootstrap.d/08-terminal.sh",
+                "bootstrap.d/11-obsidian.sh",
             ],
             "target": platforms,
             "install_group": graphics_group,

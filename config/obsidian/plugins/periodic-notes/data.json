@@ -1,0 +1,28 @@
+{
+  "showGettingStartedBanner": false,
+  "hasMigratedWeeklyNoteSettings": true,
+  "weekly": {
+    "format": "YYYY-MM-DD",
+    "folder": "Zapiski & Notatki/Weekly Notes",
+    "template": "Templates/Weekly",
+    "enabled": true
+  },
+  "monthly": {
+    "format": "YYYY-MM",
+    "folder": "Zapiski & Notatki/Monthly Notes",
+    "template": "Templates/Monthly",
+    "enabled": true
+  },
+  "quarterly": {
+    "format": "YYYY-[Q]Q",
+    "folder": "Zapiski & Notatki/Quarterly Notes",
+    "template": "Templates/Quarterly",
+    "enabled": true
+  },
+  "yearly": {
+    "format": "[Cele na ]YYYY[ rok]",
+    "template": "Templates/Yearly",
+    "folder": "Osiąganie swoich celów",
+    "enabled": true
+  }
+}

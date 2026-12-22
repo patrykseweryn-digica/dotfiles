@@ -464,6 +464,7 @@ main() {
     fi
     run_optional_step "developer tools" install_developer_tools
     run_path_step shell/terminal/gnome-terminal optional "terminal colors" install_terminal_colors
+    run_path_step editors/obsidian optional "Obsidian settings" install_obsidian_settings
     if declare -f install_macos_apps >/dev/null 2>&1; then
         run_path_step apps optional "macOS apps" install_macos_apps
     fi

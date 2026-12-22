@@ -1,0 +1,7 @@
+{
+  "weekStart": "monday",
+  "showWeeklyNote": true,
+  "weeklyNoteFormat": "YYYY-MM-DD",
+  "weeklyNoteFolder": "Zapiski & Notatki/Weekly Notes",
+  "localeOverride": "pl"
+}

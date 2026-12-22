@@ -42,6 +42,23 @@ install_font() {
     echo "[INFO] ${name} installed to ${font_dir}"
 }
 
+# Figtree has no release archive; take both variable files from Google Fonts.
+install_figtree() {
+    local base="https://raw.githubusercontent.com/google/fonts/979fa3c1cbe8271f2e435dc57a78d35e46944159/ofl/figtree"
+    local font_dir="${HOME}/.local/share/fonts"
+    [ "$IS_MACOS" != true ] || font_dir="${HOME}/Library/Fonts"
+
+    mkdir -p "$font_dir"
+    echo "[INFO] Downloading Figtree..."
+    if ! curl -fsSL "${base}/Figtree%5Bwght%5D.ttf" -o "${font_dir}/Figtree.ttf" ||
+        ! curl -fsSL "${base}/Figtree-Italic%5Bwght%5D.ttf" -o "${font_dir}/Figtree-Italic.ttf"; then
+        rm -f "${font_dir}/Figtree.ttf" "${font_dir}/Figtree-Italic.ttf"
+        echo "[WARN] Failed to download Figtree" >&2
+        return 1
+    fi
+    echo "[INFO] Figtree installed to ${font_dir}"
+}
+
 install_fonts() {
     local fonts_changed=false
 
@@ -62,6 +79,14 @@ install_fonts() {
     else
         install_font "Maple Mono NF" \
             "https://github.com/subframe7536/maple-font/releases/download/v7.9/MapleMono-NF.zip"
+        fonts_changed=true
+    fi
+
+    # Figtree (Obsidian text and interface font)
+    if font_is_installed "Figtree"; then
+        echo "[INFO] Figtree is already installed"
+    else
+        install_figtree
         fonts_changed=true
     fi
 

@@ -1,0 +1,22 @@
+{
+  "templates_folder": "Templates",
+  "trigger_on_file_creation_mode": "folder",
+  "folder_templates": [
+    {
+      "folder": "Zapiski & Notatki/Daily Notes",
+      "template": "Templates/Daily.md"
+    },
+    {
+      "folder": "Zapiski & Notatki/Weekly Notes",
+      "template": "Templates/Weekly.md"
+    },
+    {
+      "folder": "Zapiski & Notatki/Monthly Notes",
+      "template": "Templates/Monthly.md"
+    },
+    {
+      "folder": "Zapiski & Notatki/Quarterly Notes",
+      "template": "Templates/Quarterly.md"
+    }
+  ]
+}
