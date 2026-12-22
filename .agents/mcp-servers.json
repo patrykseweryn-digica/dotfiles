@@ -49,6 +49,10 @@
     "command": "npx",
     "type": "stdio"
   },
+  "radius": {
+    "type": "http",
+    "url": "https://radius.pi.dev/mcp"
+  },
   "sequential-thinking": {
     "args": [
       "-y",
