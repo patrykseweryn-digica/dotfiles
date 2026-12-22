@@ -17,6 +17,14 @@
     "type": "http",
     "url": "https://mcp.exa.ai/mcp"
   },
+  "excalidraw": {
+    "args": [
+      "-y",
+      "mcp-excalidraw-server@2.2.0"
+    ],
+    "command": "npx",
+    "type": "stdio"
+  },
   "garmin": {
     "args": [
       "--from",
@@ -69,6 +77,10 @@
     ],
     "command": "uvx",
     "type": "stdio"
+  },
+  "tldraw": {
+    "type": "http",
+    "url": "https://mcp.tldraw.com/mcp"
   },
   "todoist": {
     "type": "http",

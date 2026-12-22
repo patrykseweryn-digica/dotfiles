@@ -726,6 +726,7 @@
           "chrome-devtools",
           "cloudflare",
           "exa",
+          "excalidraw",
           "garmin",
           "logfire",
           "obsidian",
@@ -734,6 +735,7 @@
           "radius",
           "sequential-thinking",
           "telegram",
+          "tldraw",
           "todoist"
         ],
         "plugins_by_harness": {
