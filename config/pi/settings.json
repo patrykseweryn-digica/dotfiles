@@ -40,7 +40,9 @@
     "npm:pi-subagents",
     "npm:pi-processes",
     "git:github.com/p-severin/skills",
-    "npm:@tifan/pi-inline-skills"
+    "npm:@tifan/pi-inline-skills",
+    "npm:pi-intercom",
+    "npm:pi-sleep-agent"
   ],
   "quietStartup": true,
   "steeringMode": "all",
