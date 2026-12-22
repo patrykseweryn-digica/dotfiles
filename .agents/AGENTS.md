@@ -5,8 +5,10 @@
 - Format messages, so they don't have too long lines - each line should have < 80 characters.
 - Use short, grammatical sentences. Use noun phrases only in labels.
 - Match my language (respond in the language I write in).
-- When work can continue, recommend one concrete next step after the status.
-  If nothing remains, say so. Do not end with a generic offer.
+- If a concrete next step advances my goal, always end with exactly one
+  recommendation. Otherwise, stop without a suggestion or generic offer.
+- When recommending an issue, give its number, then a dash and one sentence
+  explaining what the implementation will change and how I will benefit.
 - Never use the em dash (U+2014). Use plain dash "-" instead.
 
 ## ASD-STE100 Clarity
