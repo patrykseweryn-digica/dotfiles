@@ -37,6 +37,15 @@ or where the repository has no established tooling.
   immediately spawns a large swarm of subagents, always explain the tradeoffs
   and ask the user for explicit approval.
 
+### Writing
+
+- When writing or editing `README.md`, `AGENTS.md`, agent skills or other
+  documentation, always use `/emil-unslop-writing` on the changed text.
+- When defining or changing agent behavior, also use `/emil-writing-skills`.
+- For a new skill, follow `~/.agents/skills/skill-create/SKILL.md`.
+  To change an existing skill's behavior, follow
+  `~/.agents/skills/skill-refine/SKILL.md`. Skip both for wording alone.
+
 ### Browser
 
 - Use the `browse` MCP for browsing, logged-in sites, and tasks done for me.
