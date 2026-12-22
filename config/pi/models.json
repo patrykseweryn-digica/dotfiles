@@ -35,7 +35,8 @@
         "gpt-6.1-sol": { "contextWindow": 272000 },
         "gpt-6.1-terra": { "contextWindow": 272000 },
         "gpt-6.2-astra": { "contextWindow": 272000 },
-        "gpt-6.2-sol": { "contextWindow": 272000 }
+        "gpt-6.2-sol": { "contextWindow": 272000 },
+        "gpt-6.3-astra": { "compat": { "supportsMaxOutputTokens": false } }
       }
     },
     "openai": {

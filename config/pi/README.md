@@ -1,12 +1,17 @@
 # Pi configuration
 
 `settings.json` owns preferences and current-upstream extension sources.
-`models.json` owns only context-window caps for chat (conversation) models:
+`models.json` sets context-window caps for chat models:
 30% of each Anthropic model's maximum, and 272000 for OpenAI-family chat models
 whose maximum is at least that. Smaller native maxima stay. Cap means the input
 window, not output length. Pi applies overrides to chat models only, so the
 `openai/gpt-6-luna` classifier keeps its own 922000 input limit. Sync merges
-the caps into local overrides without deleting other models, fields or auth.
+these settings into local overrides without deleting other models, fields or auth.
+
+For `openai-codex/gpt-6.3-astra`, Pi omits `max_output_tokens` because it can
+limit replies to 16 tokens in long sessions. Billion Context still uses the
+model's published limits to reserve space for replies.
+
 Themes and local extensions are linked individually. Herdr's extension,
 credentials, sessions, caches and Fast Mode state remain unmanaged.
 
