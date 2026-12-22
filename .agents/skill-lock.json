@@ -547,6 +547,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
     },
+    "justin-sung": {
+      "skillPath": "skills/learning/justin-sung/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
     "kolbs-reflection": {
       "skillPath": "skills/learning/kolbs-reflection/SKILL.md",
       "source": "p-severin/skills",
@@ -919,6 +925,12 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "reverse-engineer-anything": {
+      "skillPath": "skills/engineering/reverse-engineer-anything/SKILL.md",
+      "source": "p-severin/skills-private",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills-private.git"
     },
     "review-animations": {
       "skillPath": "skills/review-animations/SKILL.md",
