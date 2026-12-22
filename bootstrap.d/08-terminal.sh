@@ -1,48 +1,46 @@
 #!/bin/bash
 
-GOGH_THEME="base2tone-desert"
-GOGH_RAW_URL="https://github.com/Gogh-Co/Gogh/raw/master"
-
+# Apply my GNOME Terminal colors and size to the default profile.
+# Only values that differ from the GNOME defaults are listed; the palette
+# is the default one. bootstrap.d/06-fonts.sh sets the font.
 install_terminal_colors() {
     echo "[INFO] Installing terminal color scheme..."
 
-    if ! check_installed gnome-terminal; then
+    if ! check_installed gnome-terminal || ! check_installed gsettings; then
         echo "[INFO] GNOME Terminal not found, skipping color scheme"
         return
     fi
 
-    # Skip if already applied
+    # Apply once, so later changes made in the terminal preferences stay.
     local marker="${HOME}/.local/share/.terminal-colors-applied"
     if [ -f "$marker" ]; then
         echo "[INFO] Terminal color scheme already applied"
         return
     fi
 
-    local tmp_dir
-    tmp_dir="$(mktemp -d)"
-
-    echo "[INFO] Downloading Gogh apply script and ${GOGH_THEME} theme..."
-    if ! curl -fsSL "${GOGH_RAW_URL}/apply-colors.sh" -o "${tmp_dir}/apply-colors.sh" ||
-       ! curl -fsSL "${GOGH_RAW_URL}/installs/${GOGH_THEME}.sh" -o "${tmp_dir}/${GOGH_THEME}.sh"; then
-        echo "[WARN] Failed to download Gogh theme files"
-        rm -rf "$tmp_dir"
-        return
+    local profile_id
+    profile_id=$(gsettings get org.gnome.Terminal.ProfilesList default | tr -d "'") || return 1
+    if [ -z "$profile_id" ]; then
+        echo "[WARN] GNOME Terminal has no default profile" >&2
+        return 1
     fi
 
-    chmod +x "${tmp_dir}/${GOGH_THEME}.sh"
+    local profile="org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:${profile_id}/"
+    local key value
+    while read -r key value; do
+        gsettings set "$profile" "$key" "$value" || return 1
+    done <<'SETTINGS'
+use-theme-colors false
+use-theme-transparency false
+background-color 'rgb(0,43,54)'
+foreground-color 'rgb(131,148,150)'
+cursor-colors-set true
+cursor-background-color '#bcbc67672f2f'
+cursor-foreground-color '#292927272424'
+default-size-columns 100
+SETTINGS
 
-    export TERMINAL=gnome-terminal
-    export GOGH_NONINTERACTIVE=true
-    export GOGH_USE_NEW_THEME=true
-
-    echo "[INFO] Applying ${GOGH_THEME} color scheme..."
-    if GOGH_APPLY_SCRIPT="${tmp_dir}/apply-colors.sh" bash "${tmp_dir}/${GOGH_THEME}.sh"; then
-        echo "[INFO] Terminal color scheme applied successfully"
-        mkdir -p "$(dirname "$marker")"
-        touch "$marker"
-    else
-        echo "[WARN] Failed to apply terminal color scheme"
-    fi
-
-    rm -rf "$tmp_dir"
+    mkdir -p "$(dirname "$marker")"
+    touch "$marker"
+    echo "[INFO] Terminal color scheme applied"
 }

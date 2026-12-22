@@ -79,7 +79,7 @@ label = "Maple Mono NF, Figtree, JetBrains Mono Nerd, JetBrains Mono and FiraCod
 files = ["bootstrap.d/06-fonts.sh"]
 
 ["shell/terminal/gnome-terminal"]
-label = "GNOME Terminal colors"
+label = "GNOME Terminal colors and size"
 conditions = ["linux"]
 files = ["bootstrap.d/08-terminal.sh"]
 
