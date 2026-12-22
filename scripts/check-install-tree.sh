@@ -41,6 +41,20 @@ export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
         jq -e '(.mcpServers // .) | .garmin and .local and (has("garmin-givemydata") | not)' "$config" >/dev/null
     done
 )
+# A model chosen in Codex must warn without making sync replace it.
+python3 - "$DOTFILES_DIR/scripts/codex-toml.py" <<'PYTHON'
+import runpy
+import sys
+from pathlib import Path
+
+plan = runpy.run_path(sys.argv[1])["plan_state"]
+repo = {"model": "a", "model_reasoning_effort": "low"}
+home = Path("/nonexistent")
+changed = plan("config", {**repo, "model": "b"}, dict(repo), home)
+assert changed["settings"] == 0, changed
+assert changed["modelDrift"] == ["model b, repo a"], changed
+assert "modelDrift" not in plan("config", dict(repo), dict(repo), home)
+PYTHON
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"just configure"* && "$menu" == *"just export skills"* ]]

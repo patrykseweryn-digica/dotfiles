@@ -118,7 +118,7 @@ source "${DOTFILES_DIR}/scripts/agents/export.sh"
 
 cmd_state_plan() {
     local python codex_status=1 codex_plan='{}' codex_error=''
-    local codex_diff_keys="" codex_detail="" claude_settings=""
+    local codex_diff_keys="" codex_detail="" codex_models="" claude_settings=""
     local PLAN_VALIDATED_MANIFEST=""
     local want_codex=false want_claude=false want_pi=false
     local want_herdr=false want_mcp=false want_skills=false want_plugins=false
@@ -165,6 +165,11 @@ cmd_state_plan() {
         emit_state_plan FAIL settings:codex none "$codex_error"
     else
         emit_plan_check "$codex_status" settings:codex "Codex settings" "$codex_detail"
+        # UPDATE would make every sync replace the model chosen in Codex.
+        codex_models="$(jq -r '(.modelDrift // [])[]' <<<"$codex_plan")" || return 1
+        [ -z "$codex_models" ] ||
+            emit_state_plan WARN settings:codex-model none \
+                "Codex model differs ($(format_plan_list "$codex_models" 5 '; ')); sync replaces it when it updates Codex settings or MCP. Keep it: ./sync-agents.sh pull-codex-settings"
     fi
 
     if { [ "$want_claude" = true ] || [ "$want_plugins" = true ]; } &&

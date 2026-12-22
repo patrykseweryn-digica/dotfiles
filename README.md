@@ -166,7 +166,8 @@ additions enter the repository only through `export`.
   It writes nothing. It shows problems and one next step. If local additions
   and repo updates coexist, review the additions first. Use
   `just status --verbose` or `make status ARGS=--verbose` for all checks and
-  skip reasons. Status ignores Codex's active model and reasoning choice.
+  skip reasons. Status warns when Codex's model or reasoning
+  choice differs; `sync` replaces it only when it updates Codex settings or MCP.
 - **`just sync`**: requires a clean checkout. It fetches upstream,
   fast-forwards, applies settings, managed links, MCP, and the Herdr hook, and
   installs missing tools, skills, and plugins without upgrading installed

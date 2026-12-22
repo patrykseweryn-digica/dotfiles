@@ -253,13 +253,25 @@ def diff_keys(live, expected):
     )
 
 
+def model_drift(live, expected):
+    return [
+        f"{key} {live.get(key, 'unset')}, repo {expected[key]}"
+        for key in MODEL_KEYS
+        if key in expected and live.get(key) != expected[key]
+    ]
+
+
 def plan_state(source, config, expected, home):
     changed_keys = diff_keys(config, expected)
+    # check_settings drops the model keys, so compare them first.
+    models = model_drift(config, expected)
     result: dict[str, object] = {
         "settings": check_settings(source, config, expected, quiet=True),
     }
     if changed_keys:
         result["settingsDiffKeys"] = changed_keys
+    if models:
+        result["modelDrift"] = models
     try:
         result["mcp"] = mcp_state(config)
     except (ValueError, AttributeError) as exc:
