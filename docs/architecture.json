@@ -651,14 +651,15 @@
           "mattpocock/skills": 26,
           "mlflow/skills": 7,
           "mvanhorn/last30days-skill": 1,
-          "p-severin/skills": 16,
+          "p-severin/skills": 30,
           "p-severin/skills-private": 35,
           "pydantic/skills": 3,
           "steipete/agent-scripts": 5,
+          "typesafe-ai/skills": 1,
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 180,
+        "skill_count": 195,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",

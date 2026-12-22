@@ -508,6 +508,9 @@ label = "MLflow"
 ["agents/skills/GoogleChrome"]
 label = "Google Chrome"
 
+["agents/skills/typesafe-ai"]
+label = "TypeSafe"
+
 ["agents/plugins"]
 label = "Plugins by marketplace"
 derive = "plugins"
