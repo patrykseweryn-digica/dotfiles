@@ -36,7 +36,6 @@
     "npm:pi-simplify",
     "npm:pi-codex-fast-mode",
     "npm:openwiki",
-    "git:github.com/algal/pi-openai-server-compaction",
     "npm:pi-subagents",
     "npm:pi-processes",
     "git:github.com/p-severin/skills",

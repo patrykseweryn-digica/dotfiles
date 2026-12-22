@@ -84,22 +84,6 @@ does not start another model turn.
 Keep the session open until the checks finish. Reloading, switching or
 closing the session stops the watch. The watch times out after 90 minutes.
 
-## Server compaction
-
-Sync updates the package from current upstream. Its declared Pi range was
-historically narrow. A failed live check is compatibility evidence; do not
-downgrade Pi without that evidence.
-
-Compaction runs two requests: native OpenAI compaction and a portable text
-summary. Context is sent to the provider; opaque artifacts are stored in
-local session JSONL. Direct `openai/*` additionally enables `store:true` and
-server-side continuation. Codex retains Pi's built-in transport. Remote
-compaction usage is stored in details and is not fully included in ordinary
-session totals. Expect extra usage; never commit artifacts or credentials.
-
-Emergency bypass: `PI_OPENAI_SERVER_COMPACTION_ENABLED=0 pi`, or run with
-`--no-extensions` to bypass extensions entirely.
-
 ## Built-in MCP
 
 Pi reads `~/.pi/agent/mcp.json` directly. Sync merges the shared servers from
@@ -118,13 +102,6 @@ the server's `env` takes precedence. Export omits the session and its path.
 - Pi **0.85.1** matched npm **latest 0.85.1**. No other CLI was upgraded.
 - Actual package install into an isolated HOME, second install with no package
   changes, semantic drift check, then the same checks against the live HOME.
-- All original eleven extensions loaded; final live runtime loads fourteen
-  entries including unchanged Herdr, terminal title and server compaction.
-- Actual Codex **gpt-5.6-sol**, requested compaction commit: first response,
-  native `responses_compaction_v2` artifact, replay on the next request,
-  codeword recall with the word removed from the text summary, process/session
-  recreation and native replay again. Switching to **zai/glm-5.3-flash**
-  completed another turn without native replay. All passed, no source patch.
 - Effective Luna/Sol/Terra limits: **272000** each.
 - TUI in tmux: inspected ordinary message, highlighted code, diff and error;
   selected dark then Moon; modified an isolated theme copy and verified hot
