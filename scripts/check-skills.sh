@@ -107,3 +107,15 @@ printf 'invalid\n' >"$APPLIED_SKILL_LOCK"
 skill_export_changes "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE" |
     jq -e 'all(.[]; .action != "REMOVE") and
         any(.[]; .name == "moved" and .action == "CHANGE SOURCE")' >/dev/null
+
+# A failed check must not hide local skills: sync would then remove them.
+for problem in missing-dir stale-link; do
+    case "$problem" in
+    missing-dir) mv "$CLAUDE_SKILLS_DIR" "$HOME/claude-skills" ;;
+    stale-link) ln -s "$HOME/missing" "$CLAUDE_SKILLS_DIR/stale" ;;
+    esac
+    cmd_skills_plan >"$HOME/plan"
+    grep -q $'^FAIL\tskills\tupdate\t' "$HOME/plan"
+    grep -q $'^EXPORT\tskills\texport\t.*added' "$HOME/plan"
+    [ "$problem" != missing-dir ] || mv "$HOME/claude-skills" "$CLAUDE_SKILLS_DIR"
+done

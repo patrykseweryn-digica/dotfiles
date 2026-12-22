@@ -981,5 +981,9 @@ cmd_skills_plan() {
         fi
     fi
     emit_category_plan "$status" skills Skills "$(cat "$additions")" "$detail"
+    # Sync repairs a FAIL by replacing the skills, so report local ones too.
+    if [ "$status" = FAIL ] && [ -s "$additions" ]; then
+        emit_category_plan EXPORT skills Skills "$(cat "$additions")"
+    fi
     rm -rf "$tmp_dir"
 }
