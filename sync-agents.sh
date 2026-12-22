@@ -269,7 +269,6 @@ cmd_settings_install() {
         sync_pi_settings || return 1
         pi_resources install || return 1
         pi_models install || return 1
-        pi_billion_context install || return 1
         restore_pi_packages
         ;;
     *)

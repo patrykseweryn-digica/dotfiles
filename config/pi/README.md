@@ -9,8 +9,7 @@ window, not output length. Pi applies overrides to chat models only, so the
 these settings into local overrides without deleting other models, fields or auth.
 
 For `openai-codex/gpt-6.3-astra`, Pi omits `max_output_tokens` because it can
-limit replies to 16 tokens in long sessions. Billion Context still uses the
-model's published limits to reserve space for replies.
+limit replies to 16 tokens in long sessions.
 
 Themes and local extensions are linked individually. Herdr's extension,
 credentials, sessions, caches and Fast Mode state remain unmanaged.
@@ -34,15 +33,13 @@ The model selector remains separate from the startup default.
 Temporary credit routing and Fast Mode remain local.
 
 `defaultTools: ["+codemode"]` enables the batching tool alongside defaults.
-The package list includes `pi-subagents` and `@tifan/pi-inline-skills`.
-The Billion Context package filter selects its Pi entry point.
-Sync installs the package by source. Export keeps the filter.
-`billion-context.json` tells Pi sync to keep `pi-subagents` as the only
-subagent extension. Sync disables `acp_delegate` in the default Billion
-Context JSON file under `${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/`.
-Sync preserves other JSON settings. It does not edit JSON with comments or
-alternate files selected through `BILI_CONFIG_FILE`.
-Restart Pi and start a new session after applying the change.
+The package list includes `pi-subagents`, `@tifan/pi-inline-skills`, and
+`pi-smart-compact`. Sync installs each package by source.
+`npm:pi-smart-compact` needs no companion file under `config/pi/`.
+Smart Compact 11.1.0 uses its built-in defaults after install.
+Optional settings live under the `smartCompact` key in Pi's `settings.json`.
+Sync keeps that key local and does not write it into the repository template.
+Restart Pi and start a new session after applying the package change.
 
 Pi-lens configuration is live-only: dotfiles does not manage
 `~/.pi-lens/config.json`. Keep `{"fallow":{"enabled":true}}` there, merged

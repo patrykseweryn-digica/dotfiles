@@ -23,12 +23,7 @@
   "packages": [
     "git:github.com/ghoseb/pi-askuserquestion",
     "npm:@porche/pi-usage",
-    {
-      "source": "npm:billion-context",
-      "extensions": [
-        "+dist/agent/billion-context.js"
-      ]
-    },
+    "npm:pi-smart-compact",
     "npm:pi-lens",
     "npm:pi-web-access",
     "npm:@upstash/context7-pi",

@@ -3,7 +3,7 @@
 
 # Pi writes these keys for one machine; they never enter the repository.
 PI_LOCAL_SETTINGS_KEYS='["lastChangelogVersion", "deviceId", "trackingId",
-    "apiKeys", "extensionChangelogVersions"]'
+    "apiKeys", "extensionChangelogVersions", "smartCompact"]'
 
 validate_pi_settings_template() {
     local template="$1" key
@@ -165,39 +165,6 @@ pi_models() {
     fi
 }
 
-pi_billion_context() {
-    local action="$1" source target merged tmp
-    source="$(dirname "$PI_SETTINGS_TEMPLATE")/billion-context.json"
-    [ -f "$source" ] || return 0
-    target="${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/billion-context.json"
-    if ! merged="$(jq -S -s --slurpfile wanted "$source" '
-        if length != 1 or (.[0] | type != "object") or
-            (.[0].pi | type != "null" and type != "object") then
-            error("expected a configuration object")
-        else
-            .[0] as $local | ($local * $wanted[0]) | select(. != $local)
-        end
-    ' < <(if [ -e "$target" ] || [ -L "$target" ]; then cat "$target"; else echo '{}'; fi) 2>/dev/null)"; then
-        echo "[ERROR] Cannot read Billion Context config as JSON: $target" >&2
-        return 1
-    fi
-    [ -n "$merged" ] || return 0
-    if [ "$action" = check ]; then
-        echo "[ERROR] Billion Context config drift: $target" >&2
-        return 1
-    fi
-    if [ -L "$target" ]; then
-        echo "[ERROR] Update pi.subagents in the linked Billion Context config: $target" >&2
-        return 1
-    fi
-    mkdir -p "$(dirname "$target")" || return 1
-    tmp="$(mktemp "${target}.XXXXXX")" || return 1
-    if ! printf '%s\n' "$merged" >"$tmp" || ! mv "$tmp" "$target"; then
-        rm -f "$tmp"
-        return 1
-    fi
-}
-
 pi_resources() {
     local action="$1" root source target failed=false
     root="$(dirname "$PI_SETTINGS_TEMPLATE")"
@@ -229,7 +196,6 @@ install_pi_config() {
     sync_pi_settings || return 1
     pi_resources install || return 1
     pi_models install || return 1
-    pi_billion_context install || return 1
     restore_pi_packages
 }
 
@@ -248,7 +214,6 @@ cmd_pi_check() {
     settings="$(read_json_config "$PI_SETTINGS_FILE" pi-install)" || return 1
     pi_resources check || failed=true
     pi_models check || failed=true
-    pi_billion_context check || failed=true
     tmp="$(mktemp)"
     render_pi_settings - "$tmp" <<<"$settings" || {
         rm -f "$tmp"
@@ -301,7 +266,6 @@ plan_pi_settings() {
         fi
     fi
     pi_models check >/dev/null 2>&1 || reasons+=("models.json")
-    pi_billion_context check >/dev/null 2>&1 || reasons+=("billion-context.json")
 
     tmp="$(mktemp)" || return 1
     if ! render_pi_settings - "$tmp" <<<"$settings" >/dev/null 2>&1; then
