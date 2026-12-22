@@ -785,6 +785,38 @@ cmd_skills_check() {
     [ "$failed" = false ]
 }
 
+cmd_install_skills() {
+    local plan status category action message failure=""
+    # A fresh install has no live lock. The plan reports that as repairable.
+    if ! plan="$(cmd_skills_plan 2>/dev/null)"; then
+        echo "[ERROR] Could not check local skills. Run: ${DOTFILES_RUNNER:-just} status" >&2
+        return 1
+    fi
+
+    # A repair can also have an EXPORT row. Read it before replacing anything.
+    while IFS=$'\t' read -r status category action message; do
+        case "$status:$category:$action" in
+        PASS:skills:none)
+            log_info "Runtime skills already match repository intent"
+            return 0
+            ;;
+        UPDATE:skills:update) ;;
+        FAIL:skills:update) failure="$message" ;;
+        EXPORT:skills:export)
+            [ -z "$failure" ] || echo "[ERROR] $failure" >&2
+            echo "[BLOCKED] $message" >&2
+            echo "Run: ${DOTFILES_RUNNER:-just} export to save portable skills before reinstalling." >&2
+            if [ -n "$failure" ]; then
+                echo "If the skill lock is missing or invalid, restore $SKILL_LOCK_LIVE before exporting." >&2
+            fi
+            return 1
+            ;;
+        *) echo "[ERROR] Invalid skill plan" >&2; return 1 ;;
+        esac
+    done <<<"$plan"
+    cmd_push_skills
+}
+
 cmd_push_skills() {
     log_skipped_agent_elements skill
     stage_locked_skills || return 1

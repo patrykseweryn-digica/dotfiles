@@ -263,13 +263,7 @@ cmd_settings_install() {
 # Sync each selected category into the runtimes whose harness is active.
 cmd_install() {
     ! path_active agents/plugins || cmd_plugin_provider_preflight || return 1
-    if path_active agents/skills; then
-        if cmd_skills_check >/dev/null 2>&1; then
-            log_info "Runtime skills already match repository intent"
-        else
-            cmd_push_skills || return 1
-        fi
-    fi
+    ! path_active agents/skills || cmd_install_skills || return 1
     if runtime_active codex && path_active agents/config/codex; then
         cmd_codex_install || return 1
     fi

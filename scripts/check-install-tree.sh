@@ -125,6 +125,59 @@ PYTHON
     [ "$(install_codex agents/config/codex)" = $'1\n0' ]
     [ "$(install_codex agents/mcp)" = $'0\n1' ]
 )
+# Use the real installer with one offline source and a disposable HOME.
+(
+    export SKILL_LOCK_REPO="$scratch/repo.json" SKILL_LOCK_LIVE="$HOME/.agents/.skill-lock.json"
+    export SKILLS_CLI="$scratch/skills-cli" GITHUB_TOKEN=test DOTFILES_RUNNER=just
+    printf 'DOTFILES_SELECTION=agents/skills\n' >"$DOTFILES_ENV_FILE"
+    printf '{"skills":{"managed":{"source":"test/repo"}}}\n' >"$SKILL_LOCK_REPO"
+    cat >"$SKILLS_CLI" <<'STUB'
+#!/bin/bash
+mkdir -p "$HOME/.agents/skills/managed"
+touch "$HOME/.agents/skills/managed/SKILL.md" "$SKILLS_CLI.called"
+cp "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE"
+STUB
+    chmod +x "$SKILLS_CLI"
+    install_skills() { bash "$DOTFILES_DIR/sync-agents.sh" install; }
+    root="$HOME/.agents/skills"
+    install_skills
+    [ -f "$root/managed/SKILL.md" ]
+    ln -s "$HOME/missing" "$root/stale"
+    install_skills
+    [ ! -L "$root/stale" ]
+    rm "$SKILLS_CLI.called"
+    install_skills
+    [ ! -e "$SKILLS_CLI.called" ]
+
+    mkdir "$root/mine"
+    echo original >"$root/mine/SKILL.md"
+    jq '.skills.mine = {"source":"test/local"}' "$SKILL_LOCK_REPO" >"$SKILL_LOCK_LIVE"
+    for problem in none stale-link missing-lock invalid-lock; do
+        case "$problem" in
+        stale-link) ln -s "$HOME/missing" "$root/stale" ;;
+        missing-lock) rm "$SKILL_LOCK_LIVE" ;;
+        invalid-lock) echo invalid >"$SKILL_LOCK_LIVE" ;;
+        esac
+        if install_skills >"$scratch/out" 2>&1; then
+            echo "Install did not stop for local skill mine ($problem)" >&2
+            exit 1
+        fi
+        [ ! -e "$SKILLS_CLI.called" ]
+        grep -Fxq original "$root/mine/SKILL.md"
+        grep -q mine "$scratch/out"
+        grep -q 'just export' "$scratch/out"
+        case "$problem" in
+        stale-link)
+            [ -L "$root/stale" ]
+            rm "$root/stale"
+            ;;
+        *-lock) grep -Fq "restore $SKILL_LOCK_LIVE" "$scratch/out" ;;
+        esac
+    done
+    printf 'DOTFILES_SELECTION=agents/harness/codex\n' >"$DOTFILES_ENV_FILE"
+    install_skills
+    grep -Fxq original "$root/mine/SKILL.md"
+)
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"just configure"* && "$menu" == *"just export skills"* ]]
