@@ -10,25 +10,11 @@ source "${default_dotfiles_dir}/scripts/groups.sh"
 # shellcheck source=scripts/checkout.sh
 source "${default_dotfiles_dir}/scripts/checkout.sh"
 
+# shellcheck source=scripts/cli.sh
+source "${default_dotfiles_dir}/scripts/cli.sh"
+parse_plan_args status "$@" || exit 1
 verbose=false
-[ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-    -v | --verbose)
-        verbose=true
-        shift
-        ;;
-    -h | --help)
-        echo "Usage: $0 [--verbose|-v]"
-        exit 0
-        ;;
-    *)
-        echo "[ERROR] Unknown option: $1" >&2
-        echo "Usage: $0 [--verbose|-v]" >&2
-        exit 1
-        ;;
-    esac
-done
+[ "$DOTFILES_VERBOSE" != 1 ] || verbose=true
 
 init_status_colors() {
     groups_colors
@@ -67,13 +53,21 @@ run_plan() {
     local need_update=false need_export=false blocked=false actionable_skip=false
     local runner="${DOTFILES_RUNNER:-just}" details="status --verbose"
     [ "$runner" != make ] || details="status ARGS=--verbose"
-    local row
+    local row suffix=""
+    if [ "$DOTFILES_SCOPE" != all ]; then
+        suffix=" $DOTFILES_SCOPE"
+        details="status $DOTFILES_SCOPE --verbose"
+        if [ "$runner" = make ]; then
+            suffix=" ARGS=$DOTFILES_SCOPE"
+            details="status ARGS='$DOTFILES_SCOPE --verbose'"
+        fi
+    fi
 
     output=$(mktemp) || {
         echo "[FAIL] Could not create the state plan file" >&2
         return 1
     }
-    if ! "$STATE_PLAN" all >"$output" 2>&1; then
+    if ! "$STATE_PLAN" "$DOTFILES_SCOPE" >"$output" 2>&1; then
         sed -n -E '/^\[(ERROR|WARN|FAIL)\]/p' "$output" | sed -n '1,20p'
         echo "[FAIL] state plan" >&2
         rm -f "$output"
@@ -135,7 +129,13 @@ run_plan() {
         headline="! Review warnings"
         color="$COLOR_WARN"
     else
-        headline="✓ This machine matches the local repo"
+        if [ "$pass_count" -eq 0 ]; then
+            headline="No active checks"
+        elif [ "$DOTFILES_SCOPE" != all ]; then
+            headline="✓ $DOTFILES_SCOPE matches the local repo"
+        else
+            headline="✓ This machine matches the local repo"
+        fi
         color="$COLOR_PASS"
     fi
     printf '%s%s%s  ·  offline\n' "$color" "$headline" "$GROUPS_RESET"
@@ -159,7 +159,7 @@ run_plan() {
     printf ' · %d skipped\n' "$skip_count"
 
     if [ "$blocked" = true ]; then
-        echo "Next: resolve the failures above, then run $runner status."
+        echo "Next: resolve the failures above, then run $runner status$suffix."
     elif [ "$need_export" = true ] || [ "$need_update" = true ]; then
         local changes
         if ! changes="$(checkout_changes "$DOTFILES_DIR" 2>/dev/null)"; then
@@ -169,7 +169,7 @@ run_plan() {
         elif [ "$need_export" = true ]; then
             echo "Next: $runner export  ·  Review local additions before syncing."
         else
-            echo "Next: $runner sync  ·  Pull and apply the repo configuration."
+            echo "Next: $runner sync$suffix  ·  Pull and apply the repo configuration."
         fi
     elif [ "$actionable_skip" = true ]; then
         echo "Review the skipped items above."

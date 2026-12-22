@@ -368,7 +368,13 @@ all)
     plan_all | validate_plan
     ;;
 tools)
-    plan_tools | validate_plan
+    { plan_tools && plan_node; } | validate_plan
+    ;;
+settings | mcp | skills | plugins)
+    DOTFILES_SCOPE="$1" plan_sync | validate_plan
+    ;;
+apps)
+    "$GUI_APPS" plan | validate_plan
     ;;
 *)
     echo "Usage: $0 [all|tools]" >&2

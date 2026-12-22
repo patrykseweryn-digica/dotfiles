@@ -46,8 +46,9 @@ configure:
 
 # Show the install tree status of this machine.
 [group('install groups')]
-groups:
-    bash scripts/groups.sh show
+[positional-arguments]
+groups path="":
+    bash scripts/groups.sh show "$1"
 
 # Install newly selected paths and their dependencies.
 [group('install groups')]

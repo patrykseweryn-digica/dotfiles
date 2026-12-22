@@ -6,23 +6,13 @@ DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 UPDATE_SCRIPT="${UPDATE_SCRIPT:-${DOTFILES_DIR}/scripts/update-local.sh}"
 
 mode=sync
+if [ "${1:-}" = --upgrade ]; then mode=upgrade; shift; fi
+# shellcheck source=scripts/cli.sh
+source "${default_dotfiles_dir}/scripts/cli.sh"
+parse_plan_args "$mode" "$@" || exit 1
+
 verbose=false
-[ "${DOTFILES_VERBOSE:-0}" != 1 ] || verbose=true
-
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-    --upgrade) mode=upgrade ;;
-    -v | --verbose) verbose=true ;;
-    *)
-        echo "Usage: $0 [--upgrade] [--verbose]" >&2
-        exit 1
-        ;;
-    esac
-    shift
-done
-
-export DOTFILES_VERBOSE
-[ "$verbose" = true ] && DOTFILES_VERBOSE=1 || DOTFILES_VERBOSE=0
+[ "$DOTFILES_VERBOSE" != 1 ] || verbose=true
 
 # shellcheck source=scripts/operation.sh
 source "${default_dotfiles_dir}/scripts/operation.sh"
