@@ -358,10 +358,9 @@ write_plugin_memberships() {
     ' "$1" | sort -u >"$2"
 }
 
-# Keep the plugin membership rows of write_plugin_memberships that belong
-# to an excluded repository plugin or marketplace (hit), or the others (miss).
-unselected_plugin_rows() {
-    jq -R -r --arg mode "$1" \
+# Only local additions outside the disabled set belong in export.
+managed_plugin_rows() {
+    jq -R -r \
         --argjson claude "$(excluded_agent_json claudePlugins)" \
         --argjson codex "$(excluded_agent_json codexPlugins)" \
         --argjson codex_remote "$(excluded_agent_json codexRemotePlugins)" \
@@ -377,14 +376,13 @@ unselected_plugin_rows() {
         }[$row[0] + " " + $row[1]] // []) as $excluded |
         (if $row[0] == "plugin" and ($row[1] == "claude" or $row[1] == "codex")
          then $row[3] | fromjson else $row[2] end) as $element |
-        (($excluded | index($element)) != null) as $hit |
-        select(if $mode == "hit" then $hit else ($hit | not) end) |
+        select($excluded | index($element) | not) |
         $row | join("\t")
     '
 }
 
 cmd_plugins_plan() {
-    local candidate wanted actual extra missing requested_quiet unselected
+    local candidate wanted actual extra missing requested_quiet
     local status=PASS claude_plugins plugin_error detail=""
     local codex_plan_json="${codex_plan:-}"
     [ -n "$codex_plan_json" ] || codex_plan_json='{}'
@@ -431,12 +429,7 @@ cmd_plugins_plan() {
 
     write_plugin_memberships "$PLUGIN_MANIFEST" "$wanted"
     write_plugin_memberships "$candidate" "$actual"
-    # Live excluded repository plugins are drift for apply to remove, not
-    # local additions to export. Codex remote plugins belong to the account:
-    # apply cannot remove them, so status does not report them either.
-    if ! unselected="$(comm -13 "$wanted" "$actual" | unselected_plugin_rows hit |
-        awk -F '\t' '!($1 == "plugin" && $2 == "codex")')" ||
-        ! extra="$(comm -13 "$wanted" "$actual" | unselected_plugin_rows miss)"; then
+    if ! extra="$(comm -13 "$wanted" "$actual" | managed_plugin_rows)"; then
         rm -f "$candidate" "$wanted" "$actual"
         return 1
     fi
@@ -444,10 +437,6 @@ cmd_plugins_plan() {
     if [ -n "$missing" ]; then
         status=UPDATE
         detail="missing: $(format_plan_list "$(cut -f3 <<<"$missing")")"
-    fi
-    if [ -n "$unselected" ]; then
-        status=UPDATE
-        detail="${detail:+${detail}; }not selected: $(format_plan_list "$(cut -f3 <<<"$unselected")")"
     fi
     [ -z "$extra" ] || status=EXPORT
     rm -f "$candidate" "$wanted" "$actual"

@@ -58,6 +58,25 @@ for root in "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
 done
 cmd_skills_check
 
+# An excluded skill stays exactly as installed when another skill changes.
+(
+    AGENT_EXCLUDED_FILE="$HOME/excluded.json"
+    echo '{"skills":["leave-alone"]}' >"$AGENT_EXCLUDED_FILE"
+    mkdir "$AGENT_SKILLS_DIR/leave-alone"
+    echo private >"$AGENT_SKILLS_DIR/leave-alone/SKILL.md"
+    ln -s "$AGENT_SKILLS_DIR/leave-alone" "$CLAUDE_SKILLS_DIR/leave-alone"
+    echo '{"skills":{"leave-alone":{"source":"local/test","sourceType":"github","sourceUrl":"https://github.com/local/test"}}}' >"$SKILL_LOCK_LIVE"
+    rm -rf "$STAGED_SKILLS_ROOT/candidates"
+    touch "$STAGED_SKILLS_ROOT/docs/another"
+    apply_staged_skills
+    grep -qx private "$CLAUDE_SKILLS_DIR/leave-alone/SKILL.md"
+    jq -e '.skills["leave-alone"].source == "local/test"' "$SKILL_LOCK_LIVE" >/dev/null
+    cmd_skills_check
+    cmd_skills_plan | grep '^PASS'
+)
+rm -rf "$AGENT_SKILLS_DIR/leave-alone" "$CLAUDE_SKILLS_DIR/leave-alone"
+cp "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE"
+
 # A managed name collision must stop the replacement, not merge directories.
 rm -rf "$STAGED_SKILLS_ROOT/candidates"
 mkdir "$STAGED_SKILLS_HOME/.agents/skills/rex"

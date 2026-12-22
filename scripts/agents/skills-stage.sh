@@ -714,6 +714,36 @@ cmd_skills_preflight() {
     log_info "All repository skills resolve from current upstream"
 }
 
+# Runtime directories are swapped as a unit. Carry unmanaged entries across
+# unchanged, including Claude links and any docs only those skills reference.
+preserve_skill_files() {
+    local candidates="$1" names="$2" name root runtime target path
+    [ -n "$names" ] || return 0
+    while IFS='|' read -r runtime root; do
+        case "$runtime" in
+        Shared) target="$candidates/codex" ;;
+        Claude) target="$candidates/claude" ;;
+        Pi) pi_skills_link_current && continue; target="$candidates/codex" ;;
+        esac
+        while IFS= read -r name; do
+            case "$name" in '' | . | .. | */*) return 1 ;; esac
+            [ -e "$root/$name" ] || [ -L "$root/$name" ] || continue
+            if [ -e "$target/$name" ] || [ -L "$target/$name" ]; then
+                diff -qr "$root/$name" "$target/$name" >/dev/null || return 1
+            else
+                cp -a "$root/$name" "$target/" || return 1
+            fi
+        done <<<"$names"
+    done < <(skill_runtime_rows)
+    skill_doc_rows "$AGENT_SKILLS_DIR" "$names" >"$candidates/kept-docs" || return 1
+    while IFS=$'\t' read -r name path; do
+        [ -f "$AGENT_DOCS_DIR/$path" ] || continue
+        [ ! -e "$candidates/docs/$path" ] || continue
+        mkdir -p "$(dirname "$candidates/docs/$path")" || return 1
+        cp -a "$AGENT_DOCS_DIR/$path" "$candidates/docs/$path" || return 1
+    done <"$candidates/kept-docs"
+}
+
 prepare_skill_runtime_candidates() {
     local candidates_root="$1"
     local canonical_candidate="${candidates_root}/codex"
@@ -739,6 +769,10 @@ prepare_skill_runtime_candidates() {
         ln -s "${AGENT_SKILLS_DIR}/${skill_name}" \
             "${claude_candidate}/${skill_name}" || return 1
     done
+
+    local disabled
+    disabled="$(excluded_agent_elements skills)" || return 1
+    preserve_skill_files "$candidates_root" "$disabled" || return 1
 
     # Rex installs separate stubs. Preserve each after building managed links.
     local runtime root target
@@ -776,7 +810,7 @@ prepare_skill_runtime_candidates() {
 prepare_staged_live_lock() {
     local target_lock="$1"
     if [ -f "$SKILL_LOCK_LIVE" ]; then
-        jq -e -S -s "$SKILL_LOCK_RUNTIME_FIELDS"'
+        jq -e -S -s --argjson keep "$(excluded_agent_json skills)" "$SKILL_LOCK_RUNTIME_FIELDS"'
             .[0] as $old | .[1] as $staged |
             $staged
             | .skills |= with_entries(
@@ -796,6 +830,8 @@ prepare_staged_live_lock() {
                     end
                 )
             )
+            | .skills += ($old.skills // {} | with_entries(
+                select(.key as $key | $keep | index($key))))
             | . + ($old | del(.skills, .dismissed))
         ' "$SKILL_LOCK_LIVE" "$STAGED_SKILL_LOCK" >"$target_lock"
     else
@@ -844,7 +880,7 @@ apply_staged_skills() {
         echo "[ERROR] Failed to prepare staged live skill lock" >&2
         return 1
     }
-    normalize_skill_lock "$STAGED_SKILL_LOCK" \
+    normalize_skill_lock "${STAGED_SKILLS_ROOT}/live-lock.json" \
         >"${STAGED_SKILLS_ROOT}/applied-lock.json" || return 1
     if staged_skills_match_live "$candidates_root"; then
         local applied_tmp

@@ -164,6 +164,33 @@ PYTHON
     [ "$(install_codex agents/config/codex)" = $'1\n0' ]
     [ "$(install_codex agents/mcp)" = $'0\n1' ]
 )
+# Disabling one server must survive a rewrite for a different server.
+for runner in just make; do
+    (
+        cd "$DOTFILES_DIR"
+        export HOME="$scratch/keep-$runner"
+        mkdir -p "$HOME/.codex"
+        echo 'DOTFILES_SELECTION=agents/harness,agents/mcp' >"$DOTFILES_ENV_FILE"
+        bash sync-agents.sh push-mcp
+        if [ "$runner" = just ]; then
+            just disable agents/mcp/exa
+        else
+            make disable path=agents/mcp/exa
+        fi
+        for file in "$HOME/.claude.json" "$HOME/.pi/agent/mcp.json"; do
+            jq -e '.mcpServers.exa' "$file" >"$file.expected"
+            jq 'del(.mcpServers.telegram)' "$file" >"$file.tmp"
+            mv "$file.tmp" "$file"
+        done
+        bash sync-agents.sh push-mcp
+        grep -q '^\[mcp_servers\.exa\]' "$HOME/.codex/config.toml"
+        for file in "$HOME/.claude.json" "$HOME/.pi/agent/mcp.json"; do
+            jq -e '.mcpServers.exa' "$file" | cmp "$file.expected" -
+            jq -e '.mcpServers.telegram' "$file" >/dev/null
+        done
+        bash sync-agents.sh state-plan | grep '^PASS[[:space:]]mcp[[:space:]]'
+    )
+done
 # Setup must fetch a Codex account plugin that this machine has not cached yet.
 (
     export HOME="$scratch/remote" PATH="$scratch/remote/bin:$PATH"

@@ -273,7 +273,7 @@ cmd_codex_marketplace_plugins_check() {
     }
 
     local live_plugins live_marketplaces wanted_plugins wanted_marketplaces
-    local failed=false unselected
+    local failed=false
     live_plugins="$(mktemp)"
     live_marketplaces="$(mktemp)"
     wanted_plugins="$(mktemp)"
@@ -292,16 +292,6 @@ cmd_codex_marketplace_plugins_check() {
         echo "[ERROR] Codex marketplace plugin drift detected" >&2
         diff -u "$wanted_plugins" "$live_plugins" >&2 || true
         failed=true
-    fi
-    if [ "$failed" = false ]; then
-        unselected="$(jq -r --argjson excluded "$(excluded_agent_json codexPlugins)" '
-            .[] | select(. as $plugin | $excluded | index($plugin))
-        ' "$live_plugins")" || failed=true
-        if [ -n "$unselected" ]; then
-            echo "[ERROR] Codex has plugins that the selection excludes:" >&2
-            printf '%s\n' "$unselected" | awk '{ print "  - " $0 }' >&2
-            failed=true
-        fi
     fi
     if [ "$failed" = false ] &&
         ! jq -e --slurpfile live "$live_marketplaces" \
@@ -488,32 +478,6 @@ cmd_codex_marketplace_plugins_push() {
             failed=true
         }
     done <"$wanted_plugins"
-
-    # A repository plugin that the selection excludes leaves this machine.
-    while IFS= read -r plugin; do
-        [ -n "$plugin" ] || continue
-        jq -e --arg plugin "$plugin" 'index($plugin) != null' \
-            "$live_plugins" >/dev/null || continue
-        log_info "Removing Codex plugin not selected: $plugin"
-        operation_run "Codex plugin $plugin" remove install -- \
-            codex plugin remove "$plugin" &&
-            operation_record_change plugins "${plugin} (removed)" || {
-            echo "[ERROR] Failed to remove Codex plugin: $plugin" >&2
-            failed=true
-        }
-    done < <(excluded_agent_elements codexPlugins)
-    [ "$failed" = false ] &&
-        while IFS= read -r marketplace; do
-            [ -n "$marketplace" ] || continue
-            jq -e --arg name "$marketplace" 'has($name)' \
-                "$live_marketplaces" >/dev/null || continue
-            log_info "Removing Codex marketplace not selected: $marketplace"
-            operation_run "Codex marketplace $marketplace" remove install -- \
-                codex plugin marketplace remove "$marketplace" || {
-                echo "[ERROR] Failed to remove Codex marketplace: $marketplace" >&2
-                failed=true
-            }
-        done < <(excluded_agent_elements codexMarketplaces)
 
     rm -f "$live_plugins" "$live_marketplaces" \
         "$wanted_plugins" "$wanted_marketplaces"

@@ -19,6 +19,11 @@ agent_inventories_need_filtering() {
     ! path_active agents/skills || skills_on=true
     ! path_active agents/mcp || mcp_on=true
     ! path_active agents/plugins || plugins_on=true
+    # Claude settings embed permissions and plugin state from both inventories.
+    if path_active agents/config/claude &&
+        { [ "$plugins_on" = false ] || [ "$mcp_on" = false ]; }; then
+        return 0
+    fi
     while IFS= read -r line; do
         case "$line" in
         agents/skills/*$'\t'*)
@@ -40,7 +45,7 @@ agent_inventories_need_filtering() {
 
 # Point the inventory variables at copies that keep only the selected
 # skills, plugins and MCP servers. Record the excluded ones in
-# AGENT_EXCLUDED_FILE, so apply removes them and status reports them.
+# AGENT_EXCLUDED_FILE so planners and writers leave them alone.
 # install-tree.py owns the element rules. An invalid inventory stays as it
 # is, so that its own check reports it.
 prepare_selected_agent_inventories() {
@@ -78,7 +83,7 @@ prepare_selected_agent_inventories() {
         args+=(--plugins "$CODEX_PLUGIN_MANIFEST" "${dir}/codex-manifest.json")
     install_tree agents "${args[@]}" || return 1
 
-    AGENT_EXCLUDED_FILE="${dir}/excluded.json"
+    export AGENT_EXCLUDED_FILE="${dir}/excluded.json"
     [ ! -f "${dir}/skill-lock.json" ] || SKILL_LOCK_REPO="${dir}/skill-lock.json"
     [ ! -f "${dir}/mcp-servers.json" ] || MCP_SERVERS="${dir}/mcp-servers.json"
     [ ! -f "${dir}/plugin-manifest.json" ] ||

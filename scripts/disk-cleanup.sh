@@ -78,6 +78,9 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     set -euo pipefail
     # shellcheck source=scripts/operation.sh
     source "${DISK_CLEANUP_DIR}/scripts/operation.sh"
+    DOTFILES_DIR="$DISK_CLEANUP_DIR"
+    source "$DOTFILES_DIR/scripts/groups.sh"
+    paths_load
     case "${1:-}" in
     cleanup) disk_cleanup_old_versions ;;
     has-old) disk_has_old_versions ;;

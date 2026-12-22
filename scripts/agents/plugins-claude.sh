@@ -88,7 +88,11 @@ cmd_claude_plugins_export() {
 
     local tmp
     tmp=$(mktemp) || return 1
-    jq -S --slurpfile state <(printf '%s\n' "$state") '
+    jq -S --slurpfile state <(printf '%s\n' "$state") \
+        --argjson plugins_off "$(excluded_agent_json claudePlugins)" \
+        --argjson markets_off "$(excluded_agent_json marketplaces)" '
+        ($state | .[0].plugins |= delpaths($plugins_off | map([.]))
+            | .[1] |= delpaths($markets_off | map([.]))) as $state |
         (($state[0].plugins // {}) | keys) as $installed |
         (.plugins | to_entries |
             map(select(.value.claude != null) | {
@@ -613,6 +617,5 @@ cmd_claude_plugins_push() {
         fi
     done < <(jq -r '.plugins[].claude // empty' "$CLAUDE_MANIFEST")
 
-    [ "$failed" = false ] || return 1
-    cmd_claude_plugins_prune
+    [ "$failed" = false ]
 }

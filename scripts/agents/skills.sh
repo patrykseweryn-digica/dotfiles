@@ -59,10 +59,10 @@ normalize_live_skill_lock() {
         return 1
     }
     local status=0
-    jq -e -S --rawfile installed "$installed_names" '
+    jq -e -S --rawfile installed "$installed_names" --argjson off "$(excluded_agent_json skills)" '
         ($installed | split("\n") | map(select(length > 0))) as $installed
         | .skills |= (
-            to_entries
+            delpaths($off | map([.])) | to_entries
             | map(
                 .key as $key
                 | (.value.skillPath // "" | split("/")) as $parts
@@ -132,9 +132,10 @@ build_live_skill_inventory() {
             { [ -f "$skill_path" ] && [[ "$skill_path" == *.skill ]]; }; then
             printf '%s\0' "${skill_path##*/}"
         fi
-    done | jq -Rrs --slurpfile normalized "$lock_target" \
+    done | jq -Rrs --argjson off "$(excluded_agent_json skills)" --slurpfile normalized "$lock_target" \
         --slurpfile live <(printf '%s\n' "$live") --slurpfile repo "$repo_lock" '
         split("\u0000")[] | select(length > 0) |
+        select(. as $name | $off | index($name) | not) |
         select($normalized[0].skills[.] == null and
             $live[0].skills[.] == null and $repo[0].skills[.] == null)
     ' >"$unmanaged_target"
@@ -169,7 +170,16 @@ write_live_skill_names() {
             { [ -f "$skill_path" ] && [[ "$skill_path" == *.skill ]]; }; then
             printf '%s\n' "${skill_path##*/}"
         fi
-    done | sort -u >"$target_file"
+    done | selected_skill_paths | sort -u >"$target_file"
+}
+
+selected_skill_paths() {
+    if [ -z "$AGENT_EXCLUDED_FILE" ]; then
+        cat
+    else
+        jq -Rr --argjson off "$(excluded_agent_json skills)" '
+            select((split("/") | last) as $name | $off | index($name) | not)'
+    fi
 }
 
 # Print dangling and looping links in a skill root. The test builtin needs no
@@ -178,7 +188,7 @@ list_stale_skill_links() {
     local link
     while IFS= read -r link; do
         [ -e "$link" ] || printf '%s\n' "$link"
-    done < <(find -H "$1" -mindepth 1 -maxdepth 1 -type l)
+    done < <(find -H "$1" -mindepth 1 -maxdepth 1 -type l) | selected_skill_paths
 }
 
 cmd_lock_skills_export() {
@@ -849,7 +859,6 @@ cmd_skills_plan() {
     local tmp_dir live_lock unmanaged repo_lock applied changes expected actual additions
     local runtime root name status=PASS
     local stale_links stale_names="" missing_names="" retired_names=""
-    local excluded unselected_names=""
     local docs_err docs_items missing_dirs=""
     local -a fail_reasons=() update_reasons=()
     local detail="" reason
@@ -861,7 +870,6 @@ cmd_skills_plan() {
     changes="${tmp_dir}/changes.tsv"
     expected="${tmp_dir}/expected.txt"
     actual="${tmp_dir}/actual.txt"
-    excluded="${tmp_dir}/excluded.txt"
 
     if ! normalize_skill_lock "$SKILL_LOCK_REPO" >"$repo_lock"; then
         rm -rf "$tmp_dir"
@@ -881,21 +889,13 @@ cmd_skills_plan() {
     # A repository skill that the selection excludes is never a local one.
     read_applied_skill_lock >"$applied" 2>/dev/null ||
         printf '{"skills":{}}\n' >"$applied"
-    excluded_agent_elements skills >"$excluded" || {
-        rm -rf "$tmp_dir"
-        return 1
-    }
-    if ! jq -r --slurpfile repo "$repo_lock" --slurpfile old "$applied" \
-        --rawfile excluded "$excluded" '
+    if ! jq -r --slurpfile repo "$repo_lock" --slurpfile old "$applied" '
         def origin: if . == null then null
             else {source, sourceType, sourceUrl, skillPath, ref} end;
-        ($excluded | split("\n")) as $excluded |
         .skills | to_entries[] | .key as $name | (.value | origin) as $live |
         ($repo[0].skills[$name] | origin) as $wanted |
         select($wanted != $live) |
-        if $wanted == null and ($excluded | index($name)) != null then
-            ["unselected", $name]
-        elif ($old[0].skills[$name] | origin) != $live then ["local", $name]
+        if ($old[0].skills[$name] | origin) != $live then ["local", $name]
         elif $wanted == null then ["retired", $name]
         else empty end | @tsv
     ' "$live_lock" >"$changes"; then
@@ -911,8 +911,6 @@ cmd_skills_plan() {
     if [ -n "$retired_names" ]; then
         update_reasons+=("retired: $(format_plan_list "$retired_names")")
     fi
-    unselected_names="$(awk -F '\t' '$1 == "unselected" {print $2}' "$changes")"
-    [ -z "$unselected_names" ] || status="$(merge_plan_status "$status" UPDATE)"
     if runtime_active pi && ! pi_skills_link_current; then
         status="$(merge_plan_status "$status" UPDATE)"
         update_reasons+=("Pi skills directory is not linked")
@@ -934,11 +932,6 @@ cmd_skills_plan() {
             missing_names="${missing_names:+${missing_names}$'\n'}${runtime_missing}"
         fi
         while IFS= read -r name; do
-            if grep -Fxq -- "$name" "$excluded"; then
-                status="$(merge_plan_status "$status" UPDATE)"
-                unselected_names="${unselected_names:+${unselected_names}$'\n'}${name}"
-                continue
-            fi
             if ! is_retired_skill_entry "$root" "$name" "$changes" &&
                 ! printf '%s\n' "$name" >>"$additions"; then
                 rm -rf "$tmp_dir"
@@ -960,8 +953,6 @@ cmd_skills_plan() {
         fail_reasons+=("stale links: $(format_plan_list "$stale_names")")
     [ -z "$missing_names" ] ||
         update_reasons+=("missing: $(format_plan_list "$missing_names")")
-    [ -z "$unselected_names" ] ||
-        update_reasons+=("not selected: $(format_plan_list "$unselected_names")")
 
     local docs_status=0
     docs_err="$(check_skill_docs 2>&1)" || docs_status=$?

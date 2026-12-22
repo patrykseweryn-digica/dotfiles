@@ -148,8 +148,7 @@ def read_inventory(path, member):
 def run_agents(resolved_file, pairs, excluded_file):
     """Write each selected inventory; leave an invalid one for its own check.
 
-    The excluded file lists the repository elements this machine must not
-    have, so that apply removes them and status reports them.
+    The excluded file identifies installed elements to leave alone.
     """
     resolved = json.loads(Path(resolved_file).read_text())
     elements = AgentElements(resolved["nodes"])

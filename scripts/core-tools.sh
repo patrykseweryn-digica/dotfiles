@@ -163,6 +163,7 @@ write_mise_config() {
         rm -f "$candidate"
         return 1
     }
+    keep_inactive_mise_entries "$MISE_CORE_TOOLS_FILE" "$candidate" "$TOOL_INVENTORY" || return 1
     if [ -f "$MISE_CORE_TOOLS_FILE" ] &&
         cmp -s "$candidate" "$MISE_CORE_TOOLS_FILE"; then
         rm -f "$candidate"
