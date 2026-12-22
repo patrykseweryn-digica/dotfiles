@@ -169,50 +169,67 @@ apply_export_candidates() {
     rm -rf "$backup_root"
 }
 
-cmd_export() {
-    if [ "$#" -eq 1 ] && [ "$1" = skills ]; then
-        cmd_export_skills
-        return
+require_export_picker() {
+    if [ ! -t 0 ] || [ ! -t 1 ]; then
+        echo '[ERROR] Selective export requires an interactive terminal' >&2
+        return 1
     fi
-    [ "$#" -eq 0 ] || {
-        echo "Usage: $0 export [skills]" >&2
+    command -v fzf >/dev/null || {
+        echo '[ERROR] fzf is required for interactive export' >&2
         return 1
     }
-    require_clean_export_checkout || return 1
+}
 
-    local root candidate target label reply index
-    local codex_plan="" codex_python="" codex_plugin_error=""
-    local codex_plugin_plan=""
-    root="$(mktemp -d)" || return 1
-    EXPORT_TARGETS=()
-    EXPORT_CANDIDATES=()
-    EXPORT_LABELS=()
+pick_export_rows() {
+    local root="$1" status=0
+    # Default fzf accept returns the highlighted row if nothing was marked.
+    # shellcheck disable=SC2016 # fzf sets FZF_SELECT_COUNT in its child shell.
+    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' SHELL=/bin/sh \
+        fzf --multi --layout=reverse --delimiter=$'\t' \
+        --with-nth="${2:-2,3..}" --header='Tab: mark | Ctrl+A: mark matches | Enter: review | Esc: cancel' \
+        --bind 'enter:transform:[ "${FZF_SELECT_COUNT:-0}" -gt 0 ] && echo accept' \
+        --bind 'ctrl-a:select-all,double-click:ignore' \
+        <"$root/rows" >"$root/selected" || status=$?
+    case "$status" in
+    0) ;;
+    1 | 130) rm -f "$root/selected"; log_info 'Export cancelled; checkout unchanged'; return 0 ;;
+    *) echo '[ERROR] Export selection failed' >&2; return 1 ;;
+    esac
+}
 
-    candidate="${root}/codex-settings.toml"
-    codex_toml import "$candidate" || { rm -rf "$root"; return 1; }
-    validate_settings_candidate "Codex settings" "$candidate" || {
-        rm -rf "$root"
-        return 1
-    }
-    if ! cmp -s "$CODEX_SETTINGS_TEMPLATE" "$candidate"; then
-        EXPORT_TARGETS+=("$CODEX_SETTINGS_TEMPLATE")
-        EXPORT_CANDIDATES+=("$candidate")
-        EXPORT_LABELS+=("Codex settings")
-    fi
+queue_export() {
+    local target="$1" candidate="$2" label="$3"
+    cmp -s "$target" "$candidate" && return 0
+    cp "$target" "$candidate.base" || return 1
+    EXPORT_TARGETS+=("$target")
+    EXPORT_CANDIDATES+=("$candidate")
+    EXPORT_LABELS+=("$label")
+}
 
-    if [ -f "$CODEX_CONFIG" ] && codex_python="$(codex_check_python)"; then
-        if ! codex_plan="$("$codex_python" -IB \
-            "${DOTFILES_DIR}/scripts/codex-toml.py" plan "$CODEX_CONFIG" \
-            "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" "$CODEX_HOME" \
-            2>/dev/null)"; then
-            codex_plan=""
+plan_settings_export() {
+    local root="$1" candidate="$1/codex.toml" label target runtime live
+    codex_toml import "$candidate" || return 1
+    validate_settings_candidate "Codex settings" "$candidate" || return 1
+    queue_export "$CODEX_SETTINGS_TEMPLATE" "$candidate" "Codex settings" || return 1
+
+    while IFS='|' read -r label target candidate runtime live; do
+        build_json_settings_candidate "$runtime" "$live" "$target" "$candidate" || return 1
+        validate_settings_candidate "$label" "$candidate" || return 1
+        if ! jq -e --slurpfile candidate "$candidate" '. == $candidate[0]' "$target" >/dev/null; then
+            queue_export "$target" "$candidate" "$label" || return 1
         fi
-    fi
+    done <<EOF
+Claude settings|$CLAUDE_TEMPLATE_FILE|$root/claude.json|claude|$CLAUDE_SETTINGS_FILE
+Pi settings|$PI_SETTINGS_TEMPLATE|$root/pi.json|pi|$PI_SETTINGS_FILE
+EOF
+}
+
+plan_plugin_export() {
+    local root="$1" codex_plugin_plan="" codex_plugin_error=""
     if [ -n "$codex_plan" ] && [ -z "${CODEX_PLUGIN_LIST_FILE:-}" ]; then
         if codex_plugin_error="$(jq -er '.pluginError' \
             <<<"$codex_plan" 2>/dev/null)"; then
             echo "[ERROR] $codex_plugin_error" >&2
-            rm -rf "$root"
             return 1
         fi
         if [ -d "${CODEX_HOME}/.tmp/marketplaces" ] ||
@@ -222,110 +239,146 @@ cmd_export() {
             codex_plugin_plan="$codex_plan"
         fi
     fi
+    QUIET=true codex_plan="$codex_plugin_plan" build_plugin_candidate "$root/plugins.json" || return 1
+    queue_export "$PLUGIN_MANIFEST" "$root/plugins.json" "Plugin membership"
+}
 
-    while IFS='|' read -r label target candidate runtime live; do
-        build_json_settings_candidate "$runtime" "$live" "$target" \
-            "$candidate" || { rm -rf "$root"; return 1; }
-        validate_settings_candidate "$label" "$candidate" || {
-            rm -rf "$root"
-            return 1
-        }
-        if ! jq -e --slurpfile candidate "$candidate" \
-            '. == $candidate[0]' "$target" >/dev/null; then
-            EXPORT_TARGETS+=("$target")
-            EXPORT_CANDIDATES+=("$candidate")
-            EXPORT_LABELS+=("$label")
-            fi
-    done <<EOF
-Claude settings|$CLAUDE_TEMPLATE_FILE|${root}/claude.json|claude|$CLAUDE_SETTINGS_FILE
-Pi settings|$PI_SETTINGS_TEMPLATE|${root}/pi-settings.json|pi|$PI_SETTINGS_FILE
-EOF
-
-    candidate="${root}/mcp-servers.json"
-    build_mcp_candidate "$candidate" true || { rm -rf "$root"; return 1; }
-    validate_mcp_candidate "$candidate" || { rm -rf "$root"; return 1; }
-    if ! cmp -s "$MCP_SERVERS" "$candidate"; then
-        EXPORT_TARGETS+=("$MCP_SERVERS")
-        EXPORT_CANDIDATES+=("$candidate")
-        EXPORT_LABELS+=("MCP inventory")
-    fi
-
-    local skill_lock="${root}/skill-lock.json" skill_changed=false
-    build_skill_export_candidate "$skill_lock" || {
-        rm -rf "$root"
-        return 1
-    }
-    if ! cmp -s "$SKILL_LOCK_REPO" "$skill_lock"; then
-        skill_changed=true
-        EXPORT_TARGETS+=("$SKILL_LOCK_REPO")
-        EXPORT_CANDIDATES+=("$skill_lock")
-        EXPORT_LABELS+=("Skill inventory")
-    fi
-
-    local plugin_candidate="${root}/plugin-manifest.json"
-    local requested_quiet="$QUIET"
-    QUIET=true
-    if ! codex_plan="$codex_plugin_plan" \
-        build_plugin_candidate "$plugin_candidate"; then
-        QUIET="$requested_quiet"
-        rm -rf "$root"
-        return 1
-    fi
-    QUIET="$requested_quiet"
-    if ! cmp -s "$PLUGIN_MANIFEST" "$plugin_candidate"; then
-        EXPORT_TARGETS+=("$PLUGIN_MANIFEST")
-        EXPORT_CANDIDATES+=("$plugin_candidate")
-        EXPORT_LABELS+=("Plugin membership")
-    fi
-
-    local tool_candidate="${root}/tool-versions.json"
+plan_tool_export() {
+    local root="$1" candidate
+    local tool_candidate="${root}/tools.json"
     local tool_report="${root}/tool-candidates.txt"
     AGENT_TOOL_VERSIONS="$TOOL_INVENTORY" \
-        "$AGENT_TOOLS" export-candidate "$tool_candidate" "$tool_report" || {
-        rm -rf "$root"
-        return 1
-    }
+        "$AGENT_TOOLS" export-candidate "$tool_candidate" "$tool_report" || return 1
     while IFS= read -r candidate; do
         [ -n "$candidate" ] || continue
         echo "[CANDIDATE] Tool ${candidate} needs a source and installer"
     done <"$tool_report"
-    if ! cmp -s "$TOOL_INVENTORY" "$tool_candidate"; then
-        EXPORT_TARGETS+=("$TOOL_INVENTORY")
-        EXPORT_CANDIDATES+=("$tool_candidate")
-        EXPORT_LABELS+=("Tool inventory")
-    fi
+    queue_export "$TOOL_INVENTORY" "$tool_candidate" "Tool inventory"
+}
 
-    if [ "${#EXPORT_TARGETS[@]}" -eq 0 ]; then
-        rm -rf "$root"
-        log_info "Portable repository state already matches live state"
+plan_export() {
+    local root="$1" scope="$2" codex_plan="" codex_python=""
+    if [ -z "$scope" ] || [ "$scope" = settings ]; then
+        plan_settings_export "$root" || return 1
+    fi
+    if [ -z "$scope" ] || [ "$scope" = mcp ] || [ "$scope" = plugins ]; then
+        if [ -f "$CODEX_CONFIG" ] && codex_python="$(codex_check_python)"; then
+            if ! codex_plan="$("$codex_python" -IB \
+                "${DOTFILES_DIR}/scripts/codex-toml.py" plan "$CODEX_CONFIG" \
+                "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" "$CODEX_HOME" \
+                2>/dev/null)"; then
+                codex_plan=""
+            fi
+        fi
+    fi
+    if [ -z "$scope" ] || [ "$scope" = mcp ]; then
+        build_mcp_candidate "$root/mcp.json" true || return 1
+        validate_mcp_candidate "$root/mcp.json" || return 1
+        queue_export "$MCP_SERVERS" "$root/mcp.json" "MCP inventory" || return 1
+    fi
+    if [ -z "$scope" ]; then
+        build_skill_export_candidate "$root/skills.json" || return 1
+        queue_export "$SKILL_LOCK_REPO" "$root/skills.json" "Skill inventory" || return 1
+    fi
+    if [ -z "$scope" ] || [ "$scope" = plugins ]; then
+        plan_plugin_export "$root" || return 1
+    fi
+    if [ -z "$scope" ] || [ "$scope" = tools ]; then
+        plan_tool_export "$root" || return 1
+    fi
+}
+
+select_export_changes() {
+    local root="$1" index candidate
+    local -a python targets candidates labels
+    if [ -f "$root/codex.toml.base" ] || ! command -v python3 >/dev/null; then
+        python=(uv run --quiet --no-project --script)
+    else
+        python=(python3 -I)
+    fi
+    python+=("$DOTFILES_DIR/scripts/export-changes.py" "$root")
+    "${python[@]}" >"$root/rows" || return 1
+    if [ ! -s "$root/rows" ]; then
+        log_info "No changes to export"
+    else
+        pick_export_rows "$root" || return 1
+    fi
+    if [ ! -s "$root/selected" ]; then
+        EXPORT_TARGETS=()
         return 0
+    fi
+    "${python[@]}" || return 1
+    for index in "${!EXPORT_TARGETS[@]}"; do
+        candidate="${EXPORT_CANDIDATES[$index]}"
+        [ -f "$candidate" ] || continue
+        if [ "$candidate" = "$root/plugins.json" ]; then
+            validate_plugin_manifest "$candidate" || return 1
+        fi
+        targets+=("${EXPORT_TARGETS[$index]}")
+        candidates+=("$candidate")
+        labels+=("${EXPORT_LABELS[$index]}")
+    done
+    [ "${#targets[@]}" -gt 0 ] || { echo "[ERROR] Invalid export selection" >&2; return 1; }
+    EXPORT_TARGETS=("${targets[@]}")
+    EXPORT_CANDIDATES=("${candidates[@]}")
+    EXPORT_LABELS=("${labels[@]}")
+}
+
+cmd_export() (
+    local scope="${1:-}" root index reply interactive=false
+    case "$#:$scope" in
+    0: | 1:settings | 1:mcp | 1:plugins | 1:tools) ;;
+    1:skills) cmd_export_skills; return ;;
+    *)
+        echo "Usage: $0 export [settings|mcp|skills|plugins|tools]" >&2
+        return 1
+        ;;
+    esac
+    require_clean_export_checkout || return 1
+    if [ -n "$scope" ] || { [ -t 0 ] && [ -t 1 ]; }; then
+        require_export_picker || return 1
+        interactive=true
+    fi
+    root="$(mktemp -d)" || return 1
+    trap 'rm -rf "$root"' EXIT
+    EXPORT_TARGETS=()
+    EXPORT_CANDIDATES=()
+    EXPORT_LABELS=()
+    plan_export "$root" "$scope" || return 1
+    if [ "${#EXPORT_TARGETS[@]}" -eq 0 ]; then
+        log_info "No changes to export"
+        return 0
+    fi
+    if [ "$interactive" = true ]; then
+        select_export_changes "$root" || return 1
+        [ "${#EXPORT_TARGETS[@]}" -gt 0 ] || return 0
     fi
 
     echo "[INFO] Export plan"
     for index in "${!EXPORT_TARGETS[@]}"; do
         echo "[PLAN] ${EXPORT_LABELS[$index]}: ${EXPORT_TARGETS[$index]}"
-        diff -u "${EXPORT_TARGETS[$index]}" \
-            "${EXPORT_CANDIDATES[$index]}" || true
+        diff -u "${EXPORT_TARGETS[$index]}" "${EXPORT_CANDIDATES[$index]}" || [ "$?" -eq 1 ] || return 1
     done
     printf 'Apply this export plan? [y/N] '
     read -r reply || reply=""
     case "$reply" in
-    y | Y | yes | YES)
-        if [ "$skill_changed" = true ]; then
-            preflight_skill_candidate "$skill_lock" || { rm -rf "$root"; return 1; }
-        fi
-        require_clean_export_checkout || { rm -rf "$root"; return 1; }
-        if ! apply_export_candidates "$root"; then
-            rm -rf "$root"
-            return 1
-        fi
-        ;;
+    y | Y | yes | YES) ;;
     *)
-        rm -rf "$root"
-        echo "[ERROR] Export cancelled; checkout unchanged" >&2
-        return 1
+        log_info "Export cancelled; checkout unchanged"
+        [ "$interactive" = true ] || return 1
+        return 0
         ;;
     esac
-    rm -rf "$root"
+    if [ -f "$root/skills.json.base" ] && [ -f "$root/skills.json" ]; then
+        preflight_skill_candidate "$root/skills.json" || return 1
+    fi
+    require_clean_export_checkout || return 1
+    for index in "${!EXPORT_TARGETS[@]}"; do
+        cmp -s "${EXPORT_TARGETS[$index]}" "${EXPORT_CANDIDATES[$index]}.base" || {
+            echo "[ERROR] Repository changed during export; retry" >&2
+            return 1
+        }
+    done
+    apply_export_candidates "$root" || return 1
     log_info "Exported portable state to the checkout"
-}
+)

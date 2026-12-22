@@ -59,7 +59,7 @@ enable path="":
 disable path="":
     bash scripts/groups.sh disable "{{ path }}"
 
-# Save local additions; `export skills` picks skills.
+# Pick changes to save: export [settings|mcp|skills|plugins|tools].
 [group('export')]
 [positional-arguments]
 export *args:

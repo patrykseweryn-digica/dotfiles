@@ -546,16 +546,9 @@ build_skill_export_candidate() {
 
 cmd_export_skills() (
     require_clean_export_checkout || return 1
-    if [ ! -t 0 ] || [ ! -t 1 ]; then
-        echo '[ERROR] Skill export requires an interactive terminal' >&2
-        return 1
-    fi
-    command -v fzf >/dev/null || {
-        echo '[ERROR] fzf is required for interactive skill export' >&2
-        return 1
-    }
+    require_export_picker || return 1
 
-    local root name path status=0 reply
+    local root name path reply
     root="$(mktemp -d)" || return 1
     trap 'rm -rf "$root"' EXIT
     cp "$SKILL_LOCK_REPO" "$root/base" || return 1
@@ -605,18 +598,7 @@ cmd_export_skills() (
         return 0
     fi
 
-    # Default fzf accept returns the highlighted row if nothing was marked.
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' SHELL=/bin/sh \
-        fzf --multi --layout=reverse --delimiter=$'\t' \
-        --with-nth=2,1,3 --header='Tab: mark | Ctrl+A: mark matches | Enter: review | Esc: cancel' \
-        --bind 'enter:transform:[ "${FZF_SELECT_COUNT:-0}" -gt 0 ] && echo accept' \
-        --bind 'ctrl-a:select-all,double-click:ignore' \
-        <"$root/rows" >"$root/selected" || status=$?
-    case "$status" in
-    0) ;;
-    1 | 130) log_info 'Skill export cancelled; checkout unchanged'; return 0 ;;
-    *) echo '[ERROR] Skill selection failed' >&2; return 1 ;;
-    esac
+    pick_export_rows "$root" 2,1,3 || return 1
     [ -s "$root/selected" ] || return 0
 
     cut -f 1 "$root/selected" >"$root/selected-names" || return 1

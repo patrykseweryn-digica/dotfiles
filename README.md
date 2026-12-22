@@ -138,8 +138,12 @@ just status         # inspect local state offline without writes
 just sync           # pull repo and converge local state (repo -> machine)
 just upgrade        # pull repo and upgrade tools, skills, and plugins
 just install        # prepare or repair a machine
-just export         # review and save portable additions (machine -> repo)
-just export skills  # pick global skill changes to save in the lock
+just export           # pick across all categories (machine -> repo)
+just export settings  # pick top-level settings by runtime
+just export mcp       # pick new portable servers
+just export skills    # pick global skill changes to save in the lock
+just export plugins   # pick plugin and marketplace changes
+just export tools     # pick recognized global npm commands
 
 # GNU Make (without just)
 make status
@@ -147,7 +151,7 @@ make sync
 make upgrade
 make install
 make export
-make export-skills
+make export-skills  # likewise export-settings, export-mcp, export-plugins, export-tools
 ```
 
 ### Sync direction
@@ -178,17 +182,22 @@ additions enter the repository only through `export`.
   `PASS` rows. Final results are `PASS`, `EXPORT`,
   or `FAIL`. `SKIP` rows keep the result at `PASS` and explain why no action
   ran. Neither `sync` nor `upgrade` exports, commits, or pushes.
-- **`just export`**: requires a clean checkout and builds one plan for
+- **`just export`**: requires a clean checkout and builds a plan for
   allowlisted settings, normalized MCP, skills, plugin membership, and
-  unambiguous global npm CLIs. After confirmation, it validates changed skills
+  unambiguous global npm CLIs. In a terminal, mark changes in `fzf` with
+  `Tab` or all matches with `Ctrl+A`. Press `Enter` to review the diff,
+  then `y` to save. Press `Esc` in the picker to cancel. Without a terminal,
+  the full export still asks for confirmation without a picker.
+  After confirmation, it validates changed skills
   against upstream before writing and rolls back on failure. Export never
   stages, commits, pushes, or edits runtime files. Credentials, env values,
   HTTP headers, OAuth state, unsupported transports, and local paths stay
   local.
-- **`just export skills`**: records intentional global skill changes (such as
-  removals made with `npx skills remove -g`). Filter in `fzf`, mark one entry
-  with `Tab` or all matches with `Ctrl+A`, review with `Enter`, or cancel with
-  `Esc`. Unmarked skills keep their repository entries.
+- **`just export <category>`**: opens the same picker for one category.
+  Unmarked entries keep their repository values. For a new marketplace,
+  mark its entry along with its plugins. MCP export keeps existing server
+  definitions. Use `just export skills` for intentional removals (such as
+  `npx skills remove -g`) and source changes.
 
 If rollback fails, export lists the affected files and keeps the backups
 in a temporary directory. Recover the files from the printed paths before

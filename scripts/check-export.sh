@@ -10,6 +10,76 @@ trap 'rm -rf "$sandbox"' EXIT
 export HOME="$sandbox"
 cd "$sandbox"
 
+# Replace only the interactive input and live providers. Unmarked entries and
+# entire skipped files must survive, even between two marked files.
+# shellcheck disable=SC2034 # Sourced export functions read the fixture paths.
+(
+    QUIET=false
+    mark=''
+    CODEX_CONFIG=missing
+    MCP_SERVERS=mcp.json
+    PLUGIN_MANIFEST=plugins.json
+    TOOL_INVENTORY=tools.json
+    SKILL_LOCK_REPO=skills.json
+    CODEX_SETTINGS_TEMPLATE=codex.toml
+    CLAUDE_TEMPLATE_FILE=claude.json
+    PI_SETTINGS_TEMPLATE=pi.json
+    CLAUDE_SETTINGS_FILE="live-claude.json"
+    PI_SETTINGS_FILE="live-pi.json"
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    source "$DOTFILES_DIR/scripts/agents/plugins.sh"
+    source "$DOTFILES_DIR/scripts/agents/pi.sh"
+    require_clean_export_checkout() { :; }
+    require_export_picker() { :; }
+    fzf() { grep -E "$mark" || return 130; }
+    codex_toml() { command cp codex.toml "$2"; }
+    build_mcp_candidate() {
+        [ "$2" = true ] || return 1
+        echo '{"one":{},"two":{}}' >"$1"
+    }
+    validate_mcp_candidate() { :; }
+    build_plugin_candidate() {
+        echo '{"plugins":{"one":{"claude":"one@store"},"two":{"codex":"plugin_two"}},"marketplaces":{"store":{"repo":"test/store"}}}' >"$1"
+    }
+    build_skill_export_candidate() { echo '{"skills":{"other":{}}}' >"$1"; }
+    preflight_skill_candidate() { exit 1; } # Unmarked skills must not trigger a fetch.
+    AGENT_TOOLS=test_tools
+    test_tools() { echo '{"tools":[{"name":"one","command":"a"},{"name":"two","command":"b"}]}' >"$2"; : >"$3"; }
+    touch codex.toml
+    echo '{}' >mcp.json
+    echo '{"marketplaces":{},"plugins":{}}' >plugins.json
+    echo '{"tools":[]}' >tools.json
+    echo '{"skills":{}}' >skills.json
+    for runtime in pi claude; do
+        echo '{"one":false,"two":false}' >"$runtime.json"
+        echo '{"one":true,"two":true,"extra":true}' >"live-$runtime.json"
+    done
+
+    if cmd_export wrong 2>/dev/null || cmd_export mcp plugins 2>/dev/null; then exit 1; fi
+    mark=absent cmd_export mcp <<<y >log
+    mark=one cmd_export mcp <<<n >log
+    jq -e '. == {}' mcp.json >/dev/null
+    mark=one cmd_export mcp <<<y >log
+    jq -e 'keys == ["one"]' mcp.json >/dev/null
+    mark=one cmd_export settings <<<y >log
+    jq -es 'all(.[]; . == {one:true,two:false})' pi.json claude.json >/dev/null
+    if mark=one cmd_export plugins <<<y >log 2>&1; then exit 1; fi
+    grep -q 'needs store' log
+    mark='one|store' cmd_export plugins <<<y >log
+    jq -e '.plugins == {one:{claude:"one@store"}}' plugins.json >/dev/null
+    mark=two cmd_export tools <<<y >log
+    jq -e '[.tools[].name] == ["two"]' tools.json >/dev/null
+    # Exercise selection across categories without requiring a terminal in CI.
+    root="$sandbox/staging"
+    command mkdir "$root"
+    EXPORT_TARGETS=() EXPORT_CANDIDATES=() EXPORT_LABELS=()
+    plan_export "$root" ''
+    mark=$'^(pi|tools):' select_export_changes "$root"
+    [[ "${EXPORT_TARGETS[*]}" == 'pi.json tools.json' ]] || exit 1
+    rm -rf "$root"
+    echo 'Selective export passed'
+)
+
 # Replay the successful path with one failed write at a time.
 inject() {
     step=$((step + 1))

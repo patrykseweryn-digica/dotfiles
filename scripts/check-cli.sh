@@ -35,6 +35,12 @@ printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository\n' >"$DO
 
 for runner in make just; do
     command -v "$runner" >/dev/null || continue
+    for category in settings mcp skills plugins tools; do
+        args=(export "$category")
+        [ "$runner" != make ] || args=("export-$category")
+        output="$(SYNC_AGENTS=/bin/echo "$runner" "${args[@]}")"
+        [[ "$output" == "export $category" ]] || exit 1
+    done
     output="$("$runner" install)"
     [[ "$output" == *"Installation complete!"* ]]
     [[ "$output" == *"needs a screen"* && "$output" == *"requires dev/hooks/prek"* ]] || exit 1

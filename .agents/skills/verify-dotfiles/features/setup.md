@@ -12,8 +12,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   without undoing the pull. Otherwise `update` applies MCP, settings, links,
   shell and hook changes, then checks the final state.
 - `export` prepares settings, MCP, skills, plugins, and recognized tools in one
-  transaction. `export skills` lets the user select global skill additions,
-  removals, and source changes without changing installed skills.
+  transaction. In a terminal, users can mark changes across all categories
+  or limit the picker to one category.
 - `portable-shell` starts Zsh on simulated macOS/Linux layouts.
 - `groups` limits install, sync, upgrade, and status to active install tree
   paths ([groups](groups.md)). First `just install` without
@@ -33,9 +33,9 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 - `just update` applies local state without pulling the checkout. This
   private recipe does not appear in the menu.
 - `just export` for one confirmed portable export into a clean checkout.
-- `just export skills` for a searchable list of global skill changes.
+- `just export <category>` for `settings`, `mcp`, `skills`, `plugins` or `tools`.
 - With GNU Make, use `make install`, `make sync`, `make upgrade`,
-  `make status`, `make export`, or `make export-skills`.
+  `make status`, `make export`, or `make export-<category>`.
 
 ## Verification
 
@@ -45,7 +45,7 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 - **Link backups.** Run `bash scripts/check-install-tree.sh`. A replacement
   reports both paths, never file contents, even in the verbose sync log.
   A failed backup leaves the original intact.
-- **Export transaction.** Check [export rollback](#export-rollback) for both
+- **Export transaction.** Check [export rollback](#export-rollback) for all
   export commands. The `skills-check` hook also runs this check.
 - **Skill export and sync.** Run `bash scripts/check-skills.sh` to verify local
   changes, pending repository updates, and preservation of Rex stubs and Claude
@@ -79,7 +79,7 @@ base=64df2168e38e50185eed33169a682d9a35b70582
 git diff "$base" -- scripts/agents/export.sh scripts/agents/skills.sh
 ```
 
-- `scripts/agents/export.sh`: check the target list in `cmd_export` and
+- `scripts/agents/export.sh`: check the target list in `plan_export` and
   the writes in `apply_export_candidates` and `rollback_export_targets`.
 - `scripts/agents/skills.sh`: `cmd_export_skills` passes one lock file
   to the same transaction.

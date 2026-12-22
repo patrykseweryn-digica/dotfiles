@@ -6,8 +6,8 @@ DOTFILES_DIR="${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 source "${DOTFILES_DIR}/scripts/groups.sh"
 
 runner="${DOTFILES_RUNNER:-just}"
-skills="export skills"
-[ "$runner" != make ] || skills=export-skills
+prefix="export "
+[ "$runner" != make ] || prefix=export-
 # Section headings and task | target | effect. Both views use this list.
 items=(
     'Inspect'
@@ -19,7 +19,11 @@ items=(
     'Sync and upgrade tools|upgrade|Sync, then upgrade tools, Node, skills and plugins.'
     'Machine → Repository'
     'Save local additions|export|Review changes in a clean checkout. No commit or push.'
-    "Choose skills to save|$skills|Choose global skill changes to record in the repo."
+    "Choose settings to save|${prefix}settings|Select settings from Codex, Claude Code and Pi."
+    "Choose MCP servers to save|${prefix}mcp|Select new portable MCP servers."
+    "Choose skills to save|${prefix}skills|Choose global skill changes to record in the repo."
+    "Choose plugins to save|${prefix}plugins|Select plugins and their marketplaces."
+    "Choose tools to save|${prefix}tools|Select recognized global npm commands."
     'Manage'
     'Choose what to install|configure|Review and save the selection. This does not run install.'
     'Developer commands'

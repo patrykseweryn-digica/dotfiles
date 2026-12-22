@@ -35,7 +35,7 @@ def draw(screen, palette, runner, title, page, cursor, in_dev, confirm, help_ope
         targets.append((target, detail))
         command = f"{runner} {target}" if target else "→"
         left = ("› " if selected else "  ") + label
-        space = cols - 18
+        space = cols - 21
         if len(left) >= space:
             left = left[: space - 2] + "…"
         text = (left.ljust(space) + command).ljust(cols)

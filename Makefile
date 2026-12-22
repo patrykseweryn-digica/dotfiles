@@ -1,8 +1,9 @@
 # GNU Make runs the same scripts without requiring just.
 .DEFAULT_GOAL := menu
 .NOTPARALLEL:
+exports := export-settings export-mcp export-skills export-plugins export-tools
 .PHONY: menu help install status sync upgrade configure groups enable disable export \
-	export-skills test architecture
+	$(exports) test architecture
 
 export DOTFILES_RUNNER := make
 export path
@@ -43,8 +44,8 @@ disable:
 export:
 	@"$$SYNC_AGENTS" export
 
-export-skills:
-	@"$$SYNC_AGENTS" export skills
+$(exports): export-%:
+	@"$$SYNC_AGENTS" export "$*"
 
 # Checks clear the variables exported above; see scripts/test.sh.
 test:
