@@ -511,6 +511,9 @@ label = "Google Chrome"
 ["agents/skills/typesafe-ai"]
 label = "TypeSafe"
 
+["agents/skills/morluto"]
+label = "REA"
+
 ["agents/plugins"]
 label = "Plugins by marketplace"
 derive = "plugins"

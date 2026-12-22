@@ -927,10 +927,10 @@
       "sourceUrl": "https://github.com/mattpocock/skills.git"
     },
     "reverse-engineer-anything": {
-      "skillPath": "skills/engineering/reverse-engineer-anything/SKILL.md",
-      "source": "p-severin/skills-private",
+      "skillPath": ".agents/skills/reverse-engineer-anything/SKILL.md",
+      "source": "morluto/rea",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills-private.git"
+      "sourceUrl": "https://github.com/morluto/rea.git"
     },
     "review-animations": {
       "skillPath": "skills/review-animations/SKILL.md",
