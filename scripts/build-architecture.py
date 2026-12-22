@@ -32,25 +32,20 @@ def capture(pattern, text, source):
 
 
 def command_entrypoints():
-    justfile = read("justfile")
-    default_sync = capture(
-        r'^sync_agents := .*"(\./[^" ]+\.sh)"\)', justfile, "justfile"
-    )
-    commands = {
-        command: [
-            path.removeprefix("./")
-            for path in re.findall(
-                r"(?:\./)?[\w/-]+\.sh",
-                capture(
-                    rf"^{command}[^\n]*:\n((?:[ \t].*\n)+)", justfile, "justfile"
-                ).replace("{{ sync_agents }}", default_sync),
-            )
-        ]
-        for command in COMMANDS
-    }
-    for command, paths in commands.items():
-        if not paths or any(not (ROOT / path).is_file() for path in paths):
-            raise ValueError(f"Cannot resolve the just {command} entry point")
+    # Both runners dispatch through cli.sh. Keep the command-specific script
+    # in the map as well as the shared entry point.
+    entry = "scripts/cli.sh"
+    cli = read(entry)
+    commands = {}
+    for command in COMMANDS:
+        target = capture(
+            rf"^{command}(?::[^\n]*)?\)\s+exec [^\n]*?([\w/-]+\.sh)\b",
+            cli,
+            entry,
+        ).lstrip("/")
+        if not (ROOT / target).is_file():
+            raise ValueError(f"Cannot resolve the {command} entry point")
+        commands[command] = [entry, target]
     return commands
 
 

@@ -115,10 +115,16 @@ def check(root, runner):
         assert config.read_text() == expected
         assert calls.read_text() == "status\ninstall\n"
     # A directional picker must not invert the requested operation.
-    drive(root, [runner, "enable"], (b"Space Enable", b"\033OF \r"))
+    drive(
+        root, runner, (preview, b"kkk\r"),
+        (f"Run {runner} enable?".encode(), b"y"), (b"Space Enable", b"\033OF \r"),
+    )
     assert config.read_text() == "DOTFILES_SELECTION=apps,work\n"
     assert calls.read_text() == "status\ninstall\n"
-    drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
+    drive(
+        root, runner, (preview, b"kk\r"),
+        (f"Run {runner} disable?".encode(), b"y"), (b"Space Disable", b"\033OF \r"),
+    )
     assert config.read_text() == original
     drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
     assert config.read_text() == original
@@ -133,6 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in (
         "Makefile",
         "justfile",
+        "scripts/cli.sh",
         "scripts/menu.sh",
         "scripts/menu.py",
         "scripts/groups.sh",

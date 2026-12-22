@@ -2,54 +2,30 @@
 .DEFAULT_GOAL := menu
 .NOTPARALLEL:
 exports := export-settings export-mcp export-skills export-plugins export-tools
-.PHONY: menu help install status sync upgrade configure groups enable disable export \
+commands := help install status sync upgrade configure groups enable disable export \
 	$(exports) test architecture
+.PHONY: menu $(commands)
 
+# Reject stray goals and misspellings such as ARG=--help before any recipe.
+ifneq ($(word 2,$(MAKECMDGOALS)),)
+$(error Run one command at a time. Use ARGS=... or path=...)
+endif
+assignments := $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(v)))
+unknown := $(filter-out ARGS path SYNC_AGENTS DOTFILES_%,$(assignments))
+ifneq ($(strip $(unknown)),)
+$(error Unknown argument: $(unknown). Use ARGS=... or path=...)
+endif
+
+# Pass literal values through the environment, never through a shell command.
+override ARGS := $(value ARGS)
+override path := $(value path)
+export ARGS path
 export DOTFILES_RUNNER := make
-export path
-export SYNC_AGENTS ?= ./sync-agents.sh
 unexport BASH_ENV ENV
+MAKEOVERRIDES :=
 
-runner := $(MAKE)
 menu:
-	@bash scripts/menu.sh "$(runner)"
+	@bash scripts/cli.sh menu "$(MAKE)"
 
-help:
-	@bash scripts/menu.sh --help
-
-install:
-	@./install.sh
-
-status:
-	@./scripts/doctor.sh $(ARGS)
-
-sync:
-	@./scripts/sync-local.sh $(ARGS)
-
-upgrade:
-	@./scripts/sync-local.sh --upgrade $(ARGS)
-
-configure:
-	@bash scripts/groups.sh configure
-
-groups:
-	@bash scripts/groups.sh show "$$path"
-
-enable:
-	@bash scripts/groups.sh enable "$$path"
-
-disable:
-	@bash scripts/groups.sh disable "$$path"
-
-export:
-	@"$$SYNC_AGENTS" export
-
-$(exports): export-%:
-	@"$$SYNC_AGENTS" export "$*"
-
-# Checks clear the variables exported above; see scripts/test.sh.
-test:
-	@bash scripts/test.sh
-
-architecture:
-	@python3 scripts/build-architecture.py
+$(commands):
+	@bash scripts/cli.sh "$@"

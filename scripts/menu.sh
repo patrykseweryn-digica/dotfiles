@@ -16,7 +16,7 @@ items=(
     'Repository → Machine'
     'Set up or repair machine|install|Install the selection and configure links, SSH and hooks.'
     'Apply repo changes|sync|Pull from a clean checkout. Install missing tools without upgrades.'
-    'Sync and upgrade tools|upgrade|Sync, then upgrade tools, Node, skills and plugins.'
+    'Sync and upgrade tools|upgrade|Sync, then upgrade tools, apps, Pi packages, skills and plugins.'
     'Machine → Repository'
     'Save local additions|export|Review changes in a clean checkout. No commit or push.'
     "Choose settings to save|${prefix}settings|Select settings from Codex, Claude Code and Pi."
@@ -26,18 +26,20 @@ items=(
     "Choose tools to save|${prefix}tools|Select recognized global npm commands."
     'Manage'
     'Choose what to install|configure|Review and save the selection. This does not run install.'
+    'Enable paths|enable|Install newly selected paths and their dependencies.'
+    'Disable paths|disable|Keep installed items but stop managing them.'
     'Developer commands'
     'Run repository checks|test|Run all pre-commit checks. This may install test dependencies.'
     'Rebuild architecture map|architecture|Rewrite the architecture SVG and JSON in the repo.'
 )
 
 title='dotfiles   ·   Start with install on a new machine'
-if install_tree_runtime && selection_read && summary="$(groups_view menu)"; then
+if [ "${1:-}" != --help ] && install_tree_runtime && selection_read && summary="$(groups_view menu)"; then
     title="$summary"
     if [ "$SELECTION_MISSING" = true ]; then
         title+="   ·   New machine? Run $runner install"
     fi
-    if [ "${1:-}" != --help ] && [ -t 0 ] && [ -t 1 ] && [ -t 2 ] &&
+    if [ -t 0 ] && [ -t 1 ] && [ -t 2 ] &&
         [ "${TERM:-dumb}" != dumb ] && [ -n "${DOTFILES_PYTHON:-}" ]; then
         "$DOTFILES_PYTHON" scripts/menu.py "${1:-$runner}" "$runner" "$title" "${items[@]}"
         result=$?
@@ -57,3 +59,10 @@ for item in "${items[@]}"; do
 done
 printf '\nSingle path: %s  ·  %s\n' \
     "$(dotfiles_command enable PATH)" "$(dotfiles_command disable PATH)"
+printf 'Options: install [--sudo|-s]  ·  test [--timings]  ·  architecture [--check]\n'
+printf 'Scope: status, sync, upgrade [settings|mcp|skills|plugins|tools|apps] [--verbose|-v]\n'
+if [ "$runner" = make ]; then
+    echo "Use make groups path=PATH or make COMMAND ARGS='...'. Example: make status ARGS=--help"
+else
+    echo 'Use just groups PATH or just COMMAND --help.'
+fi

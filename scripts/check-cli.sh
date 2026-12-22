@@ -33,6 +33,74 @@ EOF
 chmod +x install.sh
 printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository\n' >"$DOTFILES_ENV_FILE"
 
+# Help and bad arguments must not even start the installer or test hooks.
+(
+    mkdir -p "$scratch/cli/scripts"
+    cd "$scratch/cli"
+    cp "$root"/{Makefile,justfile} .
+    ln -s "$root"/scripts/{cli,menu,doctor,sync-local,groups,checkout}.sh scripts/
+    for cmd in install.sh sync-agents.sh scripts/test.sh; do
+        printf '%s\n' '#!/bin/bash' 'echo "${0##*/} $*" >>"$HOME/dispatch"' >"$cmd"
+        chmod +x "$cmd"
+    done
+    cat >scripts/build-architecture.py <<'PY'
+import sys
+from pathlib import Path
+if sys.argv[1:] != ["--check"]:
+    Path("map").write_text("rewritten")
+PY
+    echo stale >map
+    cp "$DOTFILES_ENV_FILE" "$scratch/before"
+    invoke() {
+        if [ "$runner" = make ]; then
+            make "$1" "ARGS=$2"
+        else
+            just "$1" "$2"
+        fi
+    }
+    reject() {
+        if "$@" </dev/null >"$scratch/rejected" 2>&1; then
+            echo "Unexpected success: $*" >&2
+            exit 1
+        fi
+    }
+    for runner in make just; do
+        command -v "$runner" >/dev/null || continue
+        : >"$HOME/dispatch"
+        output="$("$runner" help)"
+        [[ "$output" == *"--timings"* && "$output" == *"--check"* && "$output" == *"--verbose"* ]]
+        for action in install status sync upgrade configure groups enable disable export test architecture; do
+            output="$(invoke "$action" --help)"
+            [[ "$output" == *"Usage:"* && "$output" == *"$action"* ]]
+            reject invoke "$action" --unknown
+        done
+        reject invoke sync --upgrade
+        reject invoke install --debug
+        reject invoke disable '$(touch unexpected)'
+        reject invoke install '$(shell touch unexpected)'
+        reject invoke install '; touch unexpected'
+        if [ "$runner" = make ]; then
+            reject make enable path=agents ARGS=apps
+            reject make install path=agents
+            reject make install ARG=--help
+            reject make export-skills ARGS=--unknown
+            reject make install extra
+            reject make disable 'path=$(shell touch unexpected)'
+        else
+            reject just install --sudo extra
+            reject just enable agents apps
+        fi
+        [ ! -e unexpected ] && [ ! -s "$HOME/dispatch" ] || exit 1
+        cmp "$scratch/before" "$DOTFILES_ENV_FILE"
+        invoke architecture --check
+        grep -qx stale map
+        invoke install --sudo
+        invoke test --timings
+        invoke export skills
+        [[ "$(<"$HOME/dispatch")" == $'install.sh --sudo\ntest.sh --timings\nsync-agents.sh export skills' ]]
+    done
+)
+
 for runner in make just; do
     command -v "$runner" >/dev/null || continue
     for category in settings mcp skills plugins tools; do
