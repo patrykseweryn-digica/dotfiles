@@ -277,8 +277,8 @@ cmd_install() {
     if path_active agents/plugins; then
         ! runtime_active claude || cmd_claude_plugins_push || return 1
         if runtime_active codex; then
-            cmd_codex_marketplace_plugins_push || return 1
-            cmd_codex_plugins_check || return 1
+            cmd_codex_plugins_push || return 1
+            cmd_codex_marketplace_plugins_check || return 1
         fi
     fi
 

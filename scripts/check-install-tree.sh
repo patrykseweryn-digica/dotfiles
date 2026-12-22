@@ -164,6 +164,41 @@ PYTHON
     [ "$(install_codex agents/config/codex)" = $'1\n0' ]
     [ "$(install_codex agents/mcp)" = $'0\n1' ]
 )
+# Setup must fetch a Codex account plugin that this machine has not cached yet.
+(
+    export HOME="$scratch/remote" PATH="$scratch/remote/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/plugins.json"
+    mkdir -p "$HOME/bin" "$HOME/.codex/.tmp/marketplaces"
+    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    printf '{"marketplaces":{},"plugins":{"github":{"codex":"plugin_test"}}}\n' >"$PLUGIN_MANIFEST"
+    cat >"$HOME/bin/codex" <<'STUB'
+#!/bin/bash
+case "$*" in
+"plugin list --marketplace openai-curated-remote --available --json")
+    echo '{"installed":[{"pluginId":"github@openai-curated-remote","source":{"id":"plugin_test"}}]}' ;;
+"plugin list --json") echo '{"installed":[]}' ;;
+"plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
+"plugin add github@openai-curated-remote")
+    [ ! -e "$HOME/offline" ] || exit 1
+    cache="$HOME/.codex/plugins/cache/openai-curated-remote/github"
+    mkdir -p "$cache"
+    echo '{"remote_plugin_id":"plugin_test"}' >"$cache/.codex-remote-plugin-install.json" ;;
+*) echo "Unexpected call: codex $*" >&2; exit 1 ;;
+esac
+STUB
+    chmod +x "$HOME/bin/codex"
+    touch "$HOME/offline"
+    if bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1; then
+        echo "Install ignored a Codex plugin that it could not fetch" >&2
+        exit 1
+    fi
+    grep -Fq 'github (plugin_test)' "$scratch/out"
+    rm "$HOME/offline"
+    bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
+        cat "$scratch/out" >&2
+        exit 1
+    }
+)
 # Use the real installer with one offline source and a disposable HOME.
 (
     export SKILL_LOCK_REPO="$scratch/repo.json" SKILL_LOCK_LIVE="$HOME/.agents/.skill-lock.json"
