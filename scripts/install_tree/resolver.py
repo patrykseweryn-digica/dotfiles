@@ -103,8 +103,7 @@ class MachineFacts:
             has_screen = screen == "yes"
         else:
             has_screen = platform is Platform.DARWIN or any(
-                any(Path(directory).glob("*.desktop"))
-                for directory in _SESSION_DIRS
+                any(Path(directory).glob("*.desktop")) for directory in _SESSION_DIRS
             )
         sudo = env.get("HAS_SUDO")
         if sudo in ("true", "false"):
@@ -319,18 +318,35 @@ def change_selection(
     selection: Selection,
     action: SelectionAction,
     path: InstallPath,
+    *,
+    dependencies: bool = False,
 ) -> Selection:
     resolver = TreeResolver(tree, selection.entries)
     if path not in tree.by_path:
         raise InvalidSelection(f'Unknown install tree path "{path}"')
     if action is SelectionAction.DISABLE and resolver.required(path):
         raise InvalidSelection(f"{path} is required; it cannot be disabled")
+    targets = resolver.elements[path] or (path,)
+    if (
+        dependencies
+        and action is SelectionAction.ENABLE
+        and all(resolver.chosen(item) for item in targets)
+    ):
+        return selection
     entries = {
         other: include
         for other, include in selection.entries.items()
         if other != path and not str(other).startswith(f"{path}/")
     }
     entries[path] = action is SelectionAction.ENABLE
+    if dependencies and action is SelectionAction.ENABLE:
+        pending = [item for item in targets if not resolver.chosen(item)]
+        updated = TreeResolver(tree, entries)
+        while pending:
+            for dependency in resolver.collect_requires(pending.pop()):
+                if not updated.chosen(dependency):
+                    entries[dependency] = True
+                    pending.append(dependency)
     return Selection(resolver.normalize(entries))
 
 
@@ -434,13 +450,23 @@ def _admin_command(
 
 
 def resolve_tree(
-    tree: InstallTree, selection: Selection, facts: MachineFacts
+    tree: InstallTree,
+    selection: Selection,
+    facts: MachineFacts,
+    *,
+    since: Selection | None = None,
 ) -> ResolvedTree:
     resolver = TreeResolver(tree, selection.entries)
+    previous = TreeResolver(tree, since.entries) if since is not None else None
     nodes = []
     for node in tree.nodes:
         chosen, total = resolver.count(node.path)
-        if not (chosen if total else resolver.chosen(node.path)):
+        if previous is not None:
+            chosen -= previous.count(node.path)[0]
+        newly_chosen = resolver.chosen(node.path) and not (
+            previous and previous.chosen(node.path)
+        )
+        if not (chosen if total else newly_chosen):
             state: ResolutionState = NotSelected()
         else:
             all_conditions = resolver.collect_conditions(node.path)

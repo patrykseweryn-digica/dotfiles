@@ -347,5 +347,10 @@ update_managed_links
 for name in config config-personal ignore; do
     [ "$(readlink "$live/$name")" = "$repo_git/$name" ]
 done
+# A new setting selects its dependency without reinstalling unrelated tools.
+after="$(install_tree select --selection=apps --enable agents/config/codex | tail -1 | cut -f2)"
+DOTFILES_ENABLE_BEFORE=apps install_tree resolve "--selection=$after" |
+    jq -e '[.nodes[] | select(.state == "selected") | .path] |
+        sort == (["agents","agents/harness","agents/harness/codex","agents/config","agents/config/codex"] | sort)' >/dev/null
 if install_tree select --selection= --disable git/gh >/dev/null 2>&1; then exit 1; fi
 [ "$(install_tree select --selection= --disable git/config/ignore | tail -1)" = $'selection\t-git/config/ignore' ]

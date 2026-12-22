@@ -789,7 +789,7 @@ install | update)
         }
     fi
     log_skipped_tools
-    retire_opencode || exit 1
+    [ -n "${DOTFILES_ENABLE_BEFORE+x}" ] || retire_opencode || exit 1
     write_mise_agent_tools_config || exit 1
     install_declared_tools "$refresh"
     ;;

@@ -287,6 +287,7 @@ update_managed_links() {
 
     ensure_install_dirs
     rows="$(managed_link_rows)" || return 1
+    [ -n "$rows" ] || return 0
     prepare_git_config_dir || return 1
     while IFS='|' read -r source_path target_path; do
         deploy_symlink_target "$source_path" "$target_path" || return 1
@@ -395,6 +396,40 @@ setup_dotfiles() {
     fi
 }
 
+# The resolver has narrowed every adapter to the newly enabled paths.
+install_enabled_paths() {
+    local scope
+    for scope in core agent; do
+        if jq -e --arg scope "$scope" --argjson resolved "$DOTFILES_RESOLVED_JSON" '
+            '"$TOOL_TREE_JQ"'
+            any(.tools[]; (.scope // "agent") == $scope and tool_active)
+        ' "$DOTFILES_DIR/.agents/tool-versions.json" >/dev/null; then
+            case "$scope" in
+            core) "$DOTFILES_DIR/scripts/core-tools.sh" install || return 1 ;;
+            agent) install_developer_tools || return 1 ;;
+            esac
+        else
+            [ "$?" = 1 ] || return 1
+        fi
+    done
+    if path_active apps; then
+        install_macos_apps || return 1
+    elif path_active editors/vscode/extensions; then
+        install_vscode_extensions || return 1
+    fi
+    ! path_active editors/obsidian || install_obsidian_settings || return 1
+    ! path_active agents/firstmate || setup_firstmate || return 1
+    ! path_active dev/hooks/repository || install_git_hooks || return 1
+    update_managed_links || return 1
+    ! path_active work/identity || work_identity_apply_all || return 1
+    configure_agent_apps || return 1
+    if path_active agents/config || path_active agents/skills ||
+        path_active agents/plugins || path_active agents/mcp; then
+        sync_agent_config || return 1
+    fi
+    echo "[INFO] Enabled paths installed."
+}
+
 # Main installation flow
 main() {
     parse_args "$@"
@@ -420,6 +455,10 @@ main() {
     groups_export_cache
     check_link_worktrees || return 1
     work_identity_require_email || return 1
+    if [ -n "${DOTFILES_ENABLE_BEFORE+x}" ]; then
+        install_enabled_paths
+        return $?
+    fi
     ensure_install_dirs
     setup_repo_git
 

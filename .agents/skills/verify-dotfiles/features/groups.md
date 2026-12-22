@@ -32,8 +32,9 @@ report skipped elements with `<path>` and their reason.
 - `commands`: `just groups` shows the tree: marks ✓ ○ ~ !, "n of m" per
   branch, and a reason for skipped nodes (`needs a screen`, `needs sudo`,
   `macOS only`, `Linux only`, `requires <path>`). It expands a branch only
-  when its descendants differ in status. `just enable <path>` writes the
-  path, drops exclusions below it, and runs install. `just disable <path>`
+  when its descendants differ in status. `just enable <path>` installs new
+  paths and dependencies before saving. On failure check that the original
+  selection remains intact. `just disable <path>`
   excludes the path and keeps its installed elements. Required paths cannot
   be disabled.
 - `configure`: point `DOTFILES_ENV_FILE` at an existing temporary file.
@@ -44,16 +45,16 @@ report skipped elements with `<path>` and their reason.
   runs install.
 - `picker`: without a path, `enable` and `disable` open the full-screen
   stdlib Python `curses` tree picker (`scripts/install-tree.py pick`).
-  Keys are arrows (move), Right/Left (expand/collapse), Space (toggle),
+  Keys are arrows (move), Right/Left (expand/collapse), Space (add in `enable`, remove in `disable`),
   Enter (save), and Esc/`q`/`Q`/Ctrl-C (cancel). Rows show `[x]`/`[ ]`/`[~]`,
   `n of m` counts, `required` nodes (which cannot be toggled off), unmet
   conditions, and `requires <path>` dependencies. Saving writes normalized
-  `DOTFILES_SELECTION` (and `enable` then runs install; `disable` does not).
+  `DOTFILES_SELECTION` after any installation succeeds.
   Cancelling exits `2` from `install-tree.py pick` with
   `[INFO] Selection cancelled`; `enable`/`disable` convert that to exit `0`
   without writing `.env` or running install. Without a TTY, `pick` fails
   with exit `1` and `[ERROR]` (`PickerUnavailable`). `enable` of a path
-  that is already selected prints one `[INFO]` line and still runs install.
+  that is already selected prints one `[INFO]` line without running install.
 - `validation` rejects an unknown path, a path both selected and excluded,
   or an excluded required node before any change: before install steps, the
   sync fetch, status planning and env writes.

@@ -192,7 +192,7 @@ run_mise_tools() {
     while IFS=$'\t' read -r name source command_name; do
         [ -n "$source" ] && tools+=("$source")
     done < <(mise_tool_rows "$platform")
-    retire_bitwarden || return 1
+    [ -n "${DOTFILES_ENABLE_BEFORE+x}" ] || retire_bitwarden || return 1
     [ "${#tools[@]}" -gt 0 ] || return 0
     write_mise_config "$platform" || return 1
     case "$action" in
@@ -207,6 +207,7 @@ run_mise_tools() {
             upgrade --global --no-prune "${tools[@]}"
         ;;
     esac
+    [ -z "${DOTFILES_ENABLE_BEFORE+x}" ] || return 0
     env -u MISE_NODE_VERSION "$MISE_BIN" --cd "$HOME" \
         exec -- git lfs install --skip-repo >/dev/null
     # Refresh tldr pages at most once every 24 hours; a failed refresh keeps old pages.

@@ -114,6 +114,15 @@ def check(root, runner):
         expected = original if answer == b"n" else "DOTFILES_SELECTION=apps,work\n"
         assert config.read_text() == expected
         assert calls.read_text() == "status\ninstall\n"
+    # A directional picker must not invert the requested operation.
+    drive(root, [runner, "enable"], (b"Space Enable", b"\033OF \r"))
+    assert config.read_text() == "DOTFILES_SELECTION=apps,work\n"
+    assert calls.read_text() == "status\ninstall\n"
+    drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
+    assert config.read_text() == original
+    drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
+    assert config.read_text() == original
+    assert calls.read_text() == "status\ninstall\n"
     small = drive(root, runner, size=(8, 40))
     assert b"Single path:" in small and f"{runner} configure".encode() in small
 
