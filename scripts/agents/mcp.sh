@@ -3,6 +3,7 @@
 
 # A retired server must trigger removal, not a local addition on the next export.
 RETIRED_MCP_SERVER=garmin-givemydata
+PI_TELEGRAM_SESSION='!cat ~/.pi/agent/telegram-bot.session-string'
 
 selected_mcp_rows() {
     jq -c --argjson disabled "$(excluded_agent_json mcp)" '
@@ -409,6 +410,17 @@ cmd_mcp_check() {
     [ "$failed" = false ]
 }
 
+# Only share the file-backed bot session. Other sessions keep their own lock policy.
+pi_telegram_defaults_needed() {
+    [ "$1" = "$HOME/.pi/agent/mcp.json" ] &&
+        [ -s "$HOME/.pi/agent/telegram-bot.session-string" ] &&
+        jq -e --slurpfile mcp "$MCP_SERVERS" --arg session "$PI_TELEGRAM_SESSION" '
+            ($mcp[0] | has("telegram")) and
+            (.mcpServers.telegram.env | .TELEGRAM_SESSION_STRING == null or
+                (.TELEGRAM_SESSION_STRING == $session and .TELEGRAM_SESSION_LOCK == null))
+        ' >/dev/null
+}
+
 render_pi_mcp_config() {
     local source_file="$1"
     local target_file="$2"
@@ -417,9 +429,8 @@ render_pi_mcp_config() {
     if [ -e "$source_file" ] || [ -L "$source_file" ]; then
         config="$(read_json_config "$source_file")" || return 1
     fi
-    if [ "$source_file" = "$HOME/.pi/agent/mcp.json" ] &&
-        [ -s "$HOME/.pi/agent/telegram-bot.session-string" ]; then
-        telegram_session='!cat ~/.pi/agent/telegram-bot.session-string'
+    if pi_telegram_defaults_needed "$source_file" <<<"$config"; then
+        telegram_session="$PI_TELEGRAM_SESSION"
     fi
     jq -S --slurpfile mcp "$MCP_SERVERS" --arg retired "$RETIRED_MCP_SERVER" \
         --arg telegram_session "$telegram_session" '
@@ -442,8 +453,9 @@ render_pi_mcp_config() {
                   end)
             )
         )
-        | if $telegram_session != "" and ($mcp[0] | has("telegram")) then
+        | if $telegram_session != "" then
             .mcpServers.telegram.env.TELEGRAM_SESSION_STRING //= $telegram_session
+            | .mcpServers.telegram.env.TELEGRAM_SESSION_LOCK //= "shared"
           else . end
     ' <<<"$config" >"$target_file"
 }
@@ -668,7 +680,8 @@ cmd_mcp_plan() {
     for runtime in $AGENT_RUNTIMES; do
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
-        if ! cmp -s "$wanted" "$actual"; then
+        if ! cmp -s "$wanted" "$actual" ||
+            { [ "$runtime" = pi ] && pi_telegram_defaults_needed "$PI_MCP_CONFIG" <<<"$pi_json"; }; then
             status="$(merge_plan_status "$status" UPDATE)"
             drifted="${drifted:+${drifted}$'\n'}${runtime}"
         fi

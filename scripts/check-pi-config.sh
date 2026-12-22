@@ -45,12 +45,25 @@ bin_dir="${pi_dir}/node_modules/.bin"
     render_pi_mcp_config "$live" "$tmp_dir/second.json"
     jq -e '.mcpServers | .browse.command == "/local/browse" and
         .telegram.enabled == false and
+        .telegram.env.TELEGRAM_SESSION_LOCK == "shared" and
         .telegram.env.TELEGRAM_SESSION_STRING == "!cat ~/.pi/agent/telegram-bot.session-string"
     ' "$tmp_dir/second.json" >/dev/null
     jq '.mcpServers.telegram.env.TELEGRAM_SESSION_STRING = "local"' "$live" >"$tmp_dir/local.json"
     mv "$tmp_dir/local.json" "$live"
     render_pi_mcp_config "$live" "$tmp_dir/third.json"
-    jq -e '.mcpServers.telegram.env.TELEGRAM_SESSION_STRING == "local"' "$tmp_dir/third.json" >/dev/null
+    jq -e '.mcpServers.telegram.env == {TELEGRAM_SESSION_STRING: "local"}' "$tmp_dir/third.json" >/dev/null
+
+    # Existing bot sessions need one update, unless the user chose exclusive access.
+    export AGENT_RUNTIMES=pi PI_MCP_CONFIG="$live" QUIET=false
+    jq 'del(.mcpServers.telegram.env.TELEGRAM_SESSION_LOCK)' "$tmp_dir/second.json" >"$live"
+    [[ "$(cmd_mcp_plan)" == UPDATE* ]]
+    sync_pi_mcp_config
+    cmp "$tmp_dir/second.json" "$live"
+    [[ "$(cmd_mcp_plan)" == PASS* ]]
+    jq '.mcpServers.telegram.env.TELEGRAM_SESSION_LOCK = "exclusive"' "$tmp_dir/second.json" >"$live"
+    render_pi_mcp_config "$live" "$tmp_dir/exclusive.json"
+    cmp "$live" "$tmp_dir/exclusive.json"
+    [[ "$(cmd_mcp_plan)" == PASS* ]]
     printf '[]' >"$live"
     if render_pi_mcp_config "$live" "$tmp_dir/invalid.json" 2>/dev/null; then exit 1; fi
 )

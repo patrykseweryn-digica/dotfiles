@@ -99,6 +99,13 @@ Run `./sync-agents.sh pi-install` and `/reload`. If the file exists, Pi reads
 the session at startup. An existing `TELEGRAM_SESSION_STRING` setting in
 the server's `env` takes precedence. Export omits the session and its path.
 
+For this file-backed session, sync defaults `TELEGRAM_SESSION_LOCK` to
+`shared` so several Pi processes on this machine can use the bot at once.
+Restart all Pi processes after changing the lock mode. If they reach Telegram
+from different public IP addresses, Telegram can invalidate the session.
+In that case, set `TELEGRAM_SESSION_LOCK` to `exclusive` in the server's
+`env` and use the bot in one process at a time. Sync keeps this choice.
+
 ## Verification: 2026-09-15
 
 - Pi **0.85.1** matched npm **latest 0.85.1**. No other CLI was upgraded.
