@@ -61,6 +61,7 @@ Inspect or update your machine's selection with these commands:
 ```bash
 # just
 just groups                  # show install tree status of this machine
+just groups agents           # show every path under agents
 just configure               # review and save a selection without installing
 just enable agents           # install the new paths and their dependencies
 just disable agents/mcp/exa  # exclude a path; keep installed elements
@@ -68,6 +69,7 @@ just enable                  # open the interactive full-screen tree picker
 
 # GNU Make (without just)
 make groups
+make groups path=agents
 make configure
 make enable path=agents
 make disable path=agents/mcp/exa
@@ -165,6 +167,17 @@ flowchart LR
   Repo["dotfiles repo"] -->|"just sync"| Machine["Local machine"]
   Machine -->|"just export"| Repo
   Upstream["Upstream releases"] -->|"just upgrade"| Machine
+```
+
+Give `status`, `sync` or `upgrade` one scope to limit checks and changes:
+`settings` (including Pi packages and hooks), `mcp`, `skills`, `plugins`,
+`tools` (including Node) or `apps`. Without a scope they cover the whole
+selection. Scoped sync and upgrade still pull the whole checkout.
+
+```sh
+just status mcp --verbose    # make status ARGS='mcp --verbose'
+just sync tools              # make sync ARGS=tools
+just upgrade skills          # make upgrade ARGS=skills
 ```
 
 Repository state is authoritative for `sync` and `upgrade`. Portable machine

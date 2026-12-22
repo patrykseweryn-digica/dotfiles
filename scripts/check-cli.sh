@@ -11,7 +11,7 @@ mkdir -p "$HOME" "$scratch/repo/scripts"
 cd "$scratch/repo"
 cp "$root"/{Makefile,justfile,.env.example} .
 cp "$root/install.sh" installer.sh
-ln -s "$root"/scripts/{groups.sh,managed-links.sh,work-identity.sh,install-tree.py} scripts/
+ln -s "$root"/scripts/{cli.sh,groups.sh,managed-links.sh,work-identity.sh,install-tree.py} scripts/
 cat >install.sh <<'EOF'
 #!/bin/bash
 source ./installer.sh
@@ -138,6 +138,20 @@ printf 'PASS\ttools\tnone\tOK\n' >"$scratch/rows"
     printf '%s\n' '#!/bin/bash' 'case "$*" in *1.8.0) exit 0 ;; *) exit 1 ;; esac' >"$scratch/lsof"
     chmod +x "$scratch/lsof"
     echo DOTFILES_SELECTION=agents >"$DOTFILES_ENV_FILE"
+    cat >"$STATE_PLAN" <<'EOF'
+#!/bin/bash
+case "$1" in
+    mcp) printf 'PASS\tmcp\tnone\tMCP only\n' ;;
+    tools)
+        if grep -qx 'core install' "$HOME/calls"; then
+            printf 'PASS\ttools\tnone\tReady\n'
+        else
+            printf 'UPDATE\ttools\tupdate\tMissing tool\n'
+        fi ;;
+    skills | all) printf 'PASS\t%s\tnone\tReady\n' "$1" ;;
+    *) exit 1 ;;
+esac
+EOF
     versions="$HOME/.local/share/claude/versions"
     mkdir -p "$versions" "$HOME/.local/bin"
     ln -s "$versions/1.10.0" "$HOME/.local/bin/claude"
@@ -146,6 +160,28 @@ printf 'PASS\ttools\tnone\tOK\n' >"$scratch/rows"
     for runner in make just; do
         command -v "$runner" >/dev/null || continue
         touch "$versions"/{1.8.0,1.9.0,2.0.0,1.5.0-rc}
+        : >"$HOME/calls"
+        if [ "$runner" = make ]; then
+            view=(path=agents/mcp)
+            status_args=('ARGS=mcp --verbose')
+            sync_args=(ARGS=tools)
+            upgrade_args=(ARGS=skills)
+        else
+            view=(agents/mcp)
+            status_args=(mcp --verbose)
+            sync_args=(tools)
+            upgrade_args=(skills)
+        fi
+        output="$("$runner" groups "${view[@]}")"
+        [[ "$output" == *agents/mcp/exa* && "$output" != *agents/skills* ]]
+        output="$("$runner" status "${status_args[@]}")"
+        [[ "$output" == *"MCP only"* ]]
+        "$runner" sync "${sync_args[@]}" >/dev/null
+        [[ "$(<"$HOME/calls")" == $'core install\nagent install' ]]
+        : >"$HOME/calls"
+        "$runner" upgrade "${upgrade_args[@]}" >/dev/null
+        [[ "$(<"$HOME/calls")" == 'agents skills-update' ]]
+        [ -e "$versions/1.9.0" ]
         : >"$HOME/calls"
         "$runner" sync >/dev/null
         [ ! -s "$HOME/calls" ] && [ -e "$versions/1.9.0" ] || exit 1

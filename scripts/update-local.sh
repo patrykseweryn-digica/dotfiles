@@ -239,6 +239,8 @@ refreshed=0
 remaining=0
 failed_phases=()
 export DOTFILES_UPDATE_MODE="$mode"
+scope="${DOTFILES_SCOPE:-all}"
+in_scope() { [ "$scope" = all ] || [ "$scope" = "$1" ]; }
 
 finish_report() {
     print_final_report "$warnings_file" "$not_run_file" \
@@ -260,7 +262,7 @@ groups_export_cache
 operation_ui_phase "Planning local state"
 phase_started=$SECONDS
 plan_status_rc=0
-"$STATE_PLAN" all </dev/null >"$plan_file" 2>"$phase_out" || plan_status_rc=$?
+"$STATE_PLAN" "$scope" </dev/null >"$plan_file" 2>"$phase_out" || plan_status_rc=$?
 if [ "$plan_status_rc" -ne 0 ]; then
     operation_log_phase "local update plan" "$plan_status_rc" "$((SECONDS - phase_started))" "$phase_out"
     failed=1
@@ -355,62 +357,71 @@ while IFS=$'\t' read -r status category action message; do
 done <"$plan_file"
 
 if [ "$mode" = upgrade ]; then
-    # Core tools detect sudo themselves, as in the status check: sudo -n never
-    # prompts, and a forced "no sudo" would skip system tools on every run.
-    refresh_phase "core tools" "$CORE_TOOLS" update || true
     node_ready=true
-    if path_active dev/runtimes/node; then
-        refresh_phase "Node and agent tools" \
-            env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" update || true
-        # The refresh activates Node only in its own process. Later phases and
-        # the final check must use the same runtime and its global CLIs.
-        ensure_node_active || node_ready=false
-    else
-        skip_phase dev/runtimes/node "Node and agent tools"
-        node_ready=false
-    fi
-
-    if [ "$failed" -eq 0 ] && disk_has_old_versions; then
-        refresh_phase "old tool versions" disk_cleanup_old_versions || true
-    fi
-
-    if ! path_active agents/config/pi-packages; then
-        skip_phase agents/config/pi-packages "Pi packages"
-    elif [ "$node_ready" = true ]; then
-        refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update || true
-    else
-        not_run_phase "Pi packages" "requires Node, which could not be activated"
-    fi
-
-    if ! path_active agents/skills; then
-        skip_phase agents/skills "skills"
-    elif [ "$node_ready" = true ]; then
-        refresh_phase "skills" "$SYNC_AGENTS" skills-update || true
-    else
-        not_run_phase "skills" "requires Node, which could not be activated"
-    fi
-
-    if ! path_active agents/plugins; then
-        skip_phase agents/plugins "plugin membership"
-        skip_phase agents/plugins "plugin versions"
-    else
-        membership_ok=true
-        plugins_status="$(plan_status plugins)"
-        if [ "$plugins_status" = UPDATE ] || [ "$plugins_status" = FAIL ]; then
-            refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins ||
-                membership_ok=false
-        fi
-        if [ "$membership_ok" = true ]; then
-            refresh_phase "plugin versions" "$SYNC_AGENTS" plugins-update || true
+    if in_scope tools; then
+        # Core tools detect sudo themselves, as in the status check: sudo -n never
+        # prompts, and a forced "no sudo" would skip system tools on every run.
+        refresh_phase "core tools" "$CORE_TOOLS" update || true
+        if path_active dev/runtimes/node; then
+            refresh_phase "Node and agent tools" \
+                env DOTFILES_JUST_HANDLED=true "$AGENT_TOOLS" update || true
+            # The refresh activates Node only in its own process. Later phases and
+            # the final check must use the same runtime and its global CLIs.
+            ensure_node_active || node_ready=false
         else
-            not_run_phase "plugin versions" "requires plugin membership, which failed"
+            skip_phase dev/runtimes/node "Node and agent tools"
+            node_ready=false
+        fi
+        if [ "$failed" -eq 0 ] && disk_has_old_versions; then
+            refresh_phase "old tool versions" disk_cleanup_old_versions || true
         fi
     fi
-
-    if ! path_active apps; then
-        skip_phase apps "apps"
-    else
-        refresh_phase "apps" "$GUI_APPS" update || true
+    if { [ "$scope" = skills ] && path_active agents/skills; } ||
+        { [ "$scope" = settings ] && path_active agents/config/pi-packages; }; then
+        ensure_node_active || node_ready=false
+    fi
+    if in_scope settings; then
+        if ! path_active agents/config/pi-packages; then
+            skip_phase agents/config/pi-packages "Pi packages"
+        elif [ "$node_ready" = true ]; then
+            refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update || true
+        else
+            not_run_phase "Pi packages" "requires Node, which could not be activated"
+        fi
+    fi
+    if in_scope skills; then
+        if ! path_active agents/skills; then
+            skip_phase agents/skills "skills"
+        elif [ "$node_ready" = true ]; then
+            refresh_phase "skills" "$SYNC_AGENTS" skills-update || true
+        else
+            not_run_phase "skills" "requires Node, which could not be activated"
+        fi
+    fi
+    if in_scope plugins; then
+        if ! path_active agents/plugins; then
+            skip_phase agents/plugins "plugin membership"
+            skip_phase agents/plugins "plugin versions"
+        else
+            membership_ok=true
+            plugins_status="$(plan_status plugins)"
+            if [ "$plugins_status" = UPDATE ] || [ "$plugins_status" = FAIL ]; then
+                refresh_phase "plugin membership" "$SYNC_AGENTS" push-plugins ||
+                    membership_ok=false
+            fi
+            if [ "$membership_ok" = true ]; then
+                refresh_phase "plugin versions" "$SYNC_AGENTS" plugins-update || true
+            else
+                not_run_phase "plugin versions" "requires plugin membership, which failed"
+            fi
+        fi
+    fi
+    if in_scope apps; then
+        if ! path_active apps; then
+            skip_phase apps "apps"
+        else
+            refresh_phase "apps" "$GUI_APPS" update || true
+        fi
     fi
 else
     # Fast sync mode: converge only missing or drifted repository items.
@@ -469,7 +480,7 @@ else
     before="$(failure_count)"
     phase_started=$SECONDS
     final_status=0
-    "$STATE_PLAN" all </dev/null >"$final_file" 2>"$phase_out" || final_status=$?
+    "$STATE_PLAN" "$scope" </dev/null >"$final_file" 2>"$phase_out" || final_status=$?
     if [ "$final_status" -eq 0 ]; then
         log_plan_snapshot FINAL "$final_file" "$((SECONDS - phase_started))" "$phase_out"
     else

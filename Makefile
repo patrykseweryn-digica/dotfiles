@@ -33,7 +33,7 @@ configure:
 	@bash scripts/groups.sh configure
 
 groups:
-	@bash scripts/groups.sh show
+	@bash scripts/groups.sh show "$$path"
 
 enable:
 	@bash scripts/groups.sh enable "$$path"

@@ -124,6 +124,8 @@ cmd_state_plan() {
     local want_herdr=false want_mcp=false want_skills=false want_plugins=false
 
     paths_load || return 1
+    local scope="${DOTFILES_SCOPE:-all}" codex_mcp="$MCP_SERVERS"
+    [ "$scope" != settings ] || codex_mcp=/dev/null
     ! path_active agents/config/codex || want_codex=true
     ! path_active agents/config/claude || want_claude=true
     ! path_active agents/config/pi-packages || want_pi=true
@@ -132,13 +134,21 @@ cmd_state_plan() {
     ! path_active agents/skills || want_skills=true
     ! path_active agents/plugins || want_plugins=true
 
+    if [ "$scope" != all ] && [ "$scope" != settings ]; then
+        want_codex=false
+        want_claude=false
+        want_pi=false
+        want_herdr=false
+    fi
+    [ "$scope" = all ] || [ "$scope" = mcp ] || want_mcp=false
+    [ "$scope" = all ] || [ "$scope" = plugins ] || want_plugins=false
     if runtime_active codex &&
         { [ "$want_codex" = true ] || [ "$want_mcp" = true ] ||
             [ "$want_plugins" = true ]; }; then
         if [ -f "$CODEX_CONFIG" ]; then
             if python="$(codex_check_python)"; then
                 if codex_plan="$("$python" -IB "${DOTFILES_DIR}/scripts/codex-toml.py" \
-                    plan "$CODEX_CONFIG" "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" \
+                    plan "$CODEX_CONFIG" "$CODEX_SETTINGS_TEMPLATE" "$codex_mcp" \
                     "$CODEX_HOME" 2>/dev/null)"; then
                     codex_status="$(jq -er '.settings' <<<"$codex_plan")" || return 1
                     if [ "$codex_status" -eq 2 ]; then
@@ -159,77 +169,85 @@ cmd_state_plan() {
         fi
     fi
 
-    if [ "$want_codex" = false ]; then
-        path_skip_row settings:codex "Codex settings" agents/config/codex
-    elif [ -n "$codex_error" ]; then
-        emit_state_plan FAIL settings:codex none "$codex_error"
-    else
-        emit_plan_check "$codex_status" settings:codex "Codex settings" "$codex_detail"
-        # UPDATE would make every sync replace the model chosen in Codex.
-        codex_models="$(jq -r '(.modelDrift // [])[]' <<<"$codex_plan")" || return 1
-        [ -z "$codex_models" ] ||
-            emit_state_plan WARN settings:codex-model none \
-                "Codex model differs ($(format_plan_list "$codex_models" 5 '; ')); sync replaces it when it updates Codex settings or MCP. Keep it: ./sync-agents.sh pull-codex-settings"
-    fi
+    if [ "$scope" = all ] || [ "$scope" = settings ]; then
+        if [ "$want_codex" = false ]; then
+            path_skip_row settings:codex "Codex settings" agents/config/codex
+        elif [ -n "$codex_error" ]; then
+            emit_state_plan FAIL settings:codex none "$codex_error"
+        else
+            emit_plan_check "$codex_status" settings:codex "Codex settings" "$codex_detail"
+            # UPDATE would make every sync replace the model chosen in Codex.
+            codex_models="$(jq -r '(.modelDrift // [])[]' <<<"$codex_plan")" || return 1
+            [ -z "$codex_models" ] ||
+                emit_state_plan WARN settings:codex-model none \
+                    "Codex model differs ($(format_plan_list "$codex_models" 5 '; ')); sync replaces it when it updates Codex settings or MCP. Keep it: ./sync-agents.sh pull-codex-settings"
+        fi
 
-    if { [ "$want_claude" = true ] || [ "$want_plugins" = true ]; } &&
-        [ "$CLAUDE_MANIFEST" = "$PLUGIN_MANIFEST" ] &&
-        validate_plugin_manifest "$PLUGIN_MANIFEST" >/dev/null 2>&1; then
-        # Read by validate_plugin_manifest in scripts/agents/plugins.sh.
-        # shellcheck disable=SC2034
-        PLAN_VALIDATED_MANIFEST="$PLUGIN_MANIFEST"
-    fi
+        if { [ "$want_claude" = true ] || [ "$want_plugins" = true ]; } &&
+            [ "$CLAUDE_MANIFEST" = "$PLUGIN_MANIFEST" ] &&
+            validate_plugin_manifest "$PLUGIN_MANIFEST" >/dev/null 2>&1; then
+            # Read by validate_plugin_manifest in scripts/agents/plugins.sh.
+            # shellcheck disable=SC2034
+            PLAN_VALIDATED_MANIFEST="$PLUGIN_MANIFEST"
+        fi
 
-    if [ "$want_claude" = true ]; then
-        # Reuse this value within this plan only.
-        claude_settings="$(read_json_config "$CLAUDE_SETTINGS_FILE")" || claude_settings=''
-        plan_claude_settings "$claude_settings" || return 1
-    else
-        path_skip_row settings:claude "Claude settings" agents/config/claude
-    fi
+        if [ "$want_claude" = true ]; then
+            # Reuse this value within this plan only.
+            claude_settings="$(read_json_config "$CLAUDE_SETTINGS_FILE")" || claude_settings=''
+            plan_claude_settings "$claude_settings" || return 1
+        else
+            path_skip_row settings:claude "Claude settings" agents/config/claude
+        fi
 
-    if [ "$want_pi" = true ]; then
-        plan_pi_settings || return 1
-    else
-        path_skip_row settings:pi "Pi settings" agents/config/pi-packages
-    fi
+        if [ "$want_pi" = true ]; then
+            plan_pi_settings || return 1
+        else
+            path_skip_row settings:pi "Pi settings" agents/config/pi-packages
+        fi
 
-    if [ "$want_herdr" = false ]; then
-        path_skip_row hooks "Herdr hook" agents/tools/herdr
-    elif [ "$want_claude" = false ]; then
-        path_skip_row hooks "Herdr hook" agents/config/claude
-    else
-        plan_herdr_hook "$claude_settings" || return 1
+        if [ "$want_herdr" = false ]; then
+            path_skip_row hooks "Herdr hook" agents/tools/herdr
+        elif [ "$want_claude" = false ]; then
+            path_skip_row hooks "Herdr hook" agents/config/claude
+        else
+            plan_herdr_hook "$claude_settings" || return 1
+        fi
     fi
 
     # A category plans the runtimes whose harness is active and reports the
     # others. The shared skill store needs no harness.
-    if [ "$want_mcp" = true ]; then
-        if runtime_active codex || runtime_active claude || runtime_active pi; then
-            cmd_mcp_plan || return 1
+    if [ "$scope" = all ] || [ "$scope" = mcp ]; then
+        if [ "$want_mcp" = true ]; then
+            if runtime_active codex || runtime_active claude || runtime_active pi; then
+                cmd_mcp_plan || return 1
+            fi
+            skipped_runtime_rows mcp MCP codex claude pi
+            skipped_agent_elements mcp mcp
+        else
+            path_skip_row mcp "MCP" agents/mcp
         fi
-        skipped_runtime_rows mcp MCP codex claude pi
-        skipped_agent_elements mcp mcp
-    else
-        path_skip_row mcp "MCP" agents/mcp
     fi
 
-    if [ "$want_skills" = true ]; then
-        cmd_skills_plan || return 1
-        skipped_runtime_rows skills skills claude pi
-        skipped_agent_elements skill skills
-    else
-        path_skip_row skills "Skills" agents/skills
+    if [ "$scope" = all ] || [ "$scope" = skills ]; then
+        if [ "$want_skills" = true ]; then
+            cmd_skills_plan || return 1
+            skipped_runtime_rows skills skills claude pi
+            skipped_agent_elements skill skills
+        else
+            path_skip_row skills "Skills" agents/skills
+        fi
     fi
 
-    if [ "$want_plugins" = true ]; then
-        if runtime_active codex || runtime_active claude; then
-            cmd_plugins_plan || return 1
+    if [ "$scope" = all ] || [ "$scope" = plugins ]; then
+        if [ "$want_plugins" = true ]; then
+            if runtime_active codex || runtime_active claude; then
+                cmd_plugins_plan || return 1
+            fi
+            skipped_runtime_rows plugins plugins codex claude
+            skipped_agent_elements plugin plugins
+        else
+            path_skip_row plugins "Plugins" agents/plugins
         fi
-        skipped_runtime_rows plugins plugins codex claude
-        skipped_agent_elements plugin plugins
-    else
-        path_skip_row plugins "Plugins" agents/plugins
     fi
 }
 
@@ -240,6 +258,7 @@ cmd_settings_install() {
     fi
     case "${1:-}" in
     codex)
+        [ "${DOTFILES_SCOPE:-all}" != settings ] || MCP_SERVERS=/dev/null
         sync_codex_mcp_config
         ;;
     claude)
@@ -317,7 +336,9 @@ esac
 # the part whose category is off as it is.
 case "${1:-}" in
 state-plan | install | push-mcp)
-    path_active agents/config/codex || CODEX_SETTINGS_TEMPLATE=/dev/null
+    if [ "${DOTFILES_SCOPE:-all}" = mcp ] || ! path_active agents/config/codex; then
+        CODEX_SETTINGS_TEMPLATE=/dev/null
+    fi
     ;;
 esac
 case "${1:-}" in

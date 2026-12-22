@@ -226,10 +226,18 @@ def tree_paths(tree, by_path, elements):
     return shown
 
 
-def show(tree, resolved, view, styles):
+def show(tree, resolved, view, styles, path):
     by_path = {resolution.node.path: resolution for resolution in resolved.nodes}
     elements = _branch_elements(tree)
     top = [node.path for node in tree.nodes if "/" not in str(node.path)]
+    if path:
+        root = InstallPath(path)
+        if root not in by_path:
+            raise SelectionError(f"Unknown install tree path: {path}")
+        top = [root]
+        paths = [p for p in by_path if p == root or str(p).startswith(path + "/")]
+    else:
+        paths = tree_paths(tree, by_path, elements)
     chosen = sum(by_path[path].chosen_elements for path in top)
     total = sum(by_path[path].total_elements for path in top)
     if view == "menu":
@@ -238,11 +246,7 @@ def show(tree, resolved, view, styles):
     print(
         f"{styles.bold}Install tree - {chosen} of {total} elements selected{styles.reset}"
     )
-    print(
-        "\n".join(
-            render_rows(by_path, elements, tree_paths(tree, by_path, elements), styles)
-        )
-    )
+    print("\n".join(render_rows(by_path, elements, paths, styles)))
     print(f"\nChange: {command('configure')}")
 
 
@@ -410,6 +414,7 @@ def main():
     select.add_argument("--disable", metavar="PATH")
     view = commands.add_parser("show", parents=[selection])
     view.add_argument("view", choices=("tree", "menu"))
+    view.add_argument("--path", default="")
     view.add_argument("--color", action="store_true")
     args = parser.parse_args(normalize_selection_args(sys.argv[1:]))
 
@@ -499,7 +504,7 @@ def main():
             print(f"selection\t{selection.format()}")
         elif args.command == "show":
             resolved = resolve_tree(tree, selection, MachineFacts.detect(os.environ))
-            show(tree, resolved, args.view, Styles(args.color))
+            show(tree, resolved, args.view, Styles(args.color), args.path)
     except SelectionError as error:
         sys.exit(f"[ERROR] {error}")
 

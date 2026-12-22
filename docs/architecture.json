@@ -126,6 +126,10 @@
     },
     {
       "from": "scripts/doctor.sh",
+      "to": "scripts/cli.sh"
+    },
+    {
+      "from": "scripts/doctor.sh",
       "to": "scripts/groups.sh"
     },
     {
@@ -191,6 +195,10 @@
     {
       "from": "scripts/sync-local.sh",
       "to": "scripts/checkout.sh"
+    },
+    {
+      "from": "scripts/sync-local.sh",
+      "to": "scripts/cli.sh"
     },
     {
       "from": "scripts/sync-local.sh",

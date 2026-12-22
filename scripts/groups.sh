@@ -526,7 +526,7 @@ groups_colors() {
 # Print the tree status (`tree`) or the top-level groups (`menu`).
 # Call groups_load and groups_colors first.
 groups_view() {
-    install_tree show "$1" "${SELECTION_ARGS[@]}" \
+    install_tree show "$1" --path "${2:-}" "${SELECTION_ARGS[@]}" \
         ${GROUPS_COLOR_ARGS[@]+"${GROUPS_COLOR_ARGS[@]}"}
 }
 
@@ -534,7 +534,7 @@ groups_view() {
 groups_show() {
     groups_load || return 1
     groups_colors
-    groups_view tree
+    groups_view tree "${1:-}"
 }
 
 # Write DOTFILES_SELECTION=<value> into the env file. The first selection
@@ -709,7 +709,7 @@ groups_pick() {
 
 groups_main() {
     case "${1:-}:${2:-}" in
-    show:) groups_show ;;
+    show:*) groups_show "${2:-}" ;;
     configure: | enable: | disable:)
         groups_pick "$1"
         ;;
