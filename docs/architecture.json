@@ -50,6 +50,10 @@
     },
     {
       "from": "install.sh",
+      "to": "scripts/core-tools.sh"
+    },
+    {
+      "from": "install.sh",
       "to": "scripts/managed-links.sh"
     },
     {

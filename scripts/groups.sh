@@ -163,6 +163,10 @@ selection_read() {
             IFS= read -r selection
         } <<<"$values"
     fi
+    if [ -n "${DOTFILES_ENABLE_SELECTION+x}" ]; then
+        selection="$DOTFILES_ENABLE_SELECTION"
+        is_set="set"
+    fi
     if [ "$is_set" = set ]; then
         SELECTION_MISSING=false
         SELECTION_ARGS=("--selection=${selection}")
@@ -598,6 +602,18 @@ selection_first_install() {
     fi
 }
 
+# Keep the real env file untouched until the installer has succeeded.
+install_selection_delta() {
+    local before="$1" after="$2" harness destinations=""
+    paths_load || return 1
+    for harness in agents/harness/{claude-code,codex,pi}; do
+        if path_active "$harness"; then destinations+=" $harness"; fi
+    done
+    DOTFILES_ENABLE_SELECTION="$after" DOTFILES_ENABLE_BEFORE="$before" \
+        DOTFILES_ENABLE_DESTINATIONS="$destinations" \
+        "$(dirname "${BASH_SOURCE[0]}")/../install.sh"
+}
+
 # Select (enable) or exclude (disable) one path in the env file. The path
 # is validated before any write.
 groups_change() {
@@ -621,7 +637,11 @@ groups_change() {
         fi
         return 0
     fi
-    selection_write "$DOTFILES_SELECTION_VALUE" || return 1
+    local after="$DOTFILES_SELECTION_VALUE"
+    if [ "$command" = enable ]; then
+        install_selection_delta "$before" "$after" || return $?
+    fi
+    selection_write "$after" || return 1
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     if [ "$command" = disable ]; then
         echo "[INFO] Installed elements of ${path} stay on this machine;" \
@@ -635,6 +655,8 @@ groups_pick() {
     local -a options=()
     if [ "$command" = configure ]; then
         options=(--review)
+    else
+        options=(--action "$command")
     fi
     env_file="$(groups_env_file)"
     [ -f "$env_file" ] || {
@@ -665,6 +687,13 @@ groups_pick() {
         *) echo "Selection unchanged."; return 0 ;;
         esac
     fi
+    if [ "$command" != configure ] && [ "$picked" = "$DOTFILES_SELECTION_VALUE" ]; then
+        echo "Selection unchanged."
+        return 0
+    fi
+    if [ "$command" = enable ]; then
+        install_selection_delta "$DOTFILES_SELECTION_VALUE" "$picked" || return $?
+    fi
     selection_write "$picked" || return 1
     echo "[INFO] Selection: ${DOTFILES_SELECTION_VALUE:-default selection}"
     if [ "$command" = configure ]; then
@@ -676,13 +705,6 @@ groups_pick() {
             "dotfiles no longer install or update them"
         return 0
     fi
-    "$(dirname "${BASH_SOURCE[0]}")/../install.sh"
-}
-
-# Change the selection. Enable then installs the elements of the selection.
-groups_apply() {
-    groups_change "$1" "$2" || return 1
-    [ "$1" = disable ] || "$(dirname "${BASH_SOURCE[0]}")/../install.sh"
 }
 
 groups_main() {
@@ -691,7 +713,7 @@ groups_main() {
     configure: | enable: | disable:)
         groups_pick "$1"
         ;;
-    enable:?* | disable:?*) groups_apply "$1" "$2" ;;
+    enable:?* | disable:?*) groups_change "$1" "$2" ;;
     *)
         if [ "${DOTFILES_RUNNER:-just}" = make ]; then
             echo "Usage: make groups | make configure | make enable [path=PATH] | make disable [path=PATH]" >&2

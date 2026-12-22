@@ -105,7 +105,9 @@ prepare_selected_agent_inventories() {
 active_agent_runtimes() {
     local name title harness
     while read -r name title harness; do
-        ! path_active "$harness" || printf '%s ' "$name"
+        if path_active "$harness" || [[ " ${DOTFILES_ENABLE_DESTINATIONS:-} " == *" $harness "* ]]; then
+            printf '%s ' "$name"
+        fi
     done <<<"$AGENT_RUNTIME_TABLE"
 }
 

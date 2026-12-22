@@ -34,9 +34,7 @@ CONDITION_TEXT: dict[Condition, str] = {
     Condition.LINUX: "Linux only",
 }
 
-HELP_BAR = (
-    "↑↓ Move   ←→ Expand/collapse   Space Toggle   Enter {action}   Esc Cancel"
-)
+HELP_BAR = "↑↓ Move   ←→ Expand/collapse   Space {key}   Enter {action}   Esc Cancel"
 
 
 @dataclass(frozen=True)
@@ -62,8 +60,10 @@ class PickerState:
         facts: MachineFacts,
         *,
         review: bool = False,
+        action: SelectionAction | None = None,
     ) -> None:
         self.review = review
+        self.action = action
         self.tree = tree
         self.facts = facts
         self.selection = initial
@@ -185,14 +185,16 @@ class PickerState:
             is_fully_selected = res.chosen_elements == res.total_elements
         else:
             is_fully_selected = self.resolver.chosen(path)
-        action = (
-            SelectionAction.DISABLE
-            if is_fully_selected
-            else SelectionAction.ENABLE
+        action = self.action or (
+            SelectionAction.DISABLE if is_fully_selected else SelectionAction.ENABLE
         )
         try:
             self.selection = change_selection(
-                self.tree, self.selection, action, path
+                self.tree,
+                self.selection,
+                action,
+                path,
+                dependencies=self.action is not None,
             )
             self.status_message = ""
             self._refresh()
@@ -357,9 +359,7 @@ def _init_colors() -> dict[str, int]:
     return palette
 
 
-def _draw(
-    stdscr: curses.window, state: PickerState, palette: dict[str, int]
-) -> None:
+def _draw(stdscr: curses.window, state: PickerState, palette: dict[str, int]) -> None:
     stdscr.erase()
     height, width = stdscr.getmaxyx()
     max_cols = max(0, width - 1)
@@ -369,7 +369,10 @@ def _draw(
 
     _safe_addnstr(stdscr, 0, 0, state.header_text(), max_cols, palette["header"])
     if height > 1:
-        help_bar = HELP_BAR.format(action="Review" if state.review else "Save")
+        help_bar = HELP_BAR.format(
+            key=state.action.value.title() if state.action else "Toggle",
+            action="Review" if state.review else "Save",
+        )
         _safe_addnstr(stdscr, 1, 0, help_bar, max_cols, palette["help"])
 
     rows = state.rendered_rows()
@@ -386,9 +389,7 @@ def _draw(
         name_width = max(len(left) for left in lefts)
         count_width = max((len(row.count) for row in visible_slice), default=0)
 
-        for offset, (row, left) in enumerate(
-            zip(visible_slice, lefts, strict=True)
-        ):
+        for offset, (row, left) in enumerate(zip(visible_slice, lefts, strict=True)):
             idx = state.scroll + offset
             y = viewport_top + offset
             is_cursor = idx == state.cursor
@@ -505,11 +506,16 @@ def _terminal_uses_stderr() -> bool:
 
 
 def pick_selection(
-    tree: InstallTree, initial: Selection, facts: MachineFacts, *, review: bool = False
+    tree: InstallTree,
+    initial: Selection,
+    facts: MachineFacts,
+    *,
+    review: bool = False,
+    action: SelectionAction | None = None,
 ) -> Selection | None:
     """Open the full-screen terminal picker and return Selection or None."""
     use_stderr = _terminal_uses_stderr()
-    state = PickerState(tree, initial, facts, review=review)
+    state = PickerState(tree, initial, facts, review=review, action=action)
     sys.stdout.flush()
     sys.stderr.flush()
     saved_stdout = os.dup(1) if use_stderr else None

@@ -223,7 +223,9 @@ pi_resources() {
 install_pi_config() {
     log_info "Installing Pi agent config..."
     mkdir -p "$PI_AGENT_DIR" || return 1
-    ln -sfn "$PI_AGENTS_SOURCE" "$PI_AGENTS_FILE" || return 1
+    if [ -z "${DOTFILES_ENABLE_BEFORE+x}" ] || path_active agents/config/pi; then
+        ln -sfn "$PI_AGENTS_SOURCE" "$PI_AGENTS_FILE" || return 1
+    fi
     sync_pi_settings || return 1
     pi_resources install || return 1
     pi_models install || return 1

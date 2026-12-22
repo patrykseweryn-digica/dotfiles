@@ -103,6 +103,7 @@ def change_with_hint(tree, selection, action, path):
             selection,
             SelectionAction(action),
             InstallPath(path),
+            dependencies=True,
         )
     except InvalidSelection as error:
         raise SelectionError(f"{error}{_selection_hint(error)}") from None
@@ -252,9 +253,7 @@ def describe_state(state):
     if isinstance(state, NotSelected):
         return "not_selected", "not selected"
     if isinstance(state, ConditionUnmet):
-        reason = ", ".join(
-            CONDITION_TEXT[condition] for condition in state.conditions
-        )
+        reason = ", ".join(CONDITION_TEXT[condition] for condition in state.conditions)
         if state.admin_command:
             reason = f"{reason} (run: {state.admin_command})"
         return "condition_unmet", reason
@@ -276,7 +275,10 @@ def resolved_payload(resolved):
             "chosen_elements": resolution.chosen_elements,
             "total_elements": resolution.total_elements,
         }
-        if isinstance(resolution.state, ConditionUnmet) and resolution.state.admin_command:
+        if (
+            isinstance(resolution.state, ConditionUnmet)
+            and resolution.state.admin_command
+        ):
             entry["admin_command"] = resolution.state.admin_command
         if resolution.node.tools:
             entry["tools"] = list(resolution.node.tools)
@@ -305,7 +307,9 @@ def resolved_payload(resolved):
 def resolve(root, raw_selection, env_file):
     tree = load_tree(root)
     selection = parse_with_hint(tree, raw_selection, env_file)
-    return resolve_tree(tree, selection, MachineFacts.detect(os.environ))
+    before = os.environ.get("DOTFILES_ENABLE_BEFORE")
+    since = parse_with_hint(tree, before, env_file) if before is not None else None
+    return resolve_tree(tree, selection, MachineFacts.detect(os.environ), since=since)
 
 
 ARTIFACT_FILES = {
@@ -385,6 +389,7 @@ def main():
         help="start with the default selection for first-time install",
     )
     pick_parser.add_argument("--review", action="store_true")
+    pick_parser.add_argument("--action", choices=("enable", "disable"))
     pick_parser.add_argument("--env-file", default="the env file", help="for errors")
     agents_parser = commands.add_parser("agents", parents=[root])
     agents_parser.add_argument("--resolved", required=True, help="resolve output")
@@ -414,7 +419,11 @@ def main():
             raw_selection = "" if args.first_install else args.selection
             initial = parse_selection(tree, raw_selection, args.env_file)
             picked = pick_selection(
-                tree, initial, MachineFacts.detect(os.environ), review=args.review
+                tree,
+                initial,
+                MachineFacts.detect(os.environ),
+                review=args.review,
+                action=SelectionAction(args.action) if args.action else None,
             )
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))

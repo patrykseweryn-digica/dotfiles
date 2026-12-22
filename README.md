@@ -62,7 +62,7 @@ Inspect or update your machine's selection with these commands:
 # just
 just groups                  # show install tree status of this machine
 just configure               # review and save a selection without installing
-just enable agents           # select a path, then run install
+just enable agents           # install the new paths and their dependencies
 just disable agents/mcp/exa  # exclude a path; keep installed elements
 just enable                  # open the interactive full-screen tree picker
 
@@ -78,10 +78,14 @@ press Enter to review, then type `y` to save. Esc cancels in the picker.
 Run `status` to check the selection, then `install` to apply it.
 
 Without a path, `enable` and `disable` open the full-screen terminal tree
-picker (arrows move, Right/Left expand or collapse, Space toggles, Enter saves,
-`q` or Ctrl-C cancels without changing files or running `install`; non-TTY runs
-fail with an error). `disable` stops managing elements without removing
-installed files.
+picker. Use arrows to move, expand or collapse. Space adds paths in `enable`
+and removes them from the selection in `disable`. Enter applies the change.
+Press `q` or Ctrl-C to cancel. Without a terminal, pass a path.
+
+`enable` installs only newly selected paths and their dependencies. If the
+path is already selected, nothing runs. If installation fails, the selection
+stays unchanged, but completed installation steps are not undone.
+`disable` stops managing paths without removing installed files.
 
 `groups` shows top-level groups and expands branches whose elements differ in
 status. Marks: `✓` selected, `○` not selected, `~` partly selected, `!`

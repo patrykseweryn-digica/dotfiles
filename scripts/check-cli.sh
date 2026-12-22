@@ -156,7 +156,18 @@ for runner in make just; do
         [ "$(readlink "$HOME/.zshrc")" = "$owner/missing" ]
     done
     [ ! -e "$(git rev-parse --git-path FETCH_HEAD)" ]
+    grep -qx 'DOTFILES_SELECTION=-git/config/ignore' "$DOTFILES_ENV_FILE"
     rm "$HOME/.config/git/ignore"
+    # Enabling a link installs only that link. A second call must not repair it.
+    mkdir -p .agents
+    cp "$root/.agents/tool-versions.json" .agents/
+    "$runner" "${args[@]}" >/dev/null
+    [ "$HOME/.config/git/ignore" -ef config/git/ignore ]
+    [ "$(readlink "$HOME/.zshrc")" = "$owner/missing" ]
+    rm "$HOME/.config/git/ignore"
+    "$runner" "${args[@]}" | grep 'already selected'
+    [ ! -e "$HOME/.config/git/ignore" ]
+    rm .agents/tool-versions.json
     if output="$("$runner" status 2>&1)"; then exit 1; fi
     [[ "$output" == *"missing or broken"* && "$output" == *"Next: $runner sync"* ]] || exit 1
     "$runner" install >/dev/null

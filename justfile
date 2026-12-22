@@ -49,7 +49,7 @@ configure:
 groups:
     bash scripts/groups.sh show
 
-# Select a tree path, then install the selection.
+# Install newly selected paths and their dependencies.
 [group('install groups')]
 enable path="":
     bash scripts/groups.sh enable "{{ path }}"
