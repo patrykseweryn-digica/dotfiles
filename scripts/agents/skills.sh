@@ -189,11 +189,11 @@ cmd_lock_skills_export() {
 
     local tmp
     tmp=$(mktemp)
-    build_skill_export_candidate "$tmp" || {
+    if ! build_skill_export_candidate "$tmp" || ! validate_skill_export_tree "$tmp"; then
         rm -f "$tmp"
         echo "[ERROR] skills export failed" >&2
         return 1
-    }
+    fi
 
     if [ -f "$SKILL_LOCK_REPO" ] && cmp -s "$tmp" "$SKILL_LOCK_REPO"; then
         rm -f "$tmp"
@@ -410,8 +410,17 @@ validate_skill_export_continuity() {
     fi
 }
 
+validate_skill_export_tree() {
+    install_tree check --skill-lock "$1" || {
+        echo "[ERROR] Export stopped. Update config/install-tree.toml and the skill lock together." >&2
+        return 1
+    }
+}
+
 preflight_skill_candidate() {
     local candidate_lock="$1" delta_lock delta_count status=0
+    # Removing the last skill of an author can invalidate the tree even with an empty delta.
+    validate_skill_export_tree "$candidate_lock" || return 1
     delta_lock="$(mktemp)" || return 1
     if [ -f "$SKILL_LOCK_REPO" ]; then
         jq -S --slurpfile base "$SKILL_LOCK_REPO" '

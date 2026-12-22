@@ -71,18 +71,20 @@ def _plugin_marketplace(entry: Mapping[str, str]) -> str:
     return "openai-curated"
 
 
-def _derived_elements(root: Path) -> dict[str, list[tuple[str | None, str]]]:
-    skills_json = _json_object(root, _SKILLS)
+def _derived_elements(
+    root: Path, skill_lock: str
+) -> dict[str, list[tuple[str | None, str]]]:
+    skills_json = _json_object(root, skill_lock)
     skills_value = skills_json.get("skills")
     if not isinstance(skills_value, dict):
-        raise _invalid_json(_SKILLS)
+        raise _invalid_json(skill_lock)
     skills: list[tuple[str | None, str]] = []
     for name, value in skills_value.items():
         if not isinstance(name, str):
-            raise _invalid_json(_SKILLS)
-        entry = _string_object(value, _SKILLS)
+            raise _invalid_json(skill_lock)
+        entry = _string_object(value, skill_lock)
         if "skillPath" not in entry or "source" not in entry:
-            raise _invalid_json(_SKILLS)
+            raise _invalid_json(skill_lock)
         skills.append((_skill_author(entry), name))
 
     plugins_json = _json_object(root, _PLUGINS)
@@ -199,9 +201,9 @@ def _make_node(path: str, label: str, **fields: object) -> _RawNode:
     )
 
 
-def _build_tree(root: Path) -> tuple[list[_RawNode], list[str]]:
+def _build_tree(root: Path, skill_lock: str) -> tuple[list[_RawNode], list[str]]:
     declared = tomllib.loads((root / _TREE).read_text())
-    elements = _derived_elements(root)
+    elements = _derived_elements(root, skill_lock)
     derive_branches = {
         path: spec["derive"]
         for path, spec in declared.items()
@@ -455,8 +457,11 @@ def _typed_node(node: _RawNode) -> InstallNode:
     )
 
 
-def load_tree(root: Path, *, check_inventories: bool = True) -> InstallTree:
-    raw_nodes, errors = _build_tree(root)
+def load_tree(
+    root: Path, *, check_inventories: bool = True, skill_lock: Path | None = None
+) -> InstallTree:
+    skills = str(skill_lock.absolute()) if skill_lock is not None else _SKILLS
+    raw_nodes, errors = _build_tree(root, skills)
     if check_inventories:
         errors += _check_tree(root, raw_nodes)
     if errors:

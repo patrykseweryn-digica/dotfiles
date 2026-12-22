@@ -26,6 +26,45 @@ UV_CACHE_DIR="$(uv cache dir)"
 UV_PYTHON_INSTALL_DIR="$(uv python dir)"
 export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
+# Validate the complete proposed lock, including removal-only exports.
+(
+    source "$DOTFILES_DIR/scripts/groups.sh"
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    export HOME="$scratch/skill-export" QUIET=false
+    export AGENT_SKILLS_DIR="$HOME/.agents/skills"
+    source "$DOTFILES_DIR/scripts/agents/skills.sh"
+    SKILL_LOCK_REPO="$DOTFILES_DIR/.agents/skill-lock.json"
+    candidate="$scratch/candidate.json"
+    # Derive membership from the tree instead of pinning a particular author.
+    run_tree json | jq '[.nodes[] | select(.skill)] | group_by(.parent)' >"$scratch/authors"
+    jq --slurpfile authors "$scratch/authors" '
+        del(.skills[$authors[0][0][].skill])
+    ' "$SKILL_LOCK_REPO" >"$candidate"
+    if preflight_skill_candidate "$candidate" 2>"$scratch/error"; then
+        echo 'Export accepted an empty skill author branch' >&2
+        exit 1
+    fi
+    grep -q 'no skill has this author' "$scratch/error"
+
+    # A new author must fail before any upstream download or checkout write.
+    export SKILL_LOCK_LIVE="$HOME/.agents/.skill-lock.json"
+    mkdir -p "$AGENT_SKILLS_DIR/new-skill"
+    touch "$AGENT_SKILLS_DIR/new-skill/SKILL.md"
+    printf '%s\n' '{"skills":{"new-skill":{"source":"new-author/test","sourceType":"github",
+        "sourceUrl":"https://github.com/new-author/test","skillPath":"skills/new-skill/SKILL.md"}}}' >"$SKILL_LOCK_LIVE"
+    cp "$SKILL_LOCK_REPO" "$scratch/base.json"
+    if SKILL_LOCK_REPO="$scratch/base.json" bash "$DOTFILES_DIR/sync-agents.sh" skills-export 2>"$scratch/error"; then
+        echo 'Export accepted an undeclared skill author' >&2
+        exit 1
+    fi
+    grep -q 'declare agents/skills/new-author' "$scratch/error"
+    cmp "$SKILL_LOCK_REPO" "$scratch/base.json"
+
+    jq --slurpfile authors "$scratch/authors" '
+        del(.skills[($authors[0] | map(select(length > 1)) | first)[0].skill])
+    ' "$SKILL_LOCK_REPO" >"$candidate"
+    preflight_skill_candidate "$candidate"
+)
 # Turning a managed Codex server off is a local choice, not drift.
 (
     source "$DOTFILES_DIR/scripts/agents/common.sh"

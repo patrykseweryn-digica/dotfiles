@@ -366,7 +366,12 @@ def main():
     root.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("json", parents=[root])
-    commands.add_parser("check", parents=[root])
+    check = commands.add_parser("check", parents=[root])
+    check.add_argument(
+        "--skill-lock",
+        type=Path,
+        help="check a proposed skill lock instead of the repository lock",
+    )
     selection = argparse.ArgumentParser(add_help=False, parents=[root])
     selection.add_argument("--selection", required=True, help=f"the {SETTING} value")
     selection.add_argument("--env-file", default="the env file", help="for errors")
@@ -460,7 +465,9 @@ def main():
 
     try:
         tree = load_tree(
-            args.root, check_inventories=args.command in ("json", "check")
+            args.root,
+            check_inventories=args.command in ("json", "check"),
+            skill_lock=args.skill_lock if args.command == "check" else None,
         )
     except InvalidTree as error:
         sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
