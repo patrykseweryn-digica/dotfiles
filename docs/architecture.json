@@ -675,7 +675,7 @@
         ],
         "plugins_by_harness": {
           "claude": 24,
-          "codex": 15
+          "codex": 16
         }
       }
     },

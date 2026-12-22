@@ -78,6 +78,9 @@
     "claude-md-management": {
       "claude": "claude-md-management@claude-plugins-official"
     },
+    "cloud-environment": {
+      "codex": "plugin_connector_1p_c5b7d5df5d7081918f2c4be5a633ed5d"
+    },
     "code-review": {
       "claude": "code-review@claude-plugins-official"
     },
