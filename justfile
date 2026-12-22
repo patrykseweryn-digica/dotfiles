@@ -1,78 +1,75 @@
 # Drop inherited startup-file hooks before -u enables nounset (e.g. Ubuntu
 # /etc/bash.bashrc reading $PS1 under BASH_ENV or SSH_SOURCE_BASHRC).
 set shell := ["env", "-u", "BASH_ENV", "-u", "ENV", "bash", "--noprofile", "--norc", "-eu", "-o", "pipefail", "-c"]
-# Do not echo recipe lines; the scripts print their own progress.
 set quiet
-
-sync_agents := env_var_or_default("SYNC_AGENTS", "./sync-agents.sh")
+set positional-arguments
+export DOTFILES_RUNNER := "just"
 
 [private]
 default:
-    DOTFILES_RUNNER=just bash scripts/menu.sh "{{ just_executable() }}"
+    bash scripts/cli.sh menu "{{ just_executable() }}"
 
-# Install tools, links, agent config, SSH and hooks.
+# List commands and options. Use COMMAND --help for details.
 [group('start')]
-install:
-    ./install.sh
+help *args:
+    bash scripts/cli.sh "$0" "$@"
 
-# Check this machine against the repo; read-only.
+# Install the selection. Use --sudo or -s to force sudo.
 [group('start')]
-[positional-arguments]
+install *args:
+    bash scripts/cli.sh "$0" "$@"
+
+# Compare with the local repo: status [SCOPE] [--verbose|-v].
+[group('start')]
 status *args:
-    ./scripts/doctor.sh "$@"
+    bash scripts/cli.sh "$0" "$@"
 
-# Pull repo changes and align this machine.
+# Pull and repair missing items: sync [SCOPE] [--verbose|-v].
 [group('daily')]
-[positional-arguments]
 sync *args:
-    ./scripts/sync-local.sh "$@"
+    bash scripts/cli.sh "$0" "$@"
 
-# Pull repo and upgrade tools, skills, and plugins.
+# Pull and upgrade selected items: upgrade [SCOPE] [--verbose|-v].
 [group('daily')]
-[positional-arguments]
 upgrade *args:
-    ./scripts/sync-local.sh --upgrade "$@"
+    bash scripts/cli.sh "$0" "$@"
 
 # Apply repository local state while preserving additions that need export.
 [private]
-[positional-arguments]
 update *args:
     ./scripts/update-local.sh "$@"
 
 # Choose what to install without applying changes.
 [group('install groups')]
-configure:
-    bash scripts/groups.sh configure
+configure *args:
+    bash scripts/cli.sh "$0" "$@"
 
-# Show the install tree status of this machine.
+# Show the install tree or expand a branch: groups [PATH].
 [group('install groups')]
-[positional-arguments]
-groups path="":
-    bash scripts/groups.sh show "$1"
+groups *args:
+    bash scripts/cli.sh "$0" "$@"
 
-# Install newly selected paths and their dependencies.
+# Install new paths and dependencies: enable [PATH].
 [group('install groups')]
-enable path="":
-    bash scripts/groups.sh enable "{{ path }}"
+enable *args:
+    bash scripts/cli.sh "$0" "$@"
 
-# Stop updating a tree path; keep its elements.
+# Stop updates without removing installed items: disable [PATH].
 [group('install groups')]
-disable path="":
-    bash scripts/groups.sh disable "{{ path }}"
+disable *args:
+    bash scripts/cli.sh "$0" "$@"
 
 # Pick changes to save: export [settings|mcp|skills|plugins|tools].
 [group('export')]
-[positional-arguments]
 export *args:
-    "{{ sync_agents }}" export "$@"
+    bash scripts/cli.sh "$0" "$@"
 
-# Run all repository checks; required before commits.
+# Run repository checks. Use --timings for per-hook times.
 [group('dev')]
-[positional-arguments]
 test *args:
-    bash scripts/test.sh "$@"
+    bash scripts/cli.sh "$0" "$@"
 
-# Regenerate the architecture SVG and JSON.
+# Rebuild the map. Use --check to verify it without writing.
 [group('dev')]
-architecture:
-    python3 scripts/build-architecture.py
+architecture *args:
+    bash scripts/cli.sh "$0" "$@"

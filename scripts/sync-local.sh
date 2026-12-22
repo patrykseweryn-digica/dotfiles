@@ -5,8 +5,10 @@ default_dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOTFILES_DIR="${DOTFILES_DIR:-$default_dotfiles_dir}"
 UPDATE_SCRIPT="${UPDATE_SCRIPT:-${DOTFILES_DIR}/scripts/update-local.sh}"
 
-mode=sync
-if [ "${1:-}" = --upgrade ]; then mode=upgrade; shift; fi
+case "${1:-}" in
+sync | upgrade) mode="$1"; shift ;;
+*) echo "[ERROR] Expected sync or upgrade" >&2; exit 1 ;;
+esac
 # shellcheck source=scripts/cli.sh
 source "${default_dotfiles_dir}/scripts/cli.sh"
 parse_plan_args "$mode" "$@" || exit 1

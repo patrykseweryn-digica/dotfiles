@@ -16,30 +16,39 @@
   ],
   "commands": {
     "install": [
+      "scripts/cli.sh",
       "install.sh"
     ],
     "status": [
+      "scripts/cli.sh",
       "scripts/doctor.sh"
     ],
     "sync": [
+      "scripts/cli.sh",
       "scripts/sync-local.sh"
     ],
     "upgrade": [
+      "scripts/cli.sh",
       "scripts/sync-local.sh"
     ],
     "export": [
+      "scripts/cli.sh",
       "sync-agents.sh"
     ],
     "configure": [
+      "scripts/cli.sh",
       "scripts/groups.sh"
     ],
     "groups": [
+      "scripts/cli.sh",
       "scripts/groups.sh"
     ],
     "enable": [
+      "scripts/cli.sh",
       "scripts/groups.sh"
     ],
     "disable": [
+      "scripts/cli.sh",
       "scripts/groups.sh"
     ]
   },
@@ -101,6 +110,34 @@
       "to": "scripts/operation.sh"
     },
     {
+      "from": "scripts/cli.sh",
+      "to": "install.sh"
+    },
+    {
+      "from": "scripts/cli.sh",
+      "to": "scripts/doctor.sh"
+    },
+    {
+      "from": "scripts/cli.sh",
+      "to": "scripts/groups.sh"
+    },
+    {
+      "from": "scripts/cli.sh",
+      "to": "scripts/menu.sh"
+    },
+    {
+      "from": "scripts/cli.sh",
+      "to": "scripts/sync-local.sh"
+    },
+    {
+      "from": "scripts/cli.sh",
+      "to": "scripts/test.sh"
+    },
+    {
+      "from": "scripts/cli.sh",
+      "to": "sync-agents.sh"
+    },
+    {
       "from": "scripts/core-tools.sh",
       "to": "bootstrap.d/01-uv.sh"
     },
@@ -142,6 +179,10 @@
     },
     {
       "from": "scripts/managed-links.sh",
+      "to": "scripts/groups.sh"
+    },
+    {
+      "from": "scripts/menu.sh",
       "to": "scripts/groups.sh"
     },
     {
@@ -219,6 +260,10 @@
     {
       "from": "scripts/sync-local.sh",
       "to": "scripts/update-local.sh"
+    },
+    {
+      "from": "scripts/test.sh",
+      "to": "scripts/host-tools.sh"
     },
     {
       "from": "scripts/update-local.sh",

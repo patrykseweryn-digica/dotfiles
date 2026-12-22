@@ -136,7 +136,20 @@ Make does not require `just` and works without sudo. Run `just` or `make` with
 no arguments to choose a task. Use ↑/↓ to preview its effect, Enter to select,
 `?` for help and Esc to go back or quit. The menu asks before running any
 command except `status` and `groups`. Direct commands keep their own prompts.
-For a static list, use `just --list`, `make help`, or pipe the menu.
+Run `just help` or `make help` to list commands and options. For help with
+one command, use `just install --help` or `make install ARGS=--help`.
+
+Run one command at a time. With Make, put options in `ARGS`. For `groups`,
+`enable` and `disable`, use either `path` or `ARGS`, not both.
+
+```sh
+just install --sudo        # make install ARGS=--sudo
+just test --timings        # make test ARGS=--timings
+just architecture --check  # make architecture ARGS=--check
+```
+
+`--sudo` skips sudo detection. `--timings` shows how long each check took.
+`--check` reports stale architecture files without rewriting them.
 
 ```bash
 # just
