@@ -75,7 +75,7 @@ required = true
 conditions = ["screen"]
 
 ["shell/terminal/fonts"]
-label = "JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts"
+label = "Maple Mono NF, JetBrains Mono Nerd, JetBrains Mono and FiraCode fonts"
 files = ["bootstrap.d/06-fonts.sh"]
 
 ["shell/terminal/gnome-terminal"]

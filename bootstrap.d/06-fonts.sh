@@ -56,6 +56,15 @@ install_fonts() {
         fonts_changed=true
     fi
 
+    # Maple Mono NF (GNOME Terminal font, includes powerlevel10k icons)
+    if font_is_installed "Maple Mono NF"; then
+        echo "[INFO] Maple Mono NF is already installed"
+    else
+        install_font "Maple Mono NF" \
+            "https://github.com/subframe7536/maple-font/releases/download/v7.9/MapleMono-NF.zip"
+        fonts_changed=true
+    fi
+
     # JetBrains Mono (clean monospace, no Nerd Font icons)
     if font_is_installed "JetBrains Mono"; then
         echo "[INFO] JetBrains Mono is already installed"
@@ -117,19 +126,19 @@ install_fonts() {
     fi
 
     # Configure GNOME Terminal default font (Linux/GNOME only)
-    if command -v gsettings >/dev/null 2>&1 && font_is_installed "JetBrainsMono Nerd"; then
+    if command -v gsettings >/dev/null 2>&1 && font_is_installed "Maple Mono NF"; then
         local profile_id
         profile_id=$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null | tr -d "'") || true
         if [ -n "$profile_id" ]; then
             local profile_path="org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:${profile_id}/"
             local current_font
             current_font=$(gsettings get "$profile_path" font 2>/dev/null | tr -d "'") || true
-            if [ "$current_font" = "JetBrainsMono Nerd Font 16" ]; then
+            if [ "$current_font" = "Maple Mono NF 16" ]; then
                 echo "[INFO] GNOME Terminal font already set"
             else
                 gsettings set "$profile_path" use-system-font false
-                gsettings set "$profile_path" font 'JetBrainsMono Nerd Font 16'
-                echo "[INFO] GNOME Terminal font set to JetBrains Mono Nerd Font 16"
+                gsettings set "$profile_path" font 'Maple Mono NF 16'
+                echo "[INFO] GNOME Terminal font set to Maple Mono NF 16"
             fi
         fi
     fi
