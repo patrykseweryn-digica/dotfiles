@@ -26,6 +26,27 @@ UV_CACHE_DIR="$(uv cache dir)"
 UV_PYTHON_INSTALL_DIR="$(uv python dir)"
 export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
+# Turning a managed Codex server off is a local choice, not drift.
+(
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    source "$DOTFILES_DIR/scripts/agents/mcp.sh"
+    export MCP_SERVERS="$scratch/servers.json" AGENT_RUNTIMES=codex codex_plan
+    CODEX_CONFIG="$scratch/codex.toml"
+    excluded_agent_json() { echo '[]'; }
+    printf '{"shared":{"type":"stdio","command":"shared"}}' >"$MCP_SERVERS"
+    printf '[mcp_servers.%s]\ncommand = "%s"\nenabled = false\n' \
+        shared shared local local >"$CODEX_CONFIG"
+    codex_plan="$(uv run --quiet --no-project --script "$DOTFILES_DIR/scripts/codex-toml.py" \
+        plan "$CODEX_CONFIG" /dev/null "$MCP_SERVERS" "$scratch")"
+    [[ "$(cmd_mcp_plan)" == PASS* ]]
+    # The Codex CLI reports the same servers in its own format.
+    unset codex_plan
+    codex() {
+        jq -n '["shared", "local"] | map({name: ., enabled: false,
+            transport: {type: "stdio", command: ., args: []}})'
+    }
+    [ "$(collect_codex_mcp | jq -r .name)" = shared ]
+)
 # An old installation must drop the retired server without exporting it first.
 (
     source "$DOTFILES_DIR/scripts/agents/common.sh"
@@ -54,10 +75,10 @@ from pathlib import Path
 plan = runpy.run_path(sys.argv[1])["plan_state"]
 repo = {"model": "a", "model_reasoning_effort": "low"}
 home = Path("/nonexistent")
-changed = plan("config", {**repo, "model": "b"}, dict(repo), home)
+changed = plan("config", {**repo, "model": "b"}, dict(repo), home, {})
 assert changed["settings"] == 0, changed
 assert changed["modelDrift"] == ["model b, repo a"], changed
-assert "modelDrift" not in plan("config", dict(repo), dict(repo), home)
+assert "modelDrift" not in plan("config", dict(repo), dict(repo), home, {})
 PYTHON
 # Setup must leave every category that is off as it is.
 (

@@ -44,10 +44,11 @@ collect_codex_mcp() {
         }
     fi
 
-    jq -c '
+    # A managed server that is off locally is still in sync.
+    jq -c --slurpfile managed "$MCP_SERVERS" '
         .[]
-        | select(.enabled != false)
         | .name as $name
+        | select(.enabled != false or ($managed[0] | has($name)))
         | .transport
         | if .type == "stdio" then
             {

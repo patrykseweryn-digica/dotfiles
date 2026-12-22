@@ -154,10 +154,11 @@ def check_settings(source, live, expected, *, quiet=False):
     return 2
 
 
-def mcp_state(config):
+def mcp_state(config, managed):
     servers = []
     for name, server in config.get("mcp_servers", {}).items():
-        if server.get("enabled", True) is False:
+        # A managed server that is off locally is still in sync.
+        if server.get("enabled", True) is False and name not in managed:
             continue
         if isinstance(server.get("url"), str):
             transport = {"type": "http", "url": server["url"]}
@@ -263,7 +264,7 @@ def model_drift(live, expected):
     ]
 
 
-def plan_state(source, config, expected, home):
+def plan_state(source, config, expected, home, managed):
     changed_keys = diff_keys(config, expected)
     # check_settings drops the model keys, so compare them first.
     models = model_drift(config, expected)
@@ -275,7 +276,7 @@ def plan_state(source, config, expected, home):
     if models:
         result["modelDrift"] = models
     try:
-        result["mcp"] = mcp_state(config)
+        result["mcp"] = mcp_state(config, managed)
     except (ValueError, AttributeError) as exc:
         result["mcp"] = None
         result["mcpError"] = str(exc)
@@ -337,7 +338,8 @@ def main():
     if action == "check":
         return check_settings(source, live, expected)
     if action == "plan":
-        print(json.dumps(plan_state(source, live, expected, Path(output[0]))))
+        state = plan_state(source, live, expected, Path(output[0]), managed_servers)
+        print(json.dumps(state))
         return 0
     raise ValueError(f"Unknown Codex TOML action: {action}")
 
