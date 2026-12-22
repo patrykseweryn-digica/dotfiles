@@ -7,6 +7,23 @@
 #   CAND<TAB>family<TAB>tool_id<TAB>display_name<TAB>launch_cmd<TAB>active_ver<TAB>active_path<TAB>old_ver<TAB>old_path
 #   ERR<TAB>element<TAB>obstacle
 disk_collect_old_versions() {
+    # Keep ambiguous versions (suffixes, mixed schemes, oversized numbers).
+    disk_version_inventory | awk -F '\t' '
+        function older(old, active, a, b, i) {
+            if (split(old, a, "[.]") != 3 || split(active, b, "[.]") != 3) return 0
+            for (i = 1; i <= 3; i++)
+                if (a[i] !~ /^[0-9]+$/ || b[i] !~ /^[0-9]+$/ ||
+                    length(a[i]) > 9 || length(b[i]) > 9) return 0
+            if ((a[1]+0 >= 1000) != (b[1]+0 >= 1000)) return 0
+            for (i = 1; i <= 3; i++)
+                if (a[i]+0 != b[i]+0) return a[i]+0 < b[i]+0
+            return 0
+        }
+        $1 == "ERR" || ($1 == "CAND" && older($8, $6))
+    '
+}
+
+disk_version_inventory() {
     local mise_bin="${MISE_BIN:-${HOME}/.local/bin/mise}"
     local xdg_data="${XDG_DATA_HOME:-${HOME}/.local/share}"
     local mise_data="${MISE_DATA_DIR:-${xdg_data}/mise}"
@@ -31,8 +48,12 @@ disk_collect_old_versions() {
             printf 'ERR\tmise tools\ttool inventory is missing: %s\n' "$inventory"
         else
             installs_real="$(disk_canonical_path "$mise_installs" 2>/dev/null || true)"
-            local mise_rows=""
-            if ! mise_rows="$(jq -r --argjson ls "$ls_json" \
+            local mise_rows="" prunable
+            # Another project or running process may need an inactive version.
+            # Older mise cannot tell, so keep its installations.
+            prunable="$(env -u MISE_NODE_VERSION "$mise_bin" --cd "$HOME" \
+                ls --offline --prunable --json 2>/dev/null)" || prunable='{}'
+            if ! mise_rows="$(jq -r --argjson ls "$ls_json" --argjson unused "$prunable" \
                 --argjson resolved "$DOTFILES_RESOLVED_JSON" '
                 '"$TOOL_TREE_JQ"'
                 def managed:
@@ -54,6 +75,10 @@ disk_collect_old_versions() {
                         (.install_path | type == "string") and
                         (.install_path | length > 0) and
                         .install_path != $active.install_path) |
+                    . as $candidate |
+                    select(any($unused[$tool.id][]?;
+                        .install_path == $candidate.install_path and
+                        .version == $candidate.version)) |
                     ["mise", $tool.id, $tool.name, $tool.cmd,
                      ($active.version // "active"), $active.install_path,
                      (.version // "unknown"), .install_path] | @tsv
@@ -220,14 +245,24 @@ disk_cleanup_old_versions() {
         if [ "$kind" = ERR ]; then
             # For ERR rows: family=element, tool_id=obstacle.
             printf '[ERROR] Kept old %s: %s\n' "$family" "$tool_id" >&2
-            printf '  next: Fix the inspection obstacle, then run: %s sync\n' \
+            printf '  next: Fix the inspection obstacle, then run: %s upgrade\n' \
                 "$runner" >&2
             disk_cleanup_record_failure "$family" "inspect old versions" \
-                "$tool_id" 1 "Fix the inspection obstacle, then run: ${runner} sync"
+                "$tool_id" 1 "Fix the inspection obstacle, then run: ${runner} upgrade"
             failed=true
             continue
         fi
         [ "$kind" = CAND ] || continue
+        if [ "$family" = native ]; then
+            command -v lsof >/dev/null || continue
+            local in_use=0 probe
+            if [ -d "$old_path" ]; then
+                probe="$(lsof -t +D "$old_path" 2>&1)" || in_use=$?
+            else
+                probe="$(lsof -t "$old_path" 2>&1)" || in_use=$?
+            fi
+            [ "$in_use" = 1 ] && [ -z "$probe" ] || continue
+        fi
         tool_key="${family}|${tool_id}"
         case "$failed_tools" in
         *$'\n'"${tool_key}"$'\n'*) continue ;;
@@ -242,12 +277,12 @@ disk_cleanup_old_versions() {
                 failed_tools+="${tool_key}"$'\n'
                 printf '[ERROR] Kept old %s versions: active %s %s failed launch check\n' \
                     "$display_name" "$display_name" "$active_ver" >&2
-                printf '  next: Repair or reinstall %s, then run: %s sync\n' \
+                printf '  next: Repair or reinstall %s, then run: %s upgrade\n' \
                     "$display_name" "$runner" >&2
                 disk_cleanup_record_failure "$display_name" \
                     "verify new version before cleanup" \
                     "active version ${active_ver} failed launch check; old versions kept" \
-                    1 "Repair or reinstall ${display_name}, then run: ${runner} sync"
+                    1 "Repair or reinstall ${display_name}, then run: ${runner} upgrade"
                 failed=true
                 continue
             fi
@@ -278,7 +313,7 @@ disk_cleanup_old_versions() {
                     "$display_name" "$old_ver" "${p_detail:-mise uninstall failed}" >&2
                 disk_cleanup_record_failure "${display_name} ${old_ver}" \
                     "remove old version" "${p_detail:-mise uninstall failed}" 1 \
-                    "Fix permissions or mise state, then run: ${runner} sync"
+                    "Fix permissions or mise state, then run: ${runner} upgrade"
                 failed=true
                 continue
             fi
@@ -288,7 +323,7 @@ disk_cleanup_old_versions() {
                     "$display_name" "$old_ver" "$old_path" >&2
                 disk_cleanup_record_failure "${display_name} ${old_ver}" \
                     "remove old version" "path remained after mise uninstall" 1 \
-                    "Inspect ${old_path}, then run: ${runner} sync"
+                    "Inspect ${old_path}, then run: ${runner} upgrade"
                 failed=true
                 continue
             fi
@@ -298,7 +333,7 @@ disk_cleanup_old_versions() {
                     "$display_name" "$old_ver" "$old_path" >&2
                 disk_cleanup_record_failure "${display_name} ${old_ver}" \
                     "remove old version" "could not remove ${old_path}" 1 \
-                    "Fix permissions on ${old_path}, then run: ${runner} sync"
+                    "Fix permissions on ${old_path}, then run: ${runner} upgrade"
                 failed=true
                 continue
             fi

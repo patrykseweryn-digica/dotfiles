@@ -220,6 +220,32 @@ skill_doc_url() {
 }
 
 # Download every support doc that a staged skill links.
+# Validate the complete upstream inventory first. During sync reuse existing
+# skill bodies for unchanged sources, then repair links and missing docs.
+reuse_installed_skills() {
+    local staged="${STAGED_SKILLS_HOME:?}/.agents/skills" name names
+    local kept="$STAGED_SKILLS_ROOT/reused"
+    [ -f "$SKILL_LOCK_LIVE" ] || return 0
+    names="$(jq -r --slurpfile live "$SKILL_LOCK_LIVE" '
+        def origin: {source, sourceType, sourceUrl, skillPath, ref, installName, runtimeName};
+        .skills | to_entries[] | .key as $name |
+        select((.value | origin) == ($live[0].skills[$name] | origin)) | $name
+    ' "$SKILL_LOCK_REPO")" || return 1
+    : >"$kept"
+    while IFS= read -r name; do
+        case "$name" in "" | . | .. | */*) continue ;; esac
+        [ -f "$AGENT_SKILLS_DIR/$name/SKILL.md" ] || continue
+        [ ! -L "$AGENT_SKILLS_DIR/$name" ] || continue
+        rm -rf "${staged:?}/${name:?}" || return 1
+        cp -a "$AGENT_SKILLS_DIR/$name" "$staged/" || return 1
+        printf '%s\n' "$name" >>"$kept"
+    done <<<"$names"
+    jq -e --rawfile names "$kept" --slurpfile live "$SKILL_LOCK_LIVE" '
+        reduce ($names | split("\n")[] | select(length > 0)) as $name
+            (.; .skills[$name] = $live[0].skills[$name])
+    ' "$STAGED_SKILL_LOCK" >"$kept.json" && mv "$kept.json" "$STAGED_SKILL_LOCK"
+}
+
 stage_skill_docs() {
     local docs_root="${STAGED_SKILLS_ROOT}/docs"
     local rows="${STAGED_SKILLS_ROOT}/doc-rows"
@@ -241,6 +267,11 @@ stage_skill_docs() {
     : >"$sources"
     skill_doc_rows "${STAGED_SKILLS_HOME}/.agents/skills" >"$rows" || return 1
     while IFS=$'\t' read -r name path; do
+        if [ "${DOTFILES_UPDATE_MODE:-}" = sync ] && [ -f "$AGENT_DOCS_DIR/$path" ]; then
+            mkdir -p "$(dirname "$docs_root/$path")" || return 1
+            cp "$AGENT_DOCS_DIR/$path" "$docs_root/$path" || return 1
+            continue
+        fi
         url="$(skill_doc_url "$name" "$path")" || return 1
         existing="$(awk -F '\t' -v path="$path" \
             '$1 == path { print $2; exit }' "$sources")"
@@ -691,6 +722,10 @@ stage_locked_skills() {
         return 1
     }
 
+    if [ "${DOTFILES_UPDATE_MODE:-}" = sync ] && ! reuse_installed_skills; then
+        cleanup_staged_skills
+        return 1
+    fi
     stage_skill_docs || {
         cleanup_staged_skills
         return 1

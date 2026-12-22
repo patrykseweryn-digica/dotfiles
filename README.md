@@ -180,8 +180,9 @@ additions enter the repository only through `export`.
   fast-forwards, applies settings, managed links, MCP, and the Herdr hook, and
   installs missing tools, skills, and plugins without upgrading installed
   versions.
-- **`just upgrade`**: runs `sync`, then refreshes managed tools, Node LTS,
-  remote skills, and plugins from upstream.
+- **`just upgrade`**: applies the repo configuration and updates tools,
+  Node LTS, Pi packages, skills, plugins and apps. Only `upgrade` removes
+  older unused tool versions, after checking the active version starts.
 - **Sync results**: pass `--verbose` to `sync` or `upgrade` to show unchanged
   `PASS` rows. Final results are `PASS`, `EXPORT`,
   or `FAIL`. `SKIP` rows keep the result at `PASS` and explain why no action
@@ -269,7 +270,7 @@ again.
   of `~/.zprofile` (after Homebrew, without shims).
 - **Python `uv` tools**: `rust-just`, `yt-dlp`, `cmakelang`, and `pylint`
   install via `uv` into `~/.local/bin` (`rust-just` provides `just`; `pylint`
-  is not a default check). `sync` runs `uv self update` when the official
+  is not a default check). `upgrade` runs `uv self update` when the official
   installer owns `uv`.
 - **npm CLIs and extensions**: npm CLIs install as independent `mise` npm
   tools (including `fallow` with all three executables) so Node upgrades do

@@ -190,11 +190,15 @@ run_mise_tools() {
     local -a tools=()
 
     while IFS=$'\t' read -r name source command_name; do
+        if [ "${DOTFILES_UPDATE_MODE:-}" = sync ] &&
+            mise_command_available "$source" "$command_name"; then
+            continue
+        fi
         [ -n "$source" ] && tools+=("$source")
     done < <(mise_tool_rows "$platform")
-    [ -n "${DOTFILES_ENABLE_BEFORE+x}" ] || retire_bitwarden || return 1
-    [ "${#tools[@]}" -gt 0 ] || return 0
+    [ "$action" != update ] || retire_bitwarden || return 1
     write_mise_config "$platform" || return 1
+    [ "${#tools[@]}" -gt 0 ] || return 0
     case "$action" in
     install)
         operation_run "core tools" "install with mise" install -- \
@@ -678,7 +682,8 @@ main() {
             update_uv || uv_update=1
         fi
         if [ "${DOTFILES_RUNNER:-just}" != make ] &&
-            path_active cli/utils/just; then
+            path_active cli/utils/just &&
+            { [ "${DOTFILES_UPDATE_MODE:-}" != sync ] || ! command -v just >/dev/null; }; then
             just_version=$(jq_run -er '.tools[] |
                 select(.package == "rust-just") | .channel' "$TOOL_INVENTORY") ||
                 return 1
