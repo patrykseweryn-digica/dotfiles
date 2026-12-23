@@ -273,6 +273,8 @@ class Menu:
             scope = list(SCOPES)[self.scope_index % len(SCOPES)]
             title += f"   ·   ← {SCOPES[scope]} →"
         report = self.snapshot(screen, scope)
+        # Only upgrade is scoped in Setup. Installation always covers the machine.
+        page_report = self.snapshot(screen) if self.page == "Setup" and scope else report
         items = []
         for name in actions:
             label = LABELS[name]
@@ -285,12 +287,13 @@ class Menu:
                 )
                 continue
             op = Operation(name, scope if name in SCOPED else "")
-            reason = blocker(op, report)
+            preview = report if name in SCOPED else page_report
+            reason = blocker(op, preview)
             note = reason or PREVIEWS.get(name, "")
             if name == "status" or (
                 not reason and name in ("sync", "upgrade", "install")
             ):
-                note = "\n".join(filter(None, [note, *changes(report)]))
+                note = "\n".join(filter(None, [note, *changes(preview)]))
             if name == "export" and report and not reason:
                 additions = [r for r in report.checks if r.status == "EXPORT"]
                 if additions:
@@ -298,8 +301,8 @@ class Menu:
                         f"• {r.category}: {r.message}" for r in additions
                     )
             items.append(Choice(label, note, None if reason else op))
-        hint = LABELS.get(suggestion(report), "")
-        if report and report.next_step == "none" and hint == LABELS["status"]:
+        hint = LABELS.get(suggestion(page_report), "")
+        if page_report and page_report.next_step == "none" and hint == LABELS["status"]:
             hint = ""
         return title, items, hint
 

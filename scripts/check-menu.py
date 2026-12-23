@@ -18,6 +18,7 @@ from unittest.mock import patch
 from cli_operations import Operation, Result, execute
 from cli_workflow import Workflow, suggestion
 from machine_status import Check, Report
+from task_menu import LABELS, Menu
 
 
 def drive(root, runner, *steps, size=(24, 80), no_color=False):
@@ -123,6 +124,8 @@ elif grep -q -- '-apps/dev/vscode' .env; then
     printf 'REPORT\\tnone\\tclean\\tfalse\\tapps,-apps/dev/vscode\\nPASS\\tsettings\\tOK\\n'
 elif [ -e exported ]; then
     printf 'REPORT\\tnone\\tdirty\\tfalse\\tapps\\nPASS\\tsettings\\tOK\\n'
+elif [ ! -s .env ]; then
+    printf 'REPORT\\texport\\tclean\\ttrue\\t\\nEXPORT\\tsettings\\tLocal theme\\n'
 else
     printf 'REPORT\\texport\\tclean\\tfalse\\tapps\\nEXPORT\\tsettings\\tLocal theme\\n'
 fi
@@ -163,10 +166,12 @@ fi
     (root / "sync-agents.sh").write_text(
         '#!/bin/sh\necho "$*" >>calls\ntouch exported\n'
     )
+    # First setup must point to an export that Enter can actually run.
+    (root / ".env").write_text("")
     drive(
         root,
         runner,
-        (home, enter),
+        (b"Next: Save local changes to the repo", enter),
         (b"Local theme", down + b"\033[C"),
         (b"Settings and hooks", enter),
         (b"Commit or stash", down + enter + esc),
@@ -174,6 +179,7 @@ fi
     )
     assert calls.read_text() == "status settings\nexport settings\n"
     (root / "exported").unlink()
+    (root / ".env").write_text("DOTFILES_SELECTION=apps\n")
     (root / "scripts/test.sh").write_text("#!/bin/sh\necho test >>calls\nexit 1\n")
     (root / "scripts/build-architecture.py").write_text(
         'with open("calls", "a") as out: print("map", file=out)\n'
@@ -231,6 +237,25 @@ fi
     assert calls.read_text().splitlines()[-2:] == ["sync settings", "upgrade"]
 
 
+def check_first_setup():
+    addition = Check("EXPORT", "settings", "Local theme")
+    pending = Report("export", "clean", True, "", (addition,))
+    ready = Report("none", "clean", True, "", ())
+    assert suggestion(pending) == "export"
+    assert suggestion(ready) == "install"
+    assert suggestion(Report("git", "dirty", True, "", (addition,))) == "git"
+    assert suggestion(Report("resolve", "clean", True, "", (addition,))) == "status"
+
+    # A scoped upgrade preview cannot authorize a whole-machine install.
+    menu = Menu(Workflow("just", "just"))
+    menu.workflow.reports.update({"": pending, "mcp": ready})
+    menu.open("Setup")
+    menu.index, menu.scope_index = 1, 2
+    _, items, hint = menu.choices(None)
+    assert items[1].operation == Operation("upgrade", "mcp")
+    assert items[2].operation is None and hint != LABELS["install"]
+
+
 def check_workflow():
     addition = Check("EXPORT", "settings", "Local theme")
     pending = Report("export", "clean", False, "", (addition,))
@@ -267,6 +292,7 @@ def check_workflow():
         assert run.call_count == 3
 
 
+check_first_setup()
 check_workflow()
 for action, argument, make_arg in (
     ("status", "tools", "ARGS=tools"),
