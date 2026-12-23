@@ -69,6 +69,9 @@
     "app-69ea4ed2cf7c8191b742ef3622479ddd": {
       "codex": "plugin_asdk_app_69ea4ed2cf7c8191b742ef3622479ddd"
     },
+    "audiogen": {
+      "codex": "plugin_connector_1p_3b7a8c828c708191999cd6312f9ca521"
+    },
     "chrome-devtools-mcp": {
       "claude": "chrome-devtools-mcp@claude-plugins-official"
     },
