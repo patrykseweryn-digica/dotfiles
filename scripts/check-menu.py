@@ -125,14 +125,20 @@ def check(root, runner):
         assert calls.read_text() == "status\ninstall\n"
     # A directional picker must not invert the requested operation.
     drive(
-        root, runner, (preview, b"kkk\r"),
-        (f"Run {runner} enable?".encode(), b"y"), (b"Space Enable", b"\033OF \r"),
+        root,
+        runner,
+        (preview, b"kkk\r"),
+        (f"Run {runner} enable?".encode(), b"y"),
+        (b"Space Enable", b"\033OF \r"),
     )
     assert config.read_text() == "DOTFILES_SELECTION=apps,work\n"
     assert calls.read_text() == "status\ninstall\n"
     drive(
-        root, runner, (preview, b"kk\r"),
-        (f"Run {runner} disable?".encode(), b"y"), (b"Space Disable", b"\033OF \r"),
+        root,
+        runner,
+        (preview, b"kk\r"),
+        (f"Run {runner} disable?".encode(), b"y"),
+        (b"Space Disable", b"\033OF \r"),
     )
     assert config.read_text() == original
     drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
@@ -140,6 +146,103 @@ def check(root, runner):
     assert calls.read_text() == "status\ninstall\n"
     small = drive(root, runner, size=(8, 40))
     assert b"Single path:" in small and f"{runner} configure".encode() in small
+
+
+def check_grouped(root, runner):
+    # Exercise the new menu with the real dispatcher and isolated recipe stubs.
+    start = [
+        sys.executable,
+        "-c",
+        (
+            "import sys; sys.path.insert(0, 'scripts'); "
+            "from task_menu import run_menu; sys.exit(run_menu(sys.argv[1], sys.argv[1]))"
+        ),
+        runner,
+    ]
+    calls = root / "calls"
+    calls.write_text("")
+    (root / ".env").write_text("DOTFILES_SELECTION=apps\n")
+    (root / "scripts/doctor.sh").write_text("""#!/bin/bash
+if [ "${DOTFILES_STATUS_FORMAT:-}" != records ]; then
+    echo "status $*" >>calls
+elif [ -e exported ]; then
+    printf 'REPORT\\tnone\\tdirty\\tfalse\\tapps\\nPASS\\tsettings\\tOK\\n'
+else
+    printf 'REPORT\\texport\\tclean\\tfalse\\tapps\\nEXPORT\\tsettings\\tLocal theme\\n'
+fi
+""")
+    down, up, enter, esc = b"\033[B", b"\033[A", b"\r", b"\033"
+    home = b"Choose a task"
+    drive(
+        root,
+        start,
+        (home, b"exa"),
+        (b"agents/mcp/exa", b"?"),
+        (b"enable", b"?"),
+        (b"Enter Enable", esc),
+        (b"type a name", esc),
+        (home, esc),
+        no_color=True,
+    )
+    assert not calls.read_text()
+    drive(
+        root,
+        start,
+        (home, enter),
+        (b"Local theme", b"\033[C"),
+        (b"Settings and hooks", enter),
+        (b"status finished", esc),
+        (home, esc),
+    )
+    assert calls.read_text() == "status settings\n"
+    drive(
+        root,
+        start,
+        (home, down + enter),
+        (b"Choose components", up),
+        (b"Save local changes to the repo before", enter + esc),
+        (home, esc),
+    )
+    assert calls.read_text() == "status settings\n"
+    (root / "sync-agents.sh").write_text(
+        '#!/bin/sh\necho "$*" >>calls\ntouch exported\n'
+    )
+    drive(
+        root,
+        start,
+        (home, enter),
+        (b"Local theme", down + b"\033[C"),
+        (b"Settings and hooks", enter),
+        (b"Commit or stash", down + enter + esc),
+        (home, esc),
+    )
+    assert calls.read_text() == "status settings\nexport settings\n"
+    (root / "exported").unlink()
+    (root / "scripts/test.sh").write_text("#!/bin/sh\necho test >>calls\nexit 1\n")
+    (root / "scripts/build-architecture.py").write_text(
+        'with open("calls", "a") as out: print("map", file=out)\n'
+    )
+    drive(
+        root,
+        start,
+        (home, up + enter),
+        (b"Run repository checks", enter),
+        (b"test failed", down + enter),
+        (b"architecture finished", esc),
+        (home, esc),
+    )
+    assert calls.read_text().splitlines()[-2:] == ["test", "map"]
+    drive(
+        root,
+        start,
+        (home, b"apps/dev/vscode?"),
+        (b"disable", b"?" + enter),
+        (b"disable finished", esc),
+        (b"type a name", esc),
+        (home, esc),
+    )
+    assert "-apps/dev/vscode" in (root / ".env").read_text()
+    assert "install" not in calls.read_text()
 
 
 def check_workflow():
@@ -150,7 +253,10 @@ def check_workflow():
     export = Operation("export", "settings")
     sync = Operation("sync")
     session = Workflow("just", "just")
-    with patch("cli_workflow.inspect_machine") as inspect, patch("cli_workflow.execute") as run:
+    with (
+        patch("cli_workflow.inspect_machine") as inspect,
+        patch("cli_workflow.execute") as run,
+    ):
         inspect.return_value = pending
         assert suggestion(session.report()) == "export"
         assert session.perform(sync).error
@@ -196,6 +302,9 @@ with tempfile.TemporaryDirectory() as tmp:
         "scripts/menu.sh",
         "scripts/menu.py",
         "scripts/cli_operations.py",
+        "scripts/cli_workflow.py",
+        "scripts/machine_status.py",
+        "scripts/task_menu.py",
         "scripts/groups.sh",
         "scripts/install-tree.py",
         "scripts/install_tree",
@@ -213,3 +322,6 @@ with tempfile.TemporaryDirectory() as tmp:
     for runner in ("just", "make"):
         check(root, runner)
         print(f"{runner} menu passed")
+    for runner in ("just", "make"):
+        check_grouped(root, runner)
+        print(f"{runner} grouped menu passed")
