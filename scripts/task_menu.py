@@ -4,6 +4,7 @@ import curses
 import os
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from textwrap import wrap
@@ -79,6 +80,41 @@ class Choice:
     keyword: str = ""
 
 
+def summary(report: Report | None) -> str:
+    if report is None:
+        return "Status unavailable"
+    counts = Counter(row.status for row in report.checks)
+    if counts["FAIL"]:
+        return f"{counts['FAIL']} failed"
+    if report.first_install:
+        return "First setup"
+    if report.checkout != "clean":
+        return "Review Git changes" if report.checkout == "dirty" else "Git unavailable"
+    pending = counts["UPDATE"] + counts["EXPORT"]
+    if pending:
+        return "1 change pending" if pending == 1 else f"{pending} changes pending"
+    if report.next_step != "none":
+        return "Review checks"
+    return "Matches local repo" if counts["PASS"] else "No active checks"
+
+
+def home(report):
+    target = suggestion(report)
+    if target == "status" and report and report.next_step == "none":
+        target = ""
+    items = []
+    hint = ""
+    for name, actions in GROUPS.items():
+        note = PREVIEWS[name]
+        if target in actions:
+            hint = name
+            note = f"Next: {LABELS[target]}."
+            if target == "git" and report and report.checkout == "unknown":
+                note = "Cannot inspect the repository. Check git status."
+        items.append(Choice(name, note, page=name))
+    return f"Choose a task   ·   {summary(report)}", items, hint
+
+
 def changes(report: Report | None) -> list[str]:
     if report is None:
         return [CHECK_HINT]
@@ -92,11 +128,11 @@ def changes(report: Report | None) -> list[str]:
         lines.insert(0, GIT_HINT)
     elif report.checkout == "unknown":
         lines.insert(0, "Could not inspect the Git checkout.")
-    if lines:
-        return lines
-    if not any(r.status == "PASS" for r in report.checks):
-        return ["No active checks for this selection."]
-    return ["Matches the local repo. Upstream versions not checked."]
+    counts = Counter(r.status for r in report.checks)
+    if not lines:
+        lines.append(summary(report) + ". Upstream versions not checked.")
+    lines.append(f"{counts['PASS']} passed  ·  {counts['SKIP']} skipped")
+    return lines
 
 
 class Components:
@@ -229,15 +265,7 @@ class Menu:
             ]
             return f"Find: {self.query or 'type a name'}  ({len(matches)})", matches, ""
         if not self.page:
-            report = self.snapshot(screen)
-            target = suggestion(report)
-            if target == "status" and report and report.next_step == "none":
-                target = ""
-            items = [Choice(name, PREVIEWS[name], page=name) for name in GROUPS]
-            hint = next(
-                (name for name, actions in GROUPS.items() if target in actions), target
-            )
-            return "Choose a task", items, hint
+            return home(self.snapshot(screen))
         actions = GROUPS[self.page]
         title = self.page
         scope = ""
@@ -340,6 +368,20 @@ class Menu:
             if action is not True:
                 return action
 
+    def details(self, choice, cols):
+        op = choice.operation
+        note = choice.note
+        if op and op.name in ("enable", "disable") and self.components:
+            note += "\n" + self.components.preview(op)
+        if self.result and choice.page == "git":
+            note = ""
+        text = "\n".join(filter(None, (self.result, note)))
+        return [
+            part
+            for row in text.splitlines()
+            for part in wrap(row, cols, subsequent_indent="  ")
+        ]
+
     def draw(self, screen, palette, title, items, hint, choice):
         height, width = screen.getmaxyx()
         cols = min(width - 1, 84)
@@ -367,17 +409,7 @@ class Menu:
             line(height - 1, "? or Esc  Close help", "help")
             screen.refresh()
             return
-        note = choice.note
-        if op and op.name in ("enable", "disable") and self.components:
-            note += "\n" + self.components.preview(op)
-        if self.result and choice.page == "git":
-            note = ""
-        text = "\n".join(filter(None, (self.result, note)))
-        detail = [
-            part
-            for row in text.splitlines()
-            for part in wrap(row, cols, subsequent_indent="  ")
-        ]
+        detail = self.details(choice, cols)
         count = min(max(1, len(items)), max(3, height - 7 - min(len(detail), 6)))
         start = min(max(0, self.index - count // 2), max(0, len(items) - count))
         for i in range(start, min(start + count, len(items))):
@@ -416,7 +448,10 @@ def outcome(result: Result):
         return result.error
     if result.exit_code:
         return f"{result.operation.name} failed (exit {result.exit_code}). See terminal output on exit."
-    return f"{result.operation.name} finished. Local state refreshed."
+    op = result.operation
+    if op.name in ("enable", "disable"):
+        return f"{op.name.title()}d {op.argument}."
+    return f"{op.name} finished."
 
 
 def run_menu(executable, runner):
