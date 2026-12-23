@@ -1,11 +1,11 @@
 """Pick one public command, then restore the terminal before running it."""
 
 import curses
-import os
 import sys
 from contextlib import suppress
 from textwrap import wrap
 
+from cli_operations import Operation, execute
 from install_tree.picker import init_screen, read_key
 
 
@@ -123,9 +123,12 @@ def main():
         except curses.error:
             return 125
         if target:
-            print(f"{runner} {target}", flush=True)
-            # The runner supplies its own executable and a fixed list of targets.
-            os.execvp(executable, [executable, *target.split()])  # noqa: S606
+            operation = Operation(*target.split())
+            print(operation.display(runner), flush=True)
+            result = execute(executable, runner, operation)
+            if result.error:
+                print(result.error, file=sys.stderr)
+            return result.exit_code
     return 0
 
 

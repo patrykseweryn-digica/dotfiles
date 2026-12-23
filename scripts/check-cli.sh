@@ -209,6 +209,9 @@ printf 'PASS\ttools\tnone\tOK\n' >"$scratch/rows"
     cat >"$STATE_PLAN" <<'EOF'
 #!/bin/bash
 case "$1" in
+    settings)
+        printf 'UPDATE\tsettings\tupdate\tPending repo settings\n'
+        printf 'EXPORT\tsettings\texport\tLocal preference\n' ;;
     mcp) printf 'PASS\tmcp\tnone\tMCP only\n' ;;
     tools)
         if grep -qx 'core install' "$HOME/calls"; then
@@ -240,6 +243,14 @@ EOF
             sync_args=(tools)
             upgrade_args=(skills)
         fi
+        # A local addition must stop both operations even after a successful pull.
+        scope=settings
+        [ "$runner" != make ] || scope=ARGS=settings
+        for action in sync upgrade; do
+            if output="$("$runner" "$action" "$scope" 2>&1)"; then exit 1; fi
+            [[ "$output" == *"Local preference"* && "$output" == *"$runner export"* ]] || exit 1
+            [ ! -s "$HOME/calls" ] || exit 1
+        done
         output="$("$runner" groups "${view[@]}")"
         [[ "$output" == *agents/mcp/exa* && "$output" != *agents/skills* ]]
         output="$("$runner" status "${status_args[@]}")"
