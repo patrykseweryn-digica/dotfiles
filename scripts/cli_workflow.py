@@ -13,7 +13,7 @@ CHECK_HINT = "Check failed. Run status to see the problem."
 def suggestion(report: Report | None) -> str:
     if report is None or report.next_step == "resolve":
         return "status"
-    if report.first_install:
+    if report.first_install and not blocker(Operation("install"), report):
         return "install"
     if report.checkout != "clean":
         return "git"
