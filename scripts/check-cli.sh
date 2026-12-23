@@ -136,17 +136,31 @@ chmod +x "$scratch/plan"
 check_status() {
     DOTFILES_RUNNER='make' DOTFILES_VERBOSE=0 "$root/scripts/doctor.sh" "$@"
 }
+check_report() {
+    PYTHONPATH="$root/scripts" python3 - "$1" "$2" <<'PY'
+import sys
+from machine_status import inspect_machine
+report = inspect_machine()
+assert report is not None
+assert (report.next_step, report.checkout) == tuple(sys.argv[1:]), report
+assert any(row.category == 'tools' for row in report.checks) or report.checkout == 'dirty'
+PY
+}
 printf 'PASS\ttools\tnone\tOK\nSKIP\tapps\tnone\tLinux only\n' >"$scratch/rows"
+check_report none clean
 summary="$(check_status)"
 [[ "$summary" == *"No action needed"* && "$summary" != *"[PASS]"* && "$summary" != *"[SKIP]"* ]] || exit 1
 details="$(check_status --verbose)"
 [[ "$details" == *"[PASS] tools:"* && "$details" == *"[SKIP] apps:"* ]] || exit 1
 printf 'UPDATE\tshell\tupdate\tDrift\n' >>"$scratch/rows"
 [[ "$(check_status)" == *"Next: make sync"* ]]
+check_report sync clean
 printf 'EXPORT\tplugins\texport\tNew plugin\n' >>"$scratch/rows"
+check_report export clean
 summary="$(check_status)"
 [[ "$summary" == *"Next: make export"* && "$summary" != *"make sync"* ]] || exit 1
 printf 'FAIL\twork\tnone\tMissing setting\n' >>"$scratch/rows"
+check_report resolve clean
 if summary="$(check_status)"; then exit 1; fi
 [[ "$summary" == *"[FAIL] work:"* && "$summary" != *"Next: make export"* ]] || exit 1
 
@@ -176,6 +190,7 @@ for state in unstaged staged untracked; do
             [[ "$output" != *"or export"* ]]
         done
     done
+    check_report git dirty
     cmp "$scratch/index" "$DOTFILES_DIR/.git/index"
     cmp "$scratch/expected" "$DOTFILES_DIR/tracked"
     [ ! -e "$scratch/applied" ] && [ ! -e "$DOTFILES_DIR/.git/FETCH_HEAD" ] || exit 1
