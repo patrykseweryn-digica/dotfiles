@@ -14,6 +14,8 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
+from cli_operations import Operation, execute
+
 
 def drive(root, runner, *steps, size=(24, 80), no_color=False):
     env = {
@@ -103,6 +105,10 @@ def check(root, runner):
     assert calls.read_text() == "status\n"
     drive(root, runner, install[0], (install[1][0], b"y"))
     assert calls.read_text() == "status\ninstall\n"
+    # Category selection must reach the same exporter through both runners.
+    drive(root, runner, (preview, b"jjjjjj\r"), (b"y Yes", b"y"))
+    assert calls.read_text().splitlines()[-1] == "export settings"
+    calls.write_text("status\ninstall\n")
 
     for answer in (b"n", b"y"):
         drive(
@@ -133,6 +139,16 @@ def check(root, runner):
     assert b"Single path:" in small and f"{runner} configure".encode() in small
 
 
+for action, argument, make_arg in (
+    ("status", "tools", "ARGS=tools"),
+    ("disable", "agents/mcp/exa", "path=agents/mcp/exa"),
+):
+    op = Operation(action, argument)
+    assert op.args("just") == [action, argument]
+    assert op.args("make") == [action, make_arg]
+assert Operation("export", "settings").args("make") == ["export-settings"]
+assert execute("/usr/bin/false", "just", Operation("status")).exit_code != 0
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     (root / "scripts").mkdir()
@@ -142,6 +158,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "scripts/cli.sh",
         "scripts/menu.sh",
         "scripts/menu.py",
+        "scripts/cli_operations.py",
         "scripts/groups.sh",
         "scripts/install-tree.py",
         "scripts/install_tree",
@@ -151,7 +168,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ("install.sh", "install"),
         ("scripts/doctor.sh", "status"),
         ("scripts/sync-local.sh", "sync"),
-        ("sync-agents.sh", "export"),
+        ("sync-agents.sh", '"$*"'),
     ):
         script = root / name
         script.write_text(f"#!/bin/sh\necho {action} >> calls\n")
