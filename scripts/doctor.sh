@@ -118,6 +118,29 @@ run_plan() {
     done <"$output"
     rm -f "$output"
 
+    # Choose once for both the terminal report and the interactive menu.
+    local next=none checkout=clean changes
+    if ! changes="$(checkout_changes "$DOTFILES_DIR" 2>/dev/null)"; then
+        checkout=unknown
+    elif [ -n "$changes" ]; then
+        checkout=dirty
+    fi
+    if [ "$blocked" = true ]; then
+        next=resolve
+    elif [ "$need_export" = true ] || [ "$need_update" = true ]; then
+        if [ "$checkout" != clean ]; then
+            next=git
+        elif [ "$need_export" = true ]; then
+            next="export"
+        else
+            next=sync
+        fi
+    elif [ "$actionable_skip" = true ]; then
+        next=review
+    elif [ "$warn_count" -gt 0 ] || [ "$fail_count" -gt 0 ]; then
+        next=inspect
+    fi
+
     local headline color
     if [ "$fail_count" -gt 0 ]; then
         headline="✗ Checks failed"
@@ -138,7 +161,12 @@ run_plan() {
         fi
         color="$COLOR_PASS"
     fi
-    printf '%s%s%s  ·  offline\n' "$color" "$headline" "$GROUPS_RESET"
+    local format="${DOTFILES_STATUS_FORMAT:-text}"
+    if [ "$format" = records ]; then
+        printf 'REPORT\t%s\t%s\t%s\t%s\n' "$next" "$checkout" "$SELECTION_MISSING" "$DOTFILES_SELECTION_VALUE"
+    else
+        printf '%s%s%s  ·  offline\n' "$color" "$headline" "$GROUPS_RESET"
+    fi
 
     for row in \
         ${fail_rows[@]+"${fail_rows[@]}"} \
@@ -147,9 +175,17 @@ run_plan() {
         ${update_rows[@]+"${update_rows[@]}"} \
         ${pass_rows[@]+"${pass_rows[@]}"} \
         ${skip_rows[@]+"${skip_rows[@]}"}; do
-        IFS=$'\t' read -r status category message <<<"$row"
-        print_row "$status" "$category" "$message"
+        if [ "$format" = records ]; then
+            printf '%s\n' "$row"
+        else
+            IFS=$'\t' read -r status category message <<<"$row"
+            print_row "$status" "$category" "$message"
+        fi
     done
+    if [ "$format" = records ]; then
+        [ "$fail_count" -eq 0 ]
+        return
+    fi
 
     printf '%d passed' "$pass_count"
     if [ "$fail_count" -gt 0 ]; then printf ' · %d failed' "$fail_count"; fi
@@ -158,24 +194,20 @@ run_plan() {
     if [ "$update_count" -gt 0 ]; then printf ' · to update: %d' "$update_count"; fi
     printf ' · %d skipped\n' "$skip_count"
 
-    if [ "$blocked" = true ]; then
-        echo "Next: resolve the failures above, then run $runner status$suffix."
-    elif [ "$need_export" = true ] || [ "$need_update" = true ]; then
-        local changes
-        if ! changes="$(checkout_changes "$DOTFILES_DIR" 2>/dev/null)"; then
+    case "$next" in
+    resolve) echo "Next: resolve the failures above, then run $runner status$suffix." ;;
+    git)
+        if [ "$checkout" = unknown ]; then
             echo "Next: git status  ·  Could not inspect the checkout."
-        elif [ -n "$changes" ]; then
-            echo "Next: $(checkout_hint)"
-        elif [ "$need_export" = true ]; then
-            echo "Next: $runner export  ·  Review local additions before syncing."
         else
-            echo "Next: $runner sync$suffix  ·  Pull and apply the repo configuration."
+            echo "Next: $(checkout_hint)"
         fi
-    elif [ "$actionable_skip" = true ]; then
-        echo "Review the skipped items above."
-    elif [ "$warn_count" -eq 0 ] && [ "$fail_count" -eq 0 ]; then
-        echo "No action needed."
-    fi
+        ;;
+    export) echo "Next: $runner export  ·  Review local additions before syncing." ;;
+    sync) echo "Next: $runner sync$suffix  ·  Pull and apply the repo configuration." ;;
+    review) echo "Review the skipped items above." ;;
+    none) echo "No action needed." ;;
+    esac
     if [ "$verbose" = false ]; then
         printf '%sDetails: %s %s%s\n' "$COLOR_SKIP" "$runner" "$details" "$GROUPS_RESET"
     fi
