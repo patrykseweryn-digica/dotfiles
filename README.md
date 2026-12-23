@@ -131,11 +131,27 @@ The new directory keeps `config-work` and `includes` local to the machine.
 
 ## Usage
 
-Use `just` or GNU Make as the public interface; both run the same scripts.
-Make does not require `just` and works without sudo. Run `just` or `make` with
-no arguments to choose a task. Use ↑/↓ to preview its effect, Enter to select,
-`?` for help and Esc to go back or quit. The menu asks before running any
-command except `status` and `groups`. Direct commands keep their own prompts.
+Run `just` or `make` to open the menu. Both run the same scripts. Make works
+without `just` or sudo.
+
+- **Sync**: check this machine against the local repo, save local changes
+  to the repo or apply repo changes to this machine.
+- **Setup**: choose components, upgrade installed versions or repair the machine.
+- **Repository**: run checks, rebuild the architecture map or review Git changes.
+
+Use ↑/↓ to preview a task and ←/→ to change its scope where shown. Type a
+component name on the first screen to search. Press `?` for the direct command.
+
+Enter runs the highlighted action. The menu adds no confirmation. Commands
+keep their own prompts, including the export diff review. The menu refreshes
+after each operation. Use Ctrl-R after changing files outside the menu.
+Esc clears the search, goes back or exits. Full command output stays in the
+terminal when you exit.
+
+The preview is offline. Sync and upgrade pull the repo and check again
+before applying changes. After an export, commit or stash your changes
+before syncing. The menu never does this for you.
+
 Run `just help` or `make help` to list commands and options. For help with
 one command, use `just install --help` or `make install ARGS=--help`.
 

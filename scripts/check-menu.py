@@ -90,29 +90,6 @@ def check(root, runner):
     original = "DOTFILES_SELECTION=apps\n"
     config.write_text(original)
     calls.write_text("")
-    preview = b"Compare with the local repo"
-    drive(
-        root,
-        runner,
-        (preview, b"\033[B"),
-        (b"explain skipped items", b"?"),
-        (b"New machine?", b"?"),
-        (b"explain skipped items", b"kk\r"),
-        (b"pre-commit checks", b"\033"),
-        (b"rebuild the architecture", b"j\r"),
-        no_color=True,
-    )
-    assert calls.read_text() == "status\n"
-    install = [(preview, b"jj\r"), (f"Run {runner} install?".encode(), b"\033")]
-    drive(root, runner, *install, (b"Select", b"q"))
-    assert calls.read_text() == "status\n"
-    drive(root, runner, install[0], (install[1][0], b"y"))
-    assert calls.read_text() == "status\ninstall\n"
-    # Category selection must reach the same exporter through both runners.
-    drive(root, runner, (preview, b"jjjjjj\r"), (b"y Yes", b"y"))
-    assert calls.read_text().splitlines()[-1] == "export settings"
-    calls.write_text("status\ninstall\n")
-
     for answer in (b"n", b"y"):
         drive(
             root,
@@ -122,49 +99,28 @@ def check(root, runner):
         )
         expected = original if answer == b"n" else "DOTFILES_SELECTION=apps,work\n"
         assert config.read_text() == expected
-        assert calls.read_text() == "status\ninstall\n"
-    # A directional picker must not invert the requested operation.
-    drive(
-        root,
-        runner,
-        (preview, b"kkk\r"),
-        (f"Run {runner} enable?".encode(), b"y"),
-        (b"Space Enable", b"\033OF \r"),
-    )
+        assert not calls.read_text()
+    # Direct pickers still allow only their own direction.
+    drive(root, [runner, "enable"], (b"Space Enable", b"\033OF \r"))
     assert config.read_text() == "DOTFILES_SELECTION=apps,work\n"
-    assert calls.read_text() == "status\ninstall\n"
-    drive(
-        root,
-        runner,
-        (preview, b"kk\r"),
-        (f"Run {runner} disable?".encode(), b"y"),
-        (b"Space Disable", b"\033OF \r"),
-    )
+    drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
     assert config.read_text() == original
     drive(root, [runner, "disable"], (b"Space Disable", b"\033OF \r"))
     assert config.read_text() == original
-    assert calls.read_text() == "status\ninstall\n"
+    assert not calls.read_text()
     small = drive(root, runner, size=(8, 40))
     assert b"Single path:" in small and f"{runner} configure".encode() in small
 
 
 def check_grouped(root, runner):
-    # Exercise the new menu with the real dispatcher and isolated recipe stubs.
-    start = [
-        sys.executable,
-        "-c",
-        (
-            "import sys; sys.path.insert(0, 'scripts'); "
-            "from task_menu import run_menu; sys.exit(run_menu(sys.argv[1], sys.argv[1]))"
-        ),
-        runner,
-    ]
     calls = root / "calls"
     calls.write_text("")
     (root / ".env").write_text("DOTFILES_SELECTION=apps\n")
     (root / "scripts/doctor.sh").write_text("""#!/bin/bash
 if [ "${DOTFILES_STATUS_FORMAT:-}" != records ]; then
     echo "status $*" >>calls
+elif grep -q -- '-apps/dev/vscode' .env; then
+    printf 'REPORT\\tnone\\tclean\\tfalse\\tapps,-apps/dev/vscode\\nPASS\\tsettings\\tOK\\n'
 elif [ -e exported ]; then
     printf 'REPORT\\tnone\\tdirty\\tfalse\\tapps\\nPASS\\tsettings\\tOK\\n'
 else
@@ -175,7 +131,7 @@ fi
     home = b"Choose a task"
     drive(
         root,
-        start,
+        runner,
         (home, b"exa"),
         (b"agents/mcp/exa", b"?"),
         (b"enable", b"?"),
@@ -187,7 +143,7 @@ fi
     assert not calls.read_text()
     drive(
         root,
-        start,
+        runner,
         (home, enter),
         (b"Local theme", b"\033[C"),
         (b"Settings and hooks", enter),
@@ -197,7 +153,7 @@ fi
     assert calls.read_text() == "status settings\n"
     drive(
         root,
-        start,
+        runner,
         (home, down + enter),
         (b"Choose components", up),
         (b"Save local changes to the repo before", enter + esc),
@@ -209,7 +165,7 @@ fi
     )
     drive(
         root,
-        start,
+        runner,
         (home, enter),
         (b"Local theme", down + b"\033[C"),
         (b"Settings and hooks", enter),
@@ -224,7 +180,7 @@ fi
     )
     drive(
         root,
-        start,
+        runner,
         (home, up + enter),
         (b"Run repository checks", enter),
         (b"test failed", down + enter),
@@ -234,15 +190,45 @@ fi
     assert calls.read_text().splitlines()[-2:] == ["test", "map"]
     drive(
         root,
-        start,
+        runner,
         (home, b"apps/dev/vscode?"),
         (b"disable", b"?" + enter),
-        (b"disable finished", esc),
+        (b"Disabled apps/dev/vscode.", b"?"),
+        (b"enable", b"?" + esc),
         (b"type a name", esc),
         (home, esc),
     )
     assert "-apps/dev/vscode" in (root / ".env").read_text()
     assert "install" not in calls.read_text()
+    # With a clean plan, Enter runs the selected installer once, without a second prompt.
+    (root / "scripts/doctor.sh").write_text(
+        "#!/bin/bash\nprintf 'REPORT\\tnone\\tclean\\tfalse\\tapps\\nPASS\\ttools\\tOK\\n'\n"
+    )
+    drive(
+        root,
+        runner,
+        (home, down + enter),
+        (b"Choose components", up),
+        (b"Install selected items", enter),
+        (b"install finished", esc),
+        (home, esc),
+    )
+    assert calls.read_text().splitlines().count("install") == 1
+    (root / "scripts/sync-local.sh").write_text('#!/bin/sh\necho "$*" >>calls\n')
+    drive(
+        root,
+        runner,
+        (home, enter),
+        (b"Matches local repo.", up + b"\033[C"),
+        (b"Settings and hooks", enter),
+        (b"sync finished", esc),
+        (home, down + enter),
+        (b"Choose components", down),
+        (b"check upstream", enter),
+        (b"upgrade finished", esc),
+        (home, esc),
+    )
+    assert calls.read_text().splitlines()[-2:] == ["sync settings", "upgrade"]
 
 
 def check_workflow():
