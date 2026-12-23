@@ -120,6 +120,7 @@ def check_grouped(root, runner):
     (root / "scripts/doctor.sh").write_text("""#!/bin/bash
 if [ "${DOTFILES_STATUS_FORMAT:-}" != records ]; then
     echo "status $*" >>calls
+    printf 'REPORT\\texport\\tclean\\tfalse\\tapps\\nEXPORT\\tsettings\\tLocal theme\\nEND\\t1\\n' >&"${DOTFILES_STATUS_FORMAT#menu:}"
 elif grep -q -- '-apps/dev/vscode' .env; then
     printf 'REPORT\\tnone\\tclean\\tfalse\\tapps,-apps/dev/vscode\\nPASS\\tsettings\\tOK\\n'
 elif [ -e exported ]; then
@@ -237,6 +238,63 @@ fi
     assert calls.read_text().splitlines()[-2:] == ["sync settings", "upgrade"]
 
 
+def check_status_refresh(root, runner):
+    # Use the real doctor and both dispatchers. Only the second read fails.
+    calls = root / "plan-calls"
+    calls.write_text("")
+    (root / "scripts/checkout.sh").write_text("checkout_changes() { :; }\n")
+    doctor = root / "scripts/doctor.sh"
+    doctor.unlink()
+    doctor.symlink_to(Path("scripts/doctor.sh").resolve())
+    plan = root / "scripts/state-plan.sh"
+    plan.write_text(r"""#!/bin/bash
+echo "$1" >>plan-calls
+if [ "$(wc -l <plan-calls)" -eq 2 ]; then
+    printf 'FAIL\twork\tnone\tWORK_EMAIL missing\n'
+fi
+printf 'PASS\ttools\tnone\tReady\nSKIP\tapps\tnone\tLinux only\n'
+""")
+    plan.chmod(0o700)
+    output = drive(
+        root,
+        runner,
+        (b"Choose a task", b"\r"),
+        (b"Esc Back", b"\r"),
+        # Repaint details after help: curses may skip unchanged count lines.
+        (b"status failed", b"?"),
+        (b"Close help", b"?"),
+        (b"1 skipped", b"\033"),
+        (b"Choose a task", b"\033"),
+    )
+    assert calls.read_text().splitlines() == ["all", "all"], calls.read_text()
+    terminal, menu = re.sub(rb"\033\[[0-9;]*m", b"", output).split(b"status failed", 1)
+    assert b"[FAIL] work: WORK_EMAIL missing" in terminal
+    assert b"[PASS]" not in terminal and b"[SKIP]" not in terminal
+    assert b"WORK_EMAIL missing" in menu and b"Matches local repo" not in menu
+    assert b"1 passed" in menu and b"1 skipped" in menu
+    assert b"REPORT\t" not in output
+
+    # Moving to settings, Enter and Ctrl-R each get one fresh settings plan.
+    # Returning home must not reuse the original whole-machine preview.
+    drive(
+        root,
+        runner,
+        (b"Choose a task", b"\r"),
+        (b"Esc Back", b"\033[C"),
+        (b"Settings and hooks", b"\r"),
+        (b"status finished", b"\x12"),
+        (b"Checking local state", b"\033"),
+        (b"Choose a task", b"\033"),
+    )
+    assert calls.read_text().splitlines()[2:] == [
+        "all",
+        "settings",
+        "settings",
+        "settings",
+        "all",
+    ]
+
+
 def check_first_setup():
     addition = Check("EXPORT", "settings", "Local theme")
     pending = Report("export", "clean", True, "", (addition,))
@@ -256,11 +314,33 @@ def check_first_setup():
     assert items[2].operation is None and hint != LABELS["install"]
 
 
+def check_missing_report():
+    session = Workflow("just", "just")
+    status = Operation("status", "settings")
+    for data in (
+        b"",
+        b"REPORT\tnone\tclean\tfalse\t\n",
+        b"REPORT\tnone\tclean\tfalse\t\nEND\t1\n",
+    ):
+        session.reports["settings"] = Report("none", "clean", False, "", ())
+
+        def incomplete(_executable, _runner, operation, *, report_fd, payload=data):
+            os.write(report_fd, payload)
+            return Result(operation, 0)
+
+        with (
+            patch("cli_workflow.execute", incomplete),
+            patch("cli_workflow.inspect_machine") as inspect,
+        ):
+            assert session.perform(status).error
+            assert session.report("settings") is None
+            inspect.assert_not_called()
+
+
 def check_workflow():
     addition = Check("EXPORT", "settings", "Local theme")
     pending = Report("export", "clean", False, "", (addition,))
     dirty = Report("none", "dirty", False, "", ())
-    ready = Report("sync", "clean", False, "", ())
     export = Operation("export", "settings")
     sync = Operation("sync")
     session = Workflow("just", "just")
@@ -280,11 +360,20 @@ def check_workflow():
         assert session.perform(sync).error
         assert session.perform(export).error
         assert run.call_count == 1
+
         # Refresh after the user handles Git outside the menu.
-        inspect.return_value = ready
-        run.return_value = Result(Operation("status"), 0)
+        def refreshed(_executable, _runner, operation, *, report_fd):
+            os.write(
+                report_fd,
+                b"REPORT\tsync\tclean\tfalse\t\nUPDATE\ttools\tMissing\nEND\t1\n",
+            )
+            return Result(operation, 0)
+
+        run.side_effect = refreshed
         session.perform(Operation("status"))
         assert suggestion(session.report()) == "sync"
+        assert "settings" not in session.reports
+        run.side_effect = None
         run.return_value = Result(sync, 1)
         assert session.perform(sync).exit_code == 1
         inspect.return_value = None
@@ -293,6 +382,7 @@ def check_workflow():
 
 
 check_first_setup()
+check_missing_report()
 check_workflow()
 for action, argument, make_arg in (
     ("status", "tools", "ARGS=tools"),
@@ -337,3 +427,6 @@ with tempfile.TemporaryDirectory() as tmp:
     for runner in ("just", "make"):
         check_grouped(root, runner)
         print(f"{runner} grouped menu passed")
+    for runner in ("just", "make"):
+        check_status_refresh(root, runner)
+        print(f"{runner} status refresh passed")
