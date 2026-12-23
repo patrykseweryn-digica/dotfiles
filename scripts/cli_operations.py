@@ -1,5 +1,6 @@
 """Run public recipes with the caller's terminal, not through a shell."""
 
+import os
 import shlex
 import subprocess
 from dataclasses import dataclass
@@ -31,10 +32,19 @@ class Result:
     error: str = ""
 
 
-def execute(executable: str, runner: str, operation: Operation) -> Result:
+def execute(
+    executable: str, runner: str, operation: Operation, *, report_fd: int | None = None
+) -> Result:
     # Inherit all three streams: installers and export own their native prompts.
     try:
-        child = subprocess.run([executable, *operation.args(runner)], check=False)
+        child = subprocess.run(
+            [executable, *operation.args(runner)],
+            check=False,
+            env=None
+            if report_fd is None
+            else {**os.environ, "DOTFILES_STATUS_FORMAT": f"menu:{report_fd}"},
+            pass_fds=() if report_fd is None else (report_fd,),
+        )
     except KeyboardInterrupt:
         return Result(operation, 130, "Interrupted")
     except OSError as error:

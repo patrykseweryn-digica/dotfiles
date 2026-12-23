@@ -102,17 +102,13 @@ run_plan() {
             ;;
         PASS)
             pass_count=$((pass_count + 1))
-            if [ "$verbose" = true ]; then pass_rows+=("$row"); fi
+            pass_rows+=("$row")
             ;;
         SKIP)
             skip_count=$((skip_count + 1))
             # Keep actionable skips visible even in the short report.
-            if [[ "$message" == *[Rr]un:* ]]; then
-                actionable_skip=true
-                skip_rows+=("$row")
-            elif [ "$verbose" = true ]; then
-                skip_rows+=("$row")
-            fi
+            if [[ "$message" == *[Rr]un:* ]]; then actionable_skip=true; fi
+            skip_rows+=("$row")
             ;;
         esac
     done <"$output"
@@ -161,10 +157,18 @@ run_plan() {
         fi
         color="$COLOR_PASS"
     fi
-    local format="${DOTFILES_STATUS_FORMAT:-text}"
+    # A menu status run keeps stdout for people and sends the same plan to
+    # the session through an inherited descriptor. No user-supplied paths.
+    local format="${DOTFILES_STATUS_FORMAT:-text}" records_fd=""
     if [ "$format" = records ]; then
-        printf 'REPORT\t%s\t%s\t%s\t%s\n' "$next" "$checkout" "$SELECTION_MISSING" "$DOTFILES_SELECTION_VALUE"
-    else
+        records_fd=1
+    elif [[ "$format" =~ ^menu:([3-9]|[1-9][0-9]+)$ ]]; then
+        records_fd="${BASH_REMATCH[1]}"
+    fi
+    if [ -n "$records_fd" ]; then
+        printf 'REPORT\t%s\t%s\t%s\t%s\n' "$next" "$checkout" "$SELECTION_MISSING" "$DOTFILES_SELECTION_VALUE" >&"$records_fd" || return 1
+    fi
+    if [ "$format" != records ]; then
         printf '%s%s%s  ·  offline\n' "$color" "$headline" "$GROUPS_RESET"
     fi
 
@@ -175,12 +179,16 @@ run_plan() {
         ${update_rows[@]+"${update_rows[@]}"} \
         ${pass_rows[@]+"${pass_rows[@]}"} \
         ${skip_rows[@]+"${skip_rows[@]}"}; do
-        if [ "$format" = records ]; then
-            printf '%s\n' "$row"
-        else
-            IFS=$'\t' read -r status category message <<<"$row"
-            print_row "$status" "$category" "$message"
+        if [ -n "$records_fd" ]; then
+            printf '%s\n' "$row" >&"$records_fd" || return 1
         fi
+        [ "$format" != records ] || continue
+        IFS=$'\t' read -r status category message <<<"$row"
+        if [ "$verbose" = false ]; then
+            [ "$status" != PASS ] || continue
+            if [[ "$status" = SKIP && "$message" != *[Rr]un:* ]]; then continue; fi
+        fi
+        print_row "$status" "$category" "$message"
     done
     if [ "$format" = records ]; then
         [ "$fail_count" -eq 0 ]
@@ -210,6 +218,10 @@ run_plan() {
     esac
     if [ "$verbose" = false ]; then
         printf '%sDetails: %s %s%s\n' "$COLOR_SKIP" "$runner" "$details" "$GROUPS_RESET"
+    fi
+    if [ -n "$records_fd" ]; then
+        # A partial report must not look like a successful empty check.
+        printf 'END\t%d\n' "$((pass_count + fail_count + warn_count + export_count + update_count + skip_count))" >&"$records_fd" || return 1
     fi
     [ "$fail_count" -eq 0 ]
 }

@@ -36,17 +36,33 @@ def inspect_machine(scope: str = "") -> Report | None:
         errors="replace",
         check=False,
     )
-    header, _, body = process.stdout.partition("\n")
+    return parse_report(process.stdout, process.returncode)
+
+
+def parse_report(
+    text: str, exit_code: int, *, runner: str | None = None
+) -> Report | None:
+    header, _, body = text.partition("\n")
     fields = header.split("\t")
     if len(fields) != 5 or fields[0] != "REPORT":
         return None
     _, next_step, checkout, first, selection = fields
+    if not text.endswith("\n"):
+        return None
+    rows = body.splitlines()
+    if runner is not None:
+        footer = rows.pop() if rows else ""
+        if footer != f"END\t{len(rows)}":
+            return None
     checks = []
-    for line in body.splitlines():
+    for line in rows:
         parts = line.split("\t", 2)
-        if len(parts) != 3:
+        if len(parts) != 3 or not all(parts):
             return None
         checks.append(Check(*parts))
-    if process.returncode != int(any(row.status == "FAIL" for row in checks)):
+    # Make maps the doctor's exit 1 to 2. A failed check is still a report.
+    failed = any(row.status == "FAIL" for row in checks)
+    failure_code = 2 if runner == "make" else 1
+    if exit_code != (failure_code if failed else 0):
         return None
     return Report(next_step, checkout, first == "true", selection, tuple(checks))

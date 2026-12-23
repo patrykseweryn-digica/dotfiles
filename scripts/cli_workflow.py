@@ -1,7 +1,9 @@
 """One menu session. A preview is never permission to apply a stale plan."""
 
+from tempfile import TemporaryFile
+
 from cli_operations import Operation, Result, execute
-from machine_status import Report, inspect_machine
+from machine_status import Report, inspect_machine, parse_report
 
 GIT_HINT = (
     "Review git status. Commit or stash local changes before syncing or exporting."
@@ -47,7 +49,32 @@ class Workflow:
             self.reports[scope] = inspect_machine(scope)
         return self.reports[scope]
 
+    def _status(self, operation: Operation) -> Result:
+        # Keep the terminal attached to the recipe. A pipe could fill up while
+        # waiting for the runner, so use an anonymous file for the report.
+        self.reports.clear()
+        scope = operation.argument
+        self.reports[scope] = None
+        try:
+            with TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as data:
+                result = execute(
+                    self.executable, self.runner, operation, report_fd=data.fileno()
+                )
+                data.seek(0)
+                self.reports[scope] = parse_report(
+                    data.read(), result.exit_code, runner=self.runner
+                )
+        except OSError as error:
+            return Result(operation, 1, str(error))
+        if self.reports[scope] is None and not result.exit_code:
+            return Result(
+                operation, 1, "Status report unavailable. Press Ctrl-R to refresh."
+            )
+        return result
+
     def perform(self, operation: Operation) -> Result:
+        if operation.name == "status":
+            return self._status(operation)
         scope = (
             operation.argument
             if operation.name in ("sync", "upgrade", "export")
