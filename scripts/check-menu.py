@@ -13,8 +13,11 @@ import termios
 import time
 from contextlib import suppress
 from pathlib import Path
+from unittest.mock import patch
 
-from cli_operations import Operation, execute
+from cli_operations import Operation, Result, execute
+from cli_workflow import Workflow, suggestion
+from machine_status import Check, Report
 
 
 def drive(root, runner, *steps, size=(24, 80), no_color=False):
@@ -139,6 +142,40 @@ def check(root, runner):
     assert b"Single path:" in small and f"{runner} configure".encode() in small
 
 
+def check_workflow():
+    addition = Check("EXPORT", "settings", "Local theme")
+    pending = Report("export", "clean", False, "", (addition,))
+    dirty = Report("none", "dirty", False, "", ())
+    ready = Report("sync", "clean", False, "", ())
+    export = Operation("export", "settings")
+    sync = Operation("sync")
+    session = Workflow("just", "just")
+    with patch("cli_workflow.inspect_machine") as inspect, patch("cli_workflow.execute") as run:
+        inspect.return_value = pending
+        assert suggestion(session.report()) == "export"
+        assert session.perform(sync).error
+        run.assert_not_called()
+        run.return_value = Result(export, 0)
+        assert session.perform(export).exit_code == 0
+        run.assert_called_once_with("just", "just", export)
+        inspect.return_value = dirty
+        assert suggestion(session.report()) == "git"
+        assert session.perform(sync).error
+        assert session.perform(export).error
+        assert run.call_count == 1
+        # Refresh after the user handles Git outside the menu.
+        inspect.return_value = ready
+        run.return_value = Result(Operation("status"), 0)
+        session.perform(Operation("status"))
+        assert suggestion(session.report()) == "sync"
+        run.return_value = Result(sync, 1)
+        assert session.perform(sync).exit_code == 1
+        inspect.return_value = None
+        assert session.report() is None and session.perform(sync).error
+        assert run.call_count == 3
+
+
+check_workflow()
 for action, argument, make_arg in (
     ("status", "tools", "ARGS=tools"),
     ("disable", "agents/mcp/exa", "path=agents/mcp/exa"),
