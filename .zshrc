@@ -247,4 +247,4 @@ esac
 export PATH="$PATH:$HOME/.grok/bin"
 
 # kimi-code
-export PATH="/Users/patrykseweryn/.kimi-code/bin:$PATH"
+export PATH="$HOME/.kimi-code/bin:$PATH"
