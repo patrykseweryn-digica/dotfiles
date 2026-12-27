@@ -245,3 +245,6 @@ esac
 
 # Grok's binary directory.
 export PATH="$PATH:$HOME/.grok/bin"
+
+# kimi-code
+export PATH="/Users/patrykseweryn/.kimi-code/bin:$PATH"
