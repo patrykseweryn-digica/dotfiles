@@ -34,6 +34,10 @@
 - Use the `browse` MCP for browsing, logged-in sites and tasks done for me,
   because it drives my real browser with my sessions. Use Chrome DevTools only
   to debug or profile a page, even if a hook prefers it.
+- In Pi, use TypeSafe Jev (`typesafe/jev-latest`) via `codemode` to classify
+  batches of text or images when the same question needs judgment for each
+  item. Use local code for exact rules. Jev calls are billed and send data
+  off-device. Send only the fields needed, never secrets or private data.
 - Follow the repository's tooling. If it has none, use `uv`, `ruff` and
   `pyright` for Python, `eslint` and `prettier` for JS/TS, and pre-commit
   hooks. Start a new Python project with `new-project <name>`.
