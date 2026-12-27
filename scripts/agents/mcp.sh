@@ -111,7 +111,7 @@ collect_pi_mcp() {
     jq -c '
         (.mcpServers // {})
         | to_entries[]
-        | select(.value.disabled != true)
+        | select(.key != "jev" and .value.disabled != true)
         | .key as $name
         | .value
         | if .url then
@@ -284,7 +284,10 @@ build_mcp_candidate() {
         return 1
     fi
 
-    mcp_rows_to_inventory "$rows" >"$candidate"
+    # Pi may be the only source of a pull. Its native Jev is not an MCP server.
+    mcp_rows_to_inventory "$rows" | jq -S --slurpfile managed "$MCP_SERVERS" '
+        if $managed[0].jev then .jev = $managed[0].jev else . end
+    ' >"$candidate"
     if [ "$preserve_managed" = true ]; then
         merged="$(mktemp)"
         jq -S --slurpfile wanted "$MCP_SERVERS" '
@@ -350,8 +353,39 @@ mcp_config_rows() {
     ! runtime_active pi || printf 'pi|%s\n' "$PI_MCP_CONFIG"
 }
 
+# Jev is native in Pi. Grok and Kimi only receive Jev, not the shared set.
+jev_mcp() {
+    local action="$1" python runtime
+    local -a targets=()
+    jq -e 'has("jev")' "$MCP_SERVERS" >/dev/null || return 0
+    for runtime in codex claude grok kimi; do
+        if runtime_active "$runtime"; then targets+=("$runtime"); fi
+    done
+    [ "${#targets[@]}" -gt 0 ] || return 0
+    local script="$DOTFILES_DIR/scripts/jev/sync.py"
+    if [ "$action" = install ]; then
+        uv run --quiet --no-project --script "$script" install "$MCP_SERVERS" "${targets[@]}"
+    else
+        python="$(codex_check_python)" || return 1
+        "$python" -IB "$script" "$action" "$MCP_SERVERS" "${targets[@]}"
+    fi
+}
+
+mcp_matches() {
+    local runtime="$1" wanted="$2" actual="$3"
+    if [ "$runtime" = pi ]; then
+        jq -S 'del(.jev)' "$wanted" | cmp -s - "$actual"
+    else
+        cmp -s "$wanted" "$actual"
+    fi
+}
+
 cmd_mcp_check() {
     local rows wanted actual runtime config classified failed=false
+    if ! jev_mcp check; then
+        echo "[ERROR] Jev runtime or Grok/Kimi MCP config needs attention" >&2
+        failed=true
+    fi
     while IFS='|' read -r runtime config; do
         if [ ! -f "$config" ]; then
             echo "[ERROR] ${runtime} MCP config missing: $config" >&2
@@ -373,7 +407,8 @@ cmd_mcp_check() {
     }
     normalize_mcp_inventory "$MCP_SERVERS" >"$wanted"
 
-    for runtime in $AGENT_RUNTIMES; do
+    for runtime in codex claude pi; do
+        runtime_active "$runtime" || continue
         # The native Pi file also contains machine-local servers such as browse.
         if [ "$runtime" = pi ]; then
             classified="$(mktemp)"
@@ -395,7 +430,7 @@ cmd_mcp_check() {
             ' "$actual" >"${actual}.managed"
             mv "${actual}.managed" "$actual"
         fi
-        if cmp -s "$wanted" "$actual"; then
+        if mcp_matches "$runtime" "$wanted" "$actual"; then
             log_info "${runtime} MCP state matches shared inventory"
         else
             echo "[ERROR] ${runtime} MCP drift detected" >&2
@@ -435,7 +470,7 @@ render_pi_mcp_config() {
     jq -S --slurpfile mcp "$MCP_SERVERS" --arg retired "$RETIRED_MCP_SERVER" \
         --arg telegram_session "$telegram_session" '
         (. // {})
-        | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
+        | .mcpServers = reduce ($mcp[0] | del(.jev) | to_entries[]) as $entry (
             ((.mcpServers // {}) | del(.[$retired]));
             .[$entry.key] as $live
             | .[$entry.key] = (
@@ -487,7 +522,7 @@ sync_claude_mcp_permissions() {
 
     jq -S --slurpfile mcp "$MCP_SERVERS" --argjson disabled "$(excluded_agent_json mcp)" '
         ($disabled | map("mcp__" + . + "__*")) as $keep |
-        ($mcp[0] | keys | map("mcp__" + . + "__*")) as $wanted
+        ($mcp[0] | del(.jev) | keys | map("mcp__" + . + "__*")) as $wanted
         | .permissions.allow = (
             (.permissions.allow // [])
             | map(select(
@@ -568,6 +603,7 @@ sync_claude_mcp_config() {
 
 cmd_push_mcp() {
     log_skipped_agent_elements mcp
+    jev_mcp install || return 1
     if runtime_active codex; then
         sync_codex_mcp_config || return 1
     fi
@@ -582,11 +618,27 @@ cmd_push_mcp() {
 
 # Plan the MCP servers of each active runtime against the inventory.
 cmd_mcp_plan() {
+    local warning jev_status=0
+    warning="$(jev_mcp plan)" || jev_status=$?
+    plan_mcp_inventory "$jev_status" || return 1
+    if [ -n "$warning" ]; then
+        emit_state_plan WARN mcp none "$warning"
+    fi
+}
+
+plan_mcp_inventory() {
     local claude_json="" pi_json=""
     local rows filtered wanted conflicts actual runtime names
     local missing_configs="" filter_err non_portable mcp_err drifted=""
-    local retired_runtimes
-    local status=PASS
+    local retired_runtimes status=PASS
+    case "$1" in
+    0) ;;
+    2) drifted="Jev runtime or Grok/Kimi config" ;;
+    *)
+        emit_state_plan FAIL mcp none "Cannot check Jev runtime or Grok/Kimi config"
+        return 0
+        ;;
+    esac
     if runtime_active claude &&
         ! claude_json="$(read_json_config "$CLAUDE_USER_CONFIG")" &&
         { [ -e "$CLAUDE_USER_CONFIG" ] || [ -L "$CLAUDE_USER_CONFIG" ]; }; then
@@ -677,10 +729,14 @@ cmd_mcp_plan() {
     }
     [ -z "$names" ] || status=EXPORT
 
-    for runtime in $AGENT_RUNTIMES; do
+    if [ -n "$drifted" ]; then
+        status="$(merge_plan_status "$status" UPDATE)"
+    fi
+    for runtime in codex claude pi; do
+        runtime_active "$runtime" || continue
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"
-        if ! cmp -s "$wanted" "$actual" ||
+        if ! mcp_matches "$runtime" "$wanted" "$actual" ||
             { [ "$runtime" = pi ] && pi_telegram_defaults_needed "$PI_MCP_CONFIG" <<<"$pi_json"; }; then
             status="$(merge_plan_status "$status" UPDATE)"
             drifted="${drifted:+${drifted}$'\n'}${runtime}"

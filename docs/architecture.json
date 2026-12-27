@@ -696,7 +696,9 @@
         "shared_skill_consumers": [
           "Codex",
           "Claude Code",
-          "Pi"
+          "Pi",
+          "Grok",
+          "Kimi"
         ],
         "skills_by_source": {
           "GoogleChrome/modern-web-guidance": 1,
@@ -728,6 +730,7 @@
           "exa",
           "excalidraw",
           "garmin",
+          "jev",
           "logfire",
           "obsidian",
           "openaiDeveloperDocs",

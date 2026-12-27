@@ -80,15 +80,15 @@ report skipped elements with `<path>` and their reason.
   Status reports a skipped element node that no other `SKIP` row names as
   `SKIP dependencies` (or `conditions`), for example
   `VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode`.
-- `harnesses`: `agents/harness/{claude-code,codex,pi}` gate the shared
+- `harnesses`: `agents/harness/{claude-code,codex,pi,grok-build,kimi-code}` gate the shared
   steps of `sync-agents.sh` (`AGENT_RUNTIME_TABLE`). Excluding a harness
   skips its MCP config, plugin steps, and skill and docs directories
   (`~/.claude/skills`, `~/.pi/agent/skills`); its `agents/config/*` node
   and its plugin marketplace skip with `requires agents/harness/<name>`.
   Without Codex, apply creates nothing under `$CODEX_HOME` and never calls
   the Codex CLI. `~/.agents/skills` belongs to `agents/skills` and stays.
-  Codex, Cursor CLI and Grok Build read it directly; Cursor CLI and Grok
-  Build have no other shared step. Status reports each skipped runtime in
+  Codex, Cursor CLI and Grok Build read it directly. Cursor CLI has no
+  other shared step. Status reports each skipped runtime in
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
   selected`: `mcp` for every harness, `skills` for Claude and Pi, and
   `plugins` for Codex and Claude.
@@ -126,6 +126,10 @@ report skipped elements with `<path>` and their reason.
   (`agents/mcp/<server>`) by path for each active harness of Claude,
   Codex, and Pi. `install-tree.py agents` writes the selected copies of the
   inventories.
+- For `agents/mcp/jev`, run `bash scripts/check-install-tree.sh`. Its temporary
+  home checks Claude, Codex, Grok and Kimi, skips Pi's native classifier,
+  and checks that Claude has no blanket Jev grant. The SDK tests use a mock
+  transport. Do not send live requests to verify sync.
 - After disabling Exa, apply another MCP change. Check that Codex, Claude
   and Pi keep Exa and status reports no drift for it. Repeat with a skill
   when replacing the shared directory. Only explicit removal should delete it.

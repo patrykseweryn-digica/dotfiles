@@ -34,6 +34,14 @@
     "command": "uvx",
     "type": "stdio"
   },
+  "jev": {
+    "args": [
+      "-c",
+      "exec \"$HOME/.local/share/jev-mcp/.venv/bin/python\" -IB \"$HOME/.local/share/jev-mcp/server.py\""
+    ],
+    "command": "sh",
+    "type": "stdio"
+  },
   "logfire": {
     "type": "http",
     "url": "https://logfire-us.pydantic.dev/mcp"

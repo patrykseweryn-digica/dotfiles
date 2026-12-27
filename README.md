@@ -386,6 +386,54 @@ pinned versions without rewriting the inventory.
   changelog, `smartCompact`, and Fast Mode preference stay local. Global
   preferences in `.agents/AGENTS.md` link to `~/.pi/agent/AGENTS.md`.
 
+### Jev classification over MCP
+
+Select `agents/mcp/jev` and the harnesses you use under `agents/harness`:
+`claude-code`, `codex`, `grok-build`, or `kimi-code`. Run `just sync`.
+Grok and Kimi get only this server. Install Kimi Code separately. Pi uses
+its native classifier and its own credentials. Sync does not add a blanket
+Claude permission for Jev.
+
+Create a separate [TypeSafe key](https://console.typesafe.ai/keys) per
+machine. Never put it in Git, agent settings, or a command argument.
+
+- macOS: in Keychain Access, create a password in the login keychain.
+  Set the item name to `jev-mcp`, account to `typesafe`, and password to the key.
+- Linux: create `~/.config/jev-mcp/` with mode `700`. Save the key alone in
+  `api-key`, a regular file owned by you with mode `600`.
+
+If the key is missing, `just status` and `just sync` warn you without
+blocking sync. They check the Keychain entry or Linux file metadata,
+not the key itself. Run `just status mcp` to check again.
+
+Restart the clients and look for `jev_classify`. Each call sends the state,
+questions and any images to TypeSafe and can cost money. Review the inputs
+before approving. The server cannot tell which data is private.
+
+Example arguments for one request:
+
+```json
+{
+  "state": {"listing": "899 PLN per month"},
+  "questions": {
+    "monthly": {"type": "bool", "instructions": "Is the price monthly?"},
+    "price": {
+      "type": "choice", "instructions": "What does this price cover?",
+      "criteria": {"full": "total price", "rate": "one installment"}
+    }
+  }
+}
+```
+
+For `score`, pass an ordered list of labels in `criteria`, lowest first.
+Optional `images` take `mimeType` (`image/png` or `image/jpeg`) and base64
+`data`, not paths or URLs. Answers use the question IDs. The server also
+returns the model and token counts.
+
+Sync installs the server under `~/.local/share/jev-mcp`. To update its SDKs,
+edit `scripts/jev/requirements.in` and run the command at the top of
+`scripts/jev/requirements.txt` to refresh the pinned versions and hashes.
+
 ### Optional integrations
 
 <details>

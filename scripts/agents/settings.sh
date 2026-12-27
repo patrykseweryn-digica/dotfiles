@@ -102,7 +102,7 @@ render_claude_settings() {
             (. // {} | with_entries(select(.key as $k | $keys | index($k))));
         ($off[0].mcp // [] | map("mcp__" + . + "__*")) as $keep |
         ($live[0].permissions.allow // [] | map(select(. as $p | $keep | index($p)))) as $local |
-        ($mcp[0] // {} | keys | map("mcp__" + . + "__*")) as $mcp_permissions |
+        ($mcp[0] // {} | del(.jev) | keys | map("mcp__" + . + "__*")) as $mcp_permissions |
         .permissions.allow = ((.permissions.allow // []) as $allow |
             $allow + (($local + $mcp_permissions) - $allow)) |
         .enabledPlugins = ($m[0].plugins | to_entries |

@@ -379,6 +379,10 @@ tools = ["Cursor CLI"]
 label = "Grok Build"
 tools = ["Grok Build"]
 
+["agents/harness/kimi-code"]
+label = "Kimi Code (MCP only)"
+files = ["scripts/jev/sync.py"]
+
 ["agents/tools"]
 label = "Agent tools"
 

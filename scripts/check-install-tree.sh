@@ -164,6 +164,55 @@ PYTHON
     [ "$(install_codex agents/config/codex)" = $'1\n0' ]
     [ "$(install_codex agents/mcp)" = $'0\n1' ]
 )
+# Jev shares a local runtime but not a credential or blanket tool approval.
+(
+    export HOME="$scratch/jev" DOTFILES_SCOPE=mcp
+    unset GROK_HOME KIMI_CODE_HOME CODEX_HOME PI_CODING_AGENT_DIR
+    sync="$DOTFILES_DIR/sync-agents.sh"
+    mkdir -p "$HOME/.grok" "$HOME/.kimi-code"
+    printf 'model = "local"\n[mcp_servers.extra]\ncommand = "other"\n' >"$HOME/.grok/config.toml"
+    echo '{"mcpServers":{"extra":{"command":"other"}}}' >"$HOME/.kimi-code/mcp.json"
+    echo 'DOTFILES_SELECTION=agents/harness,agents/mcp/jev' >"$DOTFILES_ENV_FILE"
+    bash "$sync" --quiet push-mcp
+    plan="$(bash "$sync" --quiet state-plan)"
+    [[ "$plan" == PASS* ]]
+    if [ "$(uname -s)" = Linux ]; then
+        [[ "$plan" == *$'WARN\tmcp\tnone\tJev:'* ]]
+        mkdir -p "$HOME/.config/jev-mcp"
+        printf 'offline-test-key' >"$HOME/.config/jev-mcp/api-key"
+        chmod 600 "$HOME/.config/jev-mcp/api-key"
+        plan="$(bash "$sync" --quiet state-plan)"
+        [[ "$plan" != *"Jev:"* && "$plan" != *offline-test-key* ]]
+        rm "$HOME/.config/jev-mcp/api-key"
+    fi
+    grep -q '^\[mcp_servers.jev\]' "$HOME/.codex/config.toml"
+    grep -q '^\[mcp_servers.jev\]' "$HOME/.grok/config.toml"
+    grep -q 'command = "other"' "$HOME/.grok/config.toml"
+    jq -e '.mcpServers.jev.command == "sh"' "$HOME/.claude.json" >/dev/null
+    jq -e '.mcpServers | keys == ["extra","jev"]' "$HOME/.kimi-code/mcp.json" >/dev/null
+    jq -e 'all(.permissions.allow[]; contains("jev") | not)' "$HOME/.claude/settings.json" >/dev/null
+    jq -e '.mcpServers | has("jev") | not' "$HOME/.pi/agent/mcp.json" >/dev/null
+    "$HOME/.local/share/jev-mcp/.venv/bin/python" -B "$DOTFILES_DIR/scripts/jev/test_server.py"
+    printf '{bad' >"$HOME/.kimi-code/mcp.json"
+    [[ "$(bash "$sync" --quiet state-plan 2>/dev/null)" == FAIL* ]]
+    if bash "$sync" --quiet push-mcp 2>/dev/null; then exit 1; fi
+    [ "$(cat "$HOME/.kimi-code/mcp.json")" = '{bad' ]
+    echo '{}' >"$HOME/.kimi-code/mcp.json"
+    [[ "$(bash "$sync" --quiet state-plan)" == UPDATE* ]]
+    echo 'DOTFILES_SELECTION=agents/harness,agents/mcp/jev,-agents/harness/kimi-code' >"$DOTFILES_ENV_FILE"
+    bash "$sync" --quiet push-mcp
+    [ "$(cat "$HOME/.kimi-code/mcp.json")" = '{}' ]
+    [[ "$(bash "$sync" --quiet state-plan)" == PASS* ]]
+    echo 'DOTFILES_SELECTION=agents/harness,agents/mcp,-agents/mcp/jev' >"$DOTFILES_ENV_FILE"
+    echo '# intentionally offline' >"$HOME/.grok/config.toml"
+    bash "$sync" --quiet push-mcp
+    [ "$(cat "$HOME/.grok/config.toml")" = '# intentionally offline' ]
+    plan="$(bash "$sync" --quiet state-plan)"
+    [[ "$plan" == PASS* && "$plan" != *"Jev:"* ]]
+    echo 'DOTFILES_SELECTION=agents/harness/pi,agents/mcp/jev' >"$DOTFILES_ENV_FILE"
+    plan="$(bash "$sync" --quiet state-plan)"
+    [[ "$plan" == PASS* && "$plan" != *"Jev:"* ]]
+)
 # Disabling one server must survive a rewrite for a different server.
 for runner in just make; do
     (

@@ -61,7 +61,9 @@ source "${DOTFILES_DIR}/scripts/managed-links.sh"
 # shellcheck disable=SC2034
 AGENT_RUNTIME_TABLE='codex Codex agents/harness/codex
 claude Claude agents/harness/claude-code
-pi Pi agents/harness/pi'
+pi Pi agents/harness/pi
+grok Grok agents/harness/grok-build
+kimi Kimi agents/harness/kimi-code'
 trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"}; paths_cleanup_shared_cache' EXIT
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -218,10 +220,10 @@ cmd_state_plan() {
     # others. The shared skill store needs no harness.
     if [ "$scope" = all ] || [ "$scope" = mcp ]; then
         if [ "$want_mcp" = true ]; then
-            if runtime_active codex || runtime_active claude || runtime_active pi; then
+            if [ -n "$AGENT_RUNTIMES" ]; then
                 cmd_mcp_plan || return 1
             fi
-            skipped_runtime_rows mcp MCP codex claude pi
+            skipped_runtime_rows mcp MCP codex claude pi grok kimi
             skipped_agent_elements mcp mcp
         else
             path_skip_row mcp "MCP" agents/mcp
