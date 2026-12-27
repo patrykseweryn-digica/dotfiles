@@ -128,6 +128,7 @@ fi
 zstyle ':completion:*' menu no
 zstyle ':completion:*:descriptions' format '[%d]'
 zstyle ':fzf-tab:*' switch-group '<' '>'
+zstyle ':fzf-tab:*' query-string prefix
 
 # SSH host completion from ~/.ssh/config
 if [[ -r "$HOME/.ssh/config" ]]; then
