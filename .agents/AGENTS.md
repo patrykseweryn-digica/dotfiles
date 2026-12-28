@@ -45,6 +45,9 @@
 ## Writing
 
 - Never use the em dash (U+2014), also in commits, PRs and code.
+- Anything I must review or decide on takes me under 1 minute to read, also a
+  page, file or prototype. Show a picture first, for example with
+  `/draw-diagram`, because I skip walls of text.
 - After editing docs, READMEs or skills, apply `/emil-unslop-writing`. For
   rules that steer agents, also apply `/emil-writing-skills`.
 - For a new skill, follow `~/.agents/skills/skill-create/SKILL.md`. To change
