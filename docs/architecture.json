@@ -235,6 +235,10 @@
     },
     {
       "from": "scripts/sync-local.sh",
+      "to": "scripts/agents/export-publish.sh"
+    },
+    {
+      "from": "scripts/sync-local.sh",
       "to": "scripts/checkout.sh"
     },
     {
@@ -392,6 +396,10 @@
     {
       "from": "scripts/agents/common.sh",
       "to": "sync-agents.sh"
+    },
+    {
+      "from": "scripts/agents/export.sh",
+      "to": "scripts/agents/export-publish.sh"
     },
     {
       "from": "scripts/agents/export.sh",

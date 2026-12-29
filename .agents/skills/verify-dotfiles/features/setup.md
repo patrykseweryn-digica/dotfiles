@@ -32,7 +32,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   updates.
 - `just update` applies local state without pulling the checkout. This
   private recipe does not appear in the menu.
-- `just export` for one confirmed portable export into a clean checkout.
+- `just export` for one confirmed portable export from a clean checkout,
+  merged through a pull request (`scripts/agents/export-publish.sh`).
 - `just export <category>` for `settings`, `mcp`, `skills`, `plugins` or `tools`.
 - With GNU Make, use `make install`, `make sync`, `make upgrade`,
   `make status`, `make export`, or `make export-<category>`.
@@ -47,6 +48,10 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   A failed backup leaves the original intact.
 - **Export transaction.** Check [export rollback](#export-rollback) for all
   export commands. The `skills-check` hook also runs this check.
+- **Export publishing.** `scripts/check-export.sh` also publishes to a local
+  bare origin with a fake `gh`. It covers the merge, a failed commit, push,
+  pull request and check, and the return to the default branch. Only a real
+  export proves the GitHub side.
 - **Skill export and sync.** Run `bash scripts/check-skills.sh` to verify local
   changes, pending repository updates, and preservation of Rex stubs and Claude
   app synced skills in a temporary home.

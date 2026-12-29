@@ -233,13 +233,18 @@ additions enter the repository only through `export`.
   allowlisted settings, normalized MCP, skills, plugin membership, and
   unambiguous global npm CLIs. In a terminal, mark changes in `fzf` with
   `Tab` or all matches with `Ctrl+A`. Press `Enter` to review the diff,
-  then `y` to save. Press `Esc` in the picker to cancel. Without a terminal,
-  the full export still asks for confirmation without a picker.
-  After confirmation, it validates changed skills
-  against upstream before writing and rolls back on failure. Export never
-  stages, commits, pushes, or edits runtime files. Credentials, env values,
-  HTTP headers, OAuth state, unsupported transports, and local paths stay
-  local.
+  then `y` to publish. Export commits the change on an `export/` branch,
+  opens a pull request, waits until GitHub merges it after the checks, and
+  returns to `master`. `Ctrl+C` during the wait is safe: GitHub still merges,
+  and the next `export` or `sync` returns to `master`. If the checks fail, you
+  get the link and stay on the export branch. Off the default branch, with
+  unpushed commits or without GitHub access, export only saves the files and
+  says why. Press `Esc` in the picker to cancel. Without a terminal,
+  the full export asks for confirmation without a picker and only saves files.
+  After confirmation, it validates changed skills against upstream before
+  writing and rolls back on failure. Export never edits runtime files.
+  Credentials, env values, HTTP headers, OAuth state, unsupported transports,
+  and local paths stay local.
 - **`just export <category>`**: opens the same picker for one category.
   Unmarked entries keep their repository values. For a new marketplace,
   mark its entry along with its plugins. MCP export keeps existing server

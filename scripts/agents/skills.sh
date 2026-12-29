@@ -557,8 +557,9 @@ build_skill_export_candidate() {
 cmd_export_skills() (
     require_clean_export_checkout || return 1
     require_export_picker || return 1
+    resume_export_branch || return 1
 
-    local root name path reply
+    local root name path reply EXPORT_BASE=""
     root="$(mktemp -d)" || return 1
     trap 'rm -rf "$root"' EXIT
     cp "$SKILL_LOCK_REPO" "$root/base" || return 1
@@ -598,7 +599,7 @@ cmd_export_skills() (
     skill_export_changes "$root/base" "$root/live" >"$root/changes" || return 1
     jq -r '
         def source: .sourceUrl // .source // "unknown";
-        .[] | [.name, .action,
+        .[] | [.name, .action, "skills", .name,
             (if .action == "CHANGE SOURCE" then
                 ((.before | source) + " -> " + (.after | source))
              else (.after // .before | source) end)] | @tsv
@@ -608,7 +609,7 @@ cmd_export_skills() (
         return 0
     fi
 
-    pick_export_rows "$root" 2,1,3 || return 1
+    pick_export_rows "$root" 2,4,5 || return 1
     [ -s "$root/selected" ] || return 0
 
     cut -f 1 "$root/selected" >"$root/selected-names" || return 1
@@ -636,7 +637,8 @@ cmd_export_skills() (
 
     echo '[PLAN] Selected skill changes:'
     diff -u "$root/base" "$root/candidate" || true
-    printf 'Apply selected skill changes to the checkout? [y/N] '
+    prepare_export_publish
+    printf '%s [y/N] ' "$(export_question 'Apply selected skill changes')"
     read -r reply || reply=''
     case "$reply" in
     y | Y | yes | YES) ;;
@@ -655,6 +657,7 @@ cmd_export_skills() (
     EXPORT_CANDIDATES=("$root/candidate")
     apply_export_candidates "$root" || return 1
     log_info 'Exported selected skill changes to the checkout'
+    [ -z "$EXPORT_BASE" ] || publish_export "$root"
 )
 
 cmd_pull_skills() {
