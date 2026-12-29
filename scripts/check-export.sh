@@ -143,13 +143,15 @@ publish_case() (
     publish_export "$case_dir" >log 2>&1 || status=$?
     branch="$(git -C repo branch --show-current)"
     if [ "$fail" = none ]; then
-        [ "$status" -eq 0 ] && [ "$branch" = main ]
+        [ "$status" -eq 0 ]
+        [ "$branch" = main ]
         [ "$(git -C repo branch --list | wc -l | tr -d ' ')" = 1 ]
         grep -qx auto-merge created
         grep -qx 'chore(export): save pi enabledModels' created
         grep -qx -- '- change pi: enabledModels' created
     else
-        [ "$status" -ne 0 ] && [ ! -e merged ]
+        [ "$status" -ne 0 ]
+        [ ! -e merged ]
         if [ "$fail" = commit ]; then [ "$branch" = main ]; else [[ "$branch" = export/* ]]; fi
         [ "$fail" = commit ] || [ -z "$(git -C repo status --porcelain)" ]
     fi
