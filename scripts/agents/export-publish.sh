@@ -108,12 +108,24 @@ wait_for_export_merge() {
     return 1
 }
 
+# The architecture map counts skills and names servers, so an export can make it
+# stale, and the commit hook refuses a stale map. The checkout was clean before
+# the export, so every difference in the map comes from this rebuild.
+refresh_export_map() {
+    local file
+    [ -f "$EXPORT_GIT_DIR/scripts/build-architecture.py" ] || return 0
+    (cd "$EXPORT_GIT_DIR" && python3 scripts/build-architecture.py) || return 1
+    while IFS= read -r file; do
+        EXPORT_TARGETS+=("$EXPORT_GIT_DIR/$file")
+    done < <(export_git diff --name-only -- docs/architecture.json docs/architecture.svg)
+}
+
 publish_export() {
     local root="$1" branch title url
     branch="export/$(date +%Y%m%d-%H%M%S)"
     title="$(export_title "$root/selected")" || return 1
     export_git switch --quiet -c "$branch" || return 1
-    if ! (cd "$EXPORT_GIT_DIR" &&
+    if ! refresh_export_map || ! (cd "$EXPORT_GIT_DIR" &&
         "$DOTFILES_DIR/scripts/committer" "$title" "${EXPORT_TARGETS[@]}"); then
         # Nothing is committed, so the saved files move back with the checkout.
         export_git switch --quiet "$EXPORT_BASE" && export_git branch --quiet -D "$branch"

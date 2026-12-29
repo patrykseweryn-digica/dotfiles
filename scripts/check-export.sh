@@ -244,7 +244,14 @@ publish_case() (
     EXPORT_WAIT_SECONDS=5
     echo old >repo/pi.json
     git -C repo checkout -q -B main
-    git -C repo add pi.json
+    # A small map that goes stale with the export, and the hook that refuses it.
+    command mkdir -p repo/scripts repo/docs
+    printf '%s\n' 'import shutil' 'shutil.copy("pi.json", "docs/architecture.json")' \
+        >repo/scripts/build-architecture.py
+    echo old | tee repo/docs/architecture.json >repo/docs/architecture.svg
+    printf '#!/bin/sh\ncmp -s pi.json docs/architecture.json\n' >repo/.git/hooks/pre-commit
+    chmod +x repo/.git/hooks/pre-commit
+    git -C repo add .
     git -C repo commit -qm start
     git -C repo push -q origin main
     printf 'pi:0\tCHANGE\tpi\tenabledModels\n' >selected
@@ -278,7 +285,7 @@ publish_case() (
     [ "$EXPORT_BASE" = main ]
     echo new >repo/pi.json
     case "$fail" in
-    commit) printf '#!/bin/sh\nexit 1\n' >repo/.git/hooks/pre-commit; chmod +x repo/.git/hooks/pre-commit ;;
+    commit) printf '#!/bin/sh\nexit 1\n' >repo/.git/hooks/pre-commit ;;
     push) git -C repo remote set-url --push origin "$case_dir/missing.git" ;;
     esac
     status=0
@@ -288,6 +295,8 @@ publish_case() (
         [ "$status" -eq 0 ]
         [ "$branch" = main ]
         [ "$(git -C repo branch --list | wc -l | tr -d ' ')" = 1 ]
+        [ "$(cat repo/docs/architecture.json)" = new ]
+        [ -z "$(git -C repo status --porcelain)" ]
         grep -qx auto-merge created
         grep -qx 'chore(export): save pi enabledModels' created
         grep -qx -- '- change pi: enabledModels' created
