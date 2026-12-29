@@ -448,7 +448,7 @@
       ],
       "inventory": {
         "tools_by_group": {
-          "agents": 18,
+          "agents": 19,
           "cli": 14,
           "dev": 14,
           "editors": 1,
@@ -522,6 +522,10 @@
           },
           {
             "name": "acpx",
+            "group": "agents"
+          },
+          {
+            "name": "agent-browser",
             "group": "agents"
           },
           {
@@ -718,12 +722,12 @@
           "p-severin/skills": 34,
           "p-severin/skills-private": 36,
           "pydantic/skills": 3,
-          "steipete/agent-scripts": 5,
+          "steipete/agent-scripts": 4,
           "typesafe-ai/skills": 1,
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 195,
+        "skill_count": 194,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",
@@ -734,7 +738,6 @@
           "logfire",
           "obsidian",
           "openaiDeveloperDocs",
-          "playwright",
           "radius",
           "sequential-thinking",
           "telegram",
@@ -742,7 +745,7 @@
           "todoist"
         ],
         "plugins_by_harness": {
-          "claude": 24,
+          "claude": 23,
           "codex": 17
         }
       }

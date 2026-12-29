@@ -266,6 +266,14 @@
       }
     },
     {
+      "commands": [
+        "agent-browser"
+      ],
+      "name": "agent-browser",
+      "scope": "core",
+      "versionPolicy": "latest"
+    },
+    {
       "channel": "latest",
       "command": "pi",
       "installer": "npm",

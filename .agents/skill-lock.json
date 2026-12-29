@@ -78,12 +78,6 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
-    "browser-use": {
-      "skillPath": "skills/browser-use/SKILL.md",
-      "source": "steipete/agent-scripts",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/steipete/agent-scripts.git"
-    },
     "build-iterated-agentic-loop": {
       "skillPath": "plugins/build-iterated-agentic-loop/skills/build-iterated-agentic-loop/SKILL.md",
       "source": "humanlayer/skills",

@@ -2,7 +2,7 @@
 # MCP server collection (Codex, Claude, Pi), classification, push, check, and plan.
 
 # A retired server must trigger removal, not a local addition on the next export.
-RETIRED_MCP_SERVER=garmin-givemydata
+RETIRED_MCP_SERVERS='["garmin-givemydata","playwright"]'
 PI_TELEGRAM_SESSION='!cat ~/.pi/agent/telegram-bot.session-string'
 
 selected_mcp_rows() {
@@ -249,7 +249,7 @@ build_mcp_candidate() {
         rm -f "$rows" "$filtered"
         return 1
     }
-    jq -c --arg retired "$RETIRED_MCP_SERVER" 'select(.name != $retired)' \
+    jq -c --argjson retired "$RETIRED_MCP_SERVERS" 'select(.name as $n | $retired | index($n) == null)' \
         "$filtered" >"$rows" || { rm -f "$rows" "$filtered"; return 1; }
     rm -f "$filtered"
 
@@ -409,7 +409,7 @@ cmd_mcp_check() {
 
     for runtime in codex claude pi; do
         runtime_active "$runtime" || continue
-        # The native Pi file also contains machine-local servers such as browse.
+        # The native Pi file also contains machine-local servers.
         if [ "$runtime" = pi ]; then
             classified="$(mktemp)"
             if ! classify_mcp_rows "$rows" "$classified" ||
@@ -467,11 +467,11 @@ render_pi_mcp_config() {
     if pi_telegram_defaults_needed "$source_file" <<<"$config"; then
         telegram_session="$PI_TELEGRAM_SESSION"
     fi
-    jq -S --slurpfile mcp "$MCP_SERVERS" --arg retired "$RETIRED_MCP_SERVER" \
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson retired "$RETIRED_MCP_SERVERS" \
         --arg telegram_session "$telegram_session" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | del(.jev) | to_entries[]) as $entry (
-            ((.mcpServers // {}) | del(.[$retired]));
+            ((.mcpServers // {}) | del(.[$retired[]]));
             .[$entry.key] as $live
             | .[$entry.key] = (
                 (($live // {}) | del(.command, .args, .url, .type, .disabled))
@@ -562,10 +562,10 @@ sync_claude_mcp_config() {
         return 1
     }
 
-    jq -S --slurpfile mcp "$MCP_SERVERS" --arg retired "$RETIRED_MCP_SERVER" '
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson retired "$RETIRED_MCP_SERVERS" '
         (. // {})
         | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
-            ((.mcpServers // {}) | del(.[$retired]));
+            ((.mcpServers // {}) | del(.[$retired[]]));
             .[$entry.key] as $live
             | .[$entry.key] = (
                 $entry.value
@@ -697,10 +697,10 @@ plan_mcp_inventory() {
     mv "$filtered" "$rows"
 
     filtered="$(mktemp)"
-    if ! retired_runtimes="$(jq -r --arg retired "$RETIRED_MCP_SERVER" '
-        select(.name == $retired) | .runtime' "$rows")" ||
-        ! jq -c --arg retired "$RETIRED_MCP_SERVER" '
-            select(.name != $retired)
+    if ! retired_runtimes="$(jq -r --argjson retired "$RETIRED_MCP_SERVERS" '
+        select(.name as $n | $retired | index($n) != null) | .runtime' "$rows")" ||
+        ! jq -c --argjson retired "$RETIRED_MCP_SERVERS" '
+            select(.name as $n | $retired | index($n) == null)
         ' "$rows" >"$filtered"; then
         rm -f "$rows" "$wanted" "$filtered"
         return 1

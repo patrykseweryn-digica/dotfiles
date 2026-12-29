@@ -107,7 +107,7 @@ export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
     jq -ces 'map(select(.portable == (.name == "secret"))) | if . == [] then true else ., false end' \
         "$scratch/classified"
 ) >&2
-# An old installation must drop the retired server without exporting it first.
+# Drop retired servers on sync without exporting them first.
 (
     source "$DOTFILES_DIR/scripts/agents/common.sh"
     source "$DOTFILES_DIR/scripts/agents/mcp.sh"
@@ -117,13 +117,14 @@ export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
     CLAUDE_USER_CONFIG="$scratch/claude.json"
     log_info() { :; }
     for config in "$PI_MCP_CONFIG" "$CLAUDE_USER_CONFIG"; do
-        printf '%s\n' '{"mcpServers":{"garmin-givemydata":{"type":"stdio","command":"uvx"},"local":{"type":"stdio","command":"local"}}}' >"$config"
+        printf '%s\n' '{"mcpServers":{"playwright":{"type":"stdio","command":"npx"},"garmin-givemydata":{"type":"stdio","command":"uvx"},"local":{"type":"stdio","command":"local"}}}' >"$config"
     done
     build_mcp_candidate "$scratch/export.json" true
     sync_pi_mcp_config
     sync_claude_mcp_config
     for config in "$scratch/export.json" "$PI_MCP_CONFIG" "$CLAUDE_USER_CONFIG"; do
-        jq -e '(.mcpServers // .) | .garmin and .local and (has("garmin-givemydata") | not)' "$config" >/dev/null
+        jq -e '(.mcpServers // .) | .garmin and .local and
+            (has("garmin-givemydata") or has("playwright") | not)' "$config" >/dev/null
     done
 )
 # A model chosen in Codex must warn without making sync replace it.

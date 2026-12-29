@@ -90,7 +90,7 @@ closing the session stops the watch. The watch times out after 90 minutes.
 
 Pi reads `~/.pi/agent/mcp.json` directly. Sync merges the shared servers from
 `.agents/mcp-servers.json` into that file. Keep machine-specific commands
-such as `browse` and credentials there. Sync no longer writes the adapter's
+and credentials there. Sync no longer writes the adapter's
 `~/.agents/mcp.json`. Move any local overrides from that file before switching.
 
 For the Telegram bot, store the Telethon session string, not the bot token,

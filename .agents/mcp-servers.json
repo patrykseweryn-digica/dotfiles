@@ -3,8 +3,7 @@
     "args": [
       "-y",
       "chrome-devtools-mcp@latest",
-      "--browserUrl",
-      "http://127.0.0.1:9222"
+      "--autoConnect"
     ],
     "command": "npx",
     "type": "stdio"
@@ -56,14 +55,6 @@
   "openaiDeveloperDocs": {
     "type": "http",
     "url": "https://developers.openai.com/mcp"
-  },
-  "playwright": {
-    "args": [
-      "-y",
-      "@playwright/mcp@latest"
-    ],
-    "command": "npx",
-    "type": "stdio"
   },
   "radius": {
     "type": "http",

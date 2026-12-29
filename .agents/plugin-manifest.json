@@ -136,9 +136,6 @@
     "plain-talk": {
       "claude": "plain-talk@p-severin-skills"
     },
-    "playwright": {
-      "claude": "playwright@claude-plugins-official"
-    },
     "plugin-management": {
       "codex": "plugin_connector_1p_b3438d6beb9081918fba3625bc988128"
     },

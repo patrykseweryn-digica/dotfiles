@@ -41,9 +41,9 @@ bin_dir="${pi_dir}/node_modules/.bin"
     render_pi_mcp_config "$live" "$tmp_dir/first.json"
     jq -e '.mcpServers.telegram.env == null' "$tmp_dir/first.json" >/dev/null
     printf 'fixture' >"$HOME/.pi/agent/telegram-bot.session-string"
-    printf '%s\n' '{"mcpServers":{"browse":{"command":"/local/browse"},"telegram":{"enabled":false}}}' >"$live"
+    printf '%s\n' '{"mcpServers":{"local":{"command":"/local/tool"},"telegram":{"enabled":false}}}' >"$live"
     render_pi_mcp_config "$live" "$tmp_dir/second.json"
-    jq -e '.mcpServers | .browse.command == "/local/browse" and
+    jq -e '.mcpServers | .local.command == "/local/tool" and
         .telegram.enabled == false and
         .telegram.env.TELEGRAM_SESSION_LOCK == "shared" and
         .telegram.env.TELEGRAM_SESSION_STRING == "!cat ~/.pi/agent/telegram-bot.session-string"

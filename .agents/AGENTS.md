@@ -31,9 +31,10 @@
 
 ## Tools
 
-- Use the `browse` MCP for browsing, logged-in sites and tasks done for me,
-  because it drives my real browser with my sessions. Use Chrome DevTools only
-  to debug or profile a page, even if a hook prefers it.
+- Use `agent-browser` for browsing and testing. When a task needs my signed-in
+  session, connect to Chrome with `agent-browser --auto-connect` in a separate
+  `--session` so later tests stay isolated. Use Chrome DevTools MCP for
+  debugging and profiling.
 - In Pi, use TypeSafe Jev (`typesafe/jev-latest`) via `codemode` to classify
   batches of text or images when the same question needs judgment for each
   item. Use local code for exact rules. Jev calls are billed and send data

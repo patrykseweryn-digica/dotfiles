@@ -386,6 +386,10 @@ files = ["scripts/jev/sync.py"]
 ["agents/tools"]
 label = "Agent tools"
 
+["agents/tools/agent-browser"]
+label = "agent-browser"
+tools = ["agent-browser"]
+
 ["agents/tools/axi"]
 label = "AXI tools"
 tools = [
