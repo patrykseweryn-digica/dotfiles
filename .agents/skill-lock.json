@@ -171,6 +171,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
     },
+    "elon-algorithm": {
+      "skillPath": "skills/productivity/elon-algorithm/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "emil-animations": {
       "skillPath": "skills/design/emil-animations/SKILL.md",
       "source": "p-severin/skills-private",
