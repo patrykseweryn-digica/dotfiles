@@ -4,6 +4,10 @@ set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tree_script="${DOTFILES_DIR}/scripts/install-tree.py"
+# Real tools before mise shims, which fail under the scratch HOME below. A commit
+# hook gets the caller's PATH, not the one that scripts/test.sh prepares.
+# shellcheck source=scripts/host-tools.sh
+source "$DOTFILES_DIR/scripts/host-tools.sh"
 
 run_tree() {
     if [ -n "${DOTFILES_PYTHON:-}" ] && [ -x "$DOTFILES_PYTHON" ]; then

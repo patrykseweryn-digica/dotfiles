@@ -6,6 +6,9 @@ set -euo pipefail
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pi_dir="${DOTFILES_DIR}/config/pi"
 stamp="${pi_dir}/node_modules/.dotfiles-lock-sum"
+# Real tools before mise shims, which fail under the scratch HOME below.
+# shellcheck source=scripts/host-tools.sh
+source "$DOTFILES_DIR/scripts/host-tools.sh"
 
 lock_sum="$(cat "${pi_dir}/package.json" "${pi_dir}/package-lock.json" |
     cksum)"

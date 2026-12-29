@@ -6,6 +6,9 @@ unset CDPATH
 # shellcheck disable=SC2046 # Variable names contain no spaces.
 unset $(git rev-parse --local-env-vars)
 DOTFILES_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# Real tools before mise shims, which fail under the scratch HOME below.
+# shellcheck source=scripts/host-tools.sh
+source "$DOTFILES_DIR/scripts/host-tools.sh"
 # shellcheck source=scripts/agents/export.sh
 source "$DOTFILES_DIR/scripts/agents/export.sh"
 sandbox="$(mktemp -d)"

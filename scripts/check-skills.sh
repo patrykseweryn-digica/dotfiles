@@ -2,6 +2,9 @@
 # Exercise export and transactional replacement without touching installed skills.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Real tools before mise shims, which fail under the scratch HOME below.
+# shellcheck source=scripts/host-tools.sh
+source scripts/host-tools.sh
 sandbox="$(mktemp -d)"
 trap 'rm -rf "$sandbox"' EXIT
 export HOME="$sandbox"
