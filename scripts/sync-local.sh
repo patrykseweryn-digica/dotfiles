@@ -77,6 +77,16 @@ if [ -n "$worktree_state" ]; then
     exit 1
 fi
 
+# An interrupted export leaves its branch checked out, which never advances.
+# shellcheck disable=SC2034 # Read by export-publish.sh.
+EXPORT_GIT_DIR="$DOTFILES_DIR"
+# shellcheck source=scripts/agents/export-publish.sh
+source "${default_dotfiles_dir}/scripts/agents/export-publish.sh"
+if ! resume_export_branch; then
+    print_sync_fail
+    exit 1
+fi
+
 # Check before fetching. The state plan checks again after fast-forward.
 # shellcheck source=scripts/managed-links.sh
 source "${default_dotfiles_dir}/scripts/managed-links.sh"

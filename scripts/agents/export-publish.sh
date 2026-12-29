@@ -1,0 +1,145 @@
+# shellcheck shell=bash
+# Publish a confirmed export: branch, commit, push, pull request and merge.
+# The auto-merge label lets GitHub merge once the repository checks pass.
+
+EXPORT_POLL_SECONDS="${EXPORT_POLL_SECONDS:-5}"
+EXPORT_WAIT_SECONDS="${EXPORT_WAIT_SECONDS:-420}"
+
+export_git() {
+    git -C "$EXPORT_GIT_DIR" "$@"
+}
+
+export_gh() (
+    cd "$EXPORT_GIT_DIR" && gh "$@"
+)
+
+# Set EXPORT_BASE to the branch to publish to. Leave it empty, with the reason,
+# if a pull request would fail or carry commits that are not part of the export.
+prepare_export_publish() {
+    local base branch reason=""
+    EXPORT_BASE=""
+    branch="$(export_git symbolic-ref --quiet --short HEAD)" || branch="(none)"
+    if ! command -v gh >/dev/null; then
+        reason="GitHub CLI (gh) is not installed"
+    elif ! base="$(export_gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)" ||
+        [ -z "$base" ]; then
+        reason="cannot reach GitHub; check: gh auth status"
+    elif [ "$branch" != "$base" ]; then
+        reason="current branch is $branch, not $base"
+    elif ! export_git fetch --quiet origin "$base"; then
+        reason="cannot fetch $base from origin"
+    elif ! export_git merge-base --is-ancestor HEAD FETCH_HEAD; then
+        reason="$base has commits that are not on GitHub"
+    else
+        EXPORT_BASE="$base"
+        return 0
+    fi
+    echo "[WARN] Files will be saved without a commit or pull request: $reason" >&2
+}
+
+export_question() {
+    if [ -n "$EXPORT_BASE" ]; then
+        echo "$1, then commit, push and merge it?"
+    else
+        echo "$1 to the checkout only?"
+    fi
+}
+
+# Read by both exports: one "id<TAB>action<TAB>kind<TAB>name" row per change.
+export_change_lines() {
+    awk -F '\t' '{ printf "- %s %s: %s\n", tolower($2), $3, $4 }' "$1"
+}
+
+export_title() {
+    awk -F '\t' '
+        { n++; name = $4; if (!seen[$3]++) kinds = kinds (kinds ? ", " : "") $3 }
+        END {
+            title = "chore(export): save " (n == 1 ? $3 " " name : n " changes in " kinds)
+            print (length(title) > 72 ? "chore(export): save " n " local change" (n == 1 ? "" : "s") : title)
+        }
+    ' "$1"
+}
+
+# Return to the default branch after GitHub merged the export branch.
+finish_export_branch() {
+    local base="$1" branch="$2"
+    export_git fetch --quiet origin "$base" &&
+        export_git switch --quiet "$base" &&
+        export_git merge --quiet --ff-only FETCH_HEAD &&
+        export_git branch --quiet -D "$branch" || {
+        echo "[ERROR] The export is merged, but the checkout could not return to $base" >&2
+        return 1
+    }
+}
+
+# An interrupted wait leaves the checkout on its export branch.
+resume_export_branch() {
+    local branch state url base
+    branch="$(export_git symbolic-ref --quiet --short HEAD)" || return 0
+    case "$branch" in export/*) ;; *) return 0 ;; esac
+    if ! IFS=$'\t' read -r state base url < <(export_gh pr view "$branch" \
+        --json state,baseRefName,url --jq '[.state, .baseRefName, .url] | @tsv' 2>/dev/null); then
+        echo "[ERROR] The previous export has no pull request. Run: $(export_retry_hint "$branch")" >&2
+        return 1
+    fi
+    if [ "$state" != MERGED ]; then
+        echo "[ERROR] The previous export is not merged yet: $url" >&2
+        return 1
+    fi
+    finish_export_branch "$base" "$branch" || return 1
+    echo "[INFO] Finished the previous export: $url"
+}
+
+export_retry_hint() {
+    echo "git push -u origin $1 && gh pr create --fill --label auto-merge"
+}
+
+wait_for_export_merge() {
+    local url="$1" deadline=$((SECONDS + EXPORT_WAIT_SECONDS)) state
+    echo "[INFO] Waiting for checks and the merge. Ctrl+C is safe: GitHub still merges it."
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        state="$(export_gh pr view "$url" --json state,mergeable,statusCheckRollup --jq '
+            if .state != "OPEN" then .state
+            elif .mergeable == "CONFLICTING" then "CONFLICT"
+            elif any(.statusCheckRollup[]?;
+                .conclusion | IN("FAILURE", "TIMED_OUT", "STARTUP_FAILURE")) then "FAILED"
+            else "OPEN" end' 2>/dev/null)" || state=OPEN
+        case "$state" in
+        MERGED) return 0 ;;
+        CONFLICT) echo "[ERROR] The export conflicts with newer changes: $url" >&2; return 1 ;;
+        FAILED) echo "[ERROR] Checks failed, so the export is not merged: $url" >&2; return 1 ;;
+        CLOSED) echo "[ERROR] The pull request was closed without a merge: $url" >&2; return 1 ;;
+        esac
+        sleep "$EXPORT_POLL_SECONDS"
+    done
+    echo "[WARN] Not merged yet. The next export checks it again: $url" >&2
+    return 1
+}
+
+publish_export() {
+    local root="$1" branch title url
+    branch="export/$(date +%Y%m%d-%H%M%S)"
+    title="$(export_title "$root/selected")" || return 1
+    export_git switch --quiet -c "$branch" || return 1
+    if ! (cd "$EXPORT_GIT_DIR" &&
+        "$DOTFILES_DIR/scripts/committer" "$title" "${EXPORT_TARGETS[@]}"); then
+        # Nothing is committed, so the saved files move back with the checkout.
+        export_git switch --quiet "$EXPORT_BASE" && export_git branch --quiet -D "$branch"
+        echo "[ERROR] The commit failed. The files are saved but not committed." >&2
+        return 1
+    fi
+    if ! export_git push --quiet -u origin "$branch" ||
+        ! url="$(export_gh pr create --base "$EXPORT_BASE" --head "$branch" \
+            --title "$title" --label auto-merge --body "$(
+                echo 'Saves local changes chosen in `just export`:'
+                echo
+                export_change_lines "$root/selected"
+            )")"; then
+        echo "[ERROR] Committed on $branch, but not published. Run: $(export_retry_hint "$branch")" >&2
+        return 1
+    fi
+    echo "[INFO] Opened $url"
+    wait_for_export_merge "$url" || return 1
+    finish_export_branch "$EXPORT_BASE" "$branch" || return 1
+    echo "[INFO] Merged into $EXPORT_BASE: $url"
+}

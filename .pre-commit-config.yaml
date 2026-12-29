@@ -64,7 +64,7 @@ repos:
           bash -c 'bash scripts/check-skills.sh && bash scripts/check-export.sh'
         language: system
         files: >-
-          (?x)^scripts/(export-changes\.py|(agents/(skills(-stage)?|export)|
+          (?x)^scripts/(export-changes\.py|(agents/(skills(-stage)?|export(-publish)?)|
           check-(skills|export))\.sh)$
         pass_filenames: false
         priority: 0

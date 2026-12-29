@@ -2,6 +2,9 @@
 # Exercise the real export transaction, not the live settings or checkout.
 set -euo pipefail
 unset CDPATH
+# A Git hook exports GIT_DIR, which would point the fixtures at the real repo.
+# shellcheck disable=SC2046 # Variable names contain no spaces.
+unset $(git rev-parse --local-env-vars)
 DOTFILES_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/agents/export.sh
 source "$DOTFILES_DIR/scripts/agents/export.sh"
@@ -31,6 +34,8 @@ cd "$sandbox"
     source "$DOTFILES_DIR/scripts/agents/pi.sh"
     require_clean_export_checkout() { :; }
     require_export_picker() { :; }
+    resume_export_branch() { :; }
+    prepare_export_publish() { :; }
     fzf() { grep -E "$mark" || return 130; }
     codex_toml() { command cp codex.toml "$2"; }
     build_mcp_candidate() {
@@ -79,6 +84,90 @@ cd "$sandbox"
     rm -rf "$root"
     echo 'Selective export passed'
 )
+
+# Publish to a local origin. Only GitHub itself is replaced.
+# shellcheck disable=SC2030,SC2031,SC2034 # Each case is its own subshell.
+publish_case() (
+    fail="$1"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+    export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=t@example.com
+    export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=t@example.com
+    case_dir="$sandbox/publish-$fail"
+    command mkdir "$case_dir"
+    cd "$case_dir"
+    git init -q --bare -b main origin.git
+    git clone -q origin.git repo 2>/dev/null
+    EXPORT_GIT_DIR="$case_dir/repo"
+    EXPORT_POLL_SECONDS=0
+    EXPORT_WAIT_SECONDS=5
+    echo old >repo/pi.json
+    git -C repo checkout -q -B main
+    git -C repo add pi.json
+    git -C repo commit -qm start
+    git -C repo push -q origin main
+    printf 'pi:0\tCHANGE\tpi\tenabledModels\n' >selected
+    EXPORT_TARGETS=("$case_dir/repo/pi.json")
+    squash_merge() {
+        git clone -q origin.git github
+        git -C github merge -q --squash "origin/$(git -C repo branch --show-current)"
+        git -C github commit -qm merged
+        git -C github push -q origin main
+        touch merged
+    }
+    gh() {
+        case "$1 $2" in
+        'repo view') echo main ;;
+        'pr create')
+            [ "$fail" != create ] || return 1
+            printf '%s\n' "$@" >../created
+            echo https://example.com/pr/1
+            ;;
+        'pr view')
+            [ "$fail" != checks ] || { echo FAILED; return; }
+            [ -e ../merged ] || (cd .. && squash_merge) >/dev/null
+            case "$*" in
+            *baseRefName*) printf 'MERGED\tmain\thttps://example.com/pr/1\n' ;;
+            *) echo MERGED ;;
+            esac
+            ;;
+        esac
+    }
+    prepare_export_publish
+    [ "$EXPORT_BASE" = main ]
+    echo new >repo/pi.json
+    case "$fail" in
+    commit) printf '#!/bin/sh\nexit 1\n' >repo/.git/hooks/pre-commit; chmod +x repo/.git/hooks/pre-commit ;;
+    push) git -C repo remote set-url --push origin "$case_dir/missing.git" ;;
+    esac
+    status=0
+    publish_export "$case_dir" >log 2>&1 || status=$?
+    branch="$(git -C repo branch --show-current)"
+    if [ "$fail" = none ]; then
+        [ "$status" -eq 0 ] && [ "$branch" = main ]
+        [ "$(git -C repo branch --list | wc -l | tr -d ' ')" = 1 ]
+        grep -qx auto-merge created
+        grep -qx 'chore(export): save pi enabledModels' created
+        grep -qx -- '- change pi: enabledModels' created
+    else
+        [ "$status" -ne 0 ] && [ ! -e merged ]
+        if [ "$fail" = commit ]; then [ "$branch" = main ]; else [[ "$branch" = export/* ]]; fi
+        [ "$fail" = commit ] || [ -z "$(git -C repo status --porcelain)" ]
+    fi
+    [ "$(cat repo/pi.json)" = new ] # Never lose the exported state.
+    if [ "$fail" = checks ]; then
+        # The user fixes the pull request later. The next export must clean up.
+        fail=none
+        resume_export_branch >/dev/null
+        [ "$(git -C repo branch --show-current)" = main ]
+        [ "$(cat repo/pi.json)" = new ]
+        git -C repo commit -q --allow-empty -m unpublished
+        prepare_export_publish 2>log
+        [ -z "$EXPORT_BASE" ]
+        grep -q 'not on GitHub' log
+    fi
+)
+for fail in none commit push create checks; do publish_case "$fail"; done
+echo 'Export publishing passed'
 
 # Replay the successful path with one failed write at a time.
 inject() {

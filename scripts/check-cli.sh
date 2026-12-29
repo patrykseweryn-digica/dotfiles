@@ -293,6 +293,8 @@ cd "$scratch/repo"
 owner="$(pwd -P)"
 other="$scratch/second worktree"
 ln -s "$root"/scripts/{doctor,checkout,state-plan,sync-local,sync-report,operation}.sh scripts/
+mkdir scripts/agents
+ln -s "$root/scripts/agents/export-publish.sh" scripts/agents/
 mkdir bootstrap.d
 ln -s "$root/bootstrap.d/02-zsh.sh" bootstrap.d/
 mkdir -p config/git "$HOME/.config/git"

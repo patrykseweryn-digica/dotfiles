@@ -49,7 +49,7 @@ PREVIEWS = {
     "Sync": "Compare this machine with the repo and choose which changes to keep.",
     "Setup": "Choose components, update versions or repair this machine.",
     "Repository": "Run checks or rebuild the architecture map.",
-    "export": "Pick local changes and review the diff before saving. No commit or push.",
+    "export": "Pick local changes, review the diff, then commit, push and merge them.",
     "sync": "Pull the whole repo, then apply the selection without upgrading versions.",
     "upgrade": "Pull the whole repo, then check upstream and upgrade selected items.",
     "install": "Install selected items and configure links, SSH and hooks.",

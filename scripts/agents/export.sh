@@ -101,6 +101,8 @@ validate_mcp_candidate() {
 
 # shellcheck source=scripts/checkout.sh
 source "$DOTFILES_DIR/scripts/checkout.sh"
+# shellcheck source=scripts/agents/export-publish.sh
+source "$DOTFILES_DIR/scripts/agents/export-publish.sh"
 
 require_clean_export_checkout() {
     local dirty
@@ -325,7 +327,7 @@ select_export_changes() {
 }
 
 cmd_export() (
-    local scope="${1:-}" root index reply interactive=false
+    local scope="${1:-}" root index reply interactive=false EXPORT_BASE=""
     case "$#:$scope" in
     0: | 1:settings | 1:mcp | 1:plugins | 1:tools) ;;
     1:skills) cmd_export_skills; return ;;
@@ -338,6 +340,7 @@ cmd_export() (
     if [ -n "$scope" ] || { [ -t 0 ] && [ -t 1 ]; }; then
         require_export_picker || return 1
         interactive=true
+        resume_export_branch || return 1
     fi
     root="$(mktemp -d)" || return 1
     trap 'rm -rf "$root"' EXIT
@@ -359,7 +362,8 @@ cmd_export() (
         echo "[PLAN] ${EXPORT_LABELS[$index]}: ${EXPORT_TARGETS[$index]}"
         diff -u "${EXPORT_TARGETS[$index]}" "${EXPORT_CANDIDATES[$index]}" || [ "$?" -eq 1 ] || return 1
     done
-    printf 'Apply this export plan? [y/N] '
+    [ "$interactive" = false ] || prepare_export_publish
+    printf '%s [y/N] ' "$(export_question 'Apply this export plan')"
     read -r reply || reply=""
     case "$reply" in
     y | Y | yes | YES) ;;
@@ -381,4 +385,5 @@ cmd_export() (
     done
     apply_export_candidates "$root" || return 1
     log_info "Exported portable state to the checkout"
+    [ -z "$EXPORT_BASE" ] || publish_export "$root"
 )
