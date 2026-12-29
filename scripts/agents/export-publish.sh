@@ -120,18 +120,60 @@ refresh_export_map() {
     done < <(export_git diff --name-only -- docs/architecture.json docs/architecture.svg)
 }
 
+# Restore the committed version of each file. Delete a file that has none.
+restore_export_files() {
+    local file
+    export_git reset --quiet -- "$@" || return 1
+    for file in "$@"; do
+        if export_git ls-files --error-unmatch -- "$file" >/dev/null 2>&1; then
+            export_git checkout --quiet -- "$file" || return 1
+        else
+            rm -f "$file" || return 1
+        fi
+    done
+}
+
+# Return to the clean checkout that the export started from. The live files on
+# this machine stay as they are, so the next export offers the change again.
+discard_failed_export() {
+    local branch="$1" index file
+    local -a files=("${EXPORT_TARGETS[@]}")
+    for index in "${!EXPORT_CANDIDATES[@]}"; do
+        cmp -s "${EXPORT_TARGETS[$index]}" "${EXPORT_CANDIDATES[$index]}" || {
+            echo "[ERROR] The commit failed, and ${EXPORT_TARGETS[$index]} changed meanwhile." >&2
+            echo "[ERROR] Nothing was removed. Review it on branch $branch." >&2
+            return 1
+        }
+    done
+    for file in docs/architecture.json docs/architecture.svg; do
+        [ ! -e "$EXPORT_GIT_DIR/$file" ] || files+=("$EXPORT_GIT_DIR/$file")
+    done
+    if ! restore_export_files "${files[@]}" ||
+        ! export_git switch --quiet "$EXPORT_BASE" ||
+        ! export_git branch --quiet -D "$branch"; then
+        echo "[ERROR] The commit failed, and so did the cleanup. Check: git status" >&2
+        return 1
+    fi
+    echo "[ERROR] The commit failed, so the checkout is back as it was." >&2
+    echo "[ERROR] Your changes are still on this machine. Fix the error above, then export again." >&2
+}
+
 publish_export() {
     local root="$1" branch title url
     branch="export/$(date +%Y%m%d-%H%M%S)"
     title="$(export_title "$root/selected")" || return 1
-    export_git switch --quiet -c "$branch" || return 1
-    if ! refresh_export_map || ! (cd "$EXPORT_GIT_DIR" &&
-        "$DOTFILES_DIR/scripts/committer" "$title" "${EXPORT_TARGETS[@]}"); then
-        # Nothing is committed, so the saved files move back with the checkout.
-        export_git switch --quiet "$EXPORT_BASE" && export_git branch --quiet -D "$branch"
-        echo "[ERROR] The commit failed. The files are saved but not committed." >&2
+    log_info "Checking and committing. This can take a minute."
+    # Ctrl+C stops the commit, not this script, so the cleanup below still runs.
+    trap ':' INT
+    if ! export_git switch --quiet -c "$branch" || ! refresh_export_map ||
+        ! (cd "$EXPORT_GIT_DIR" &&
+            "$DOTFILES_DIR/scripts/committer" "$title" "${EXPORT_TARGETS[@]}"); then
+        trap '' INT
+        discard_failed_export "$branch"
+        trap - INT
         return 1
     fi
+    trap - INT
     if ! export_git push --quiet -u origin "$branch" ||
         ! url="$(export_gh pr create --base "$EXPORT_BASE" --head "$branch" \
             --title "$title" --label auto-merge --body "$(

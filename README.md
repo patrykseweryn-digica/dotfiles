@@ -240,7 +240,9 @@ additions enter the repository only through `export`.
   opens a pull request, waits until GitHub merges it after the checks, and
   returns to `master`. `Ctrl+C` during the wait is safe: GitHub still merges,
   and the next `export` or `sync` returns to `master`. If the checks fail, you
-  get the link and stay on the export branch. Off the default branch, with
+  get the link and stay on the export branch. If the commit fails or you stop
+  it, export restores the repo files. Your changes stay on this machine, so
+  you can fix the reason and export again. Off the default branch, with
   unpushed commits or without GitHub access, export only saves the files and
   says why. Press `Esc` in the menu to cancel. Without a terminal,
   the full export asks for confirmation without a menu and only saves files.

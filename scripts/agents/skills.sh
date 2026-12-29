@@ -661,6 +661,7 @@ cmd_export_skills() (
         undo_export_changes "$root/undo.json"
         return
     fi
+    log_info 'Checking the skills against their sources'
     preflight_skill_candidate "$root/candidate" || return 1
     require_clean_export_checkout || return 1
     cmp -s "$root/base" "$SKILL_LOCK_REPO" || {

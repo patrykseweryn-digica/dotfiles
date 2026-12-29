@@ -257,8 +257,10 @@ publish_case() (
     git -C repo add .
     git -C repo commit -qm start
     git -C repo push -q origin main
+    QUIET=false
     printf 'pi:0\tCHANGE\tpi\tenabledModels\n' >selected
-    EXPORT_TARGETS=("$case_dir/repo/pi.json")
+    EXPORT_TARGETS=("$case_dir/repo/pi.json" "$case_dir/repo/new.json")
+    EXPORT_CANDIDATES=("$case_dir/pi.json" "$case_dir/new.json")
     squash_merge() {
         git clone -q origin.git github
         git -C github merge -q --squash "origin/$(git -C repo branch --show-current)"
@@ -286,14 +288,18 @@ publish_case() (
     }
     prepare_export_publish
     [ "$EXPORT_BASE" = main ]
-    echo new >repo/pi.json
+    echo new | tee pi.json repo/pi.json new.json >repo/new.json
+    echo mine >repo/notes.txt # Never touch a file that export did not write.
     case "$fail" in
     commit) printf '#!/bin/sh\nexit 1\n' >repo/.git/hooks/pre-commit ;;
+    edited) printf '#!/bin/sh\necho edited >pi.json\nexit 1\n' >repo/.git/hooks/pre-commit ;;
     push) git -C repo remote set-url --push origin "$case_dir/missing.git" ;;
     esac
     status=0
     publish_export "$case_dir" >log 2>&1 || status=$?
     branch="$(git -C repo branch --show-current)"
+    [ "$(cat repo/notes.txt)" = mine ]
+    rm repo/notes.txt
     if [ "$fail" = none ]; then
         [ "$status" -eq 0 ]
         [ "$branch" = main ]
@@ -307,9 +313,22 @@ publish_case() (
         [ "$status" -ne 0 ]
         [ ! -e merged ]
         if [ "$fail" = commit ]; then [ "$branch" = main ]; else [[ "$branch" = export/* ]]; fi
-        [ "$fail" = commit ] || [ -z "$(git -C repo status --porcelain)" ]
+        [ "$fail" = edited ] || [ -z "$(git -C repo status --porcelain)" ]
     fi
-    [ "$(cat repo/pi.json)" = new ] # Never lose the exported state.
+    case "$fail" in
+    commit)
+        # The next export starts from a clean checkout again.
+        [ "$(cat repo/pi.json)" = old ]
+        [ ! -e repo/new.json ]
+        [ "$(git -C repo branch --list | wc -l | tr -d ' ')" = 1 ]
+        grep -q 'still on this machine' log
+        ;;
+    edited)
+        [ "$(cat repo/pi.json)" = edited ]
+        grep -q 'Nothing was removed' log
+        ;;
+    *) [ "$(cat repo/pi.json)" = new ] ;; # Never lose the exported state.
+    esac
     if [ "$fail" = checks ]; then
         # The user fixes the pull request later. The next export must clean up.
         fail=none
@@ -322,7 +341,7 @@ publish_case() (
         grep -q 'not on GitHub' log
     fi
 )
-for fail in none commit push create checks; do publish_case "$fail"; done
+for fail in none commit edited push create checks; do publish_case "$fail"; done
 echo 'Export publishing passed'
 
 # Replay the successful path with one failed write at a time.

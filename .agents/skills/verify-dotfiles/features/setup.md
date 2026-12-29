@@ -49,8 +49,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
 - **Export transaction.** Check [export rollback](#export-rollback) for all
   export commands. The `skills-check` hook also runs this check.
 - **Export publishing.** `scripts/check-export.sh` also publishes to a local
-  bare origin with a fake `gh`. It covers the merge, a failed commit, push,
-  pull request and check, and the return to the default branch. Only a real
+  bare origin with a fake `gh`. It covers the merge, a failed commit and its
+  cleanup, a failed push, pull request and check, and the return to the default branch. Only a real
   export proves the GitHub side.
 - **Export menu and undo.** `scripts/check-menu.py` drives the menu on a
   terminal. `scripts/check-export.sh` undoes each kind of change on fixture

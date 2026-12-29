@@ -397,6 +397,7 @@ cmd_export() (
         return
     fi
     if [ -f "$root/skills.json.base" ] && [ -f "$root/skills.json" ]; then
+        log_info "Checking the skills against their sources"
         preflight_skill_candidate "$root/skills.json" || return 1
     fi
     require_clean_export_checkout || return 1
