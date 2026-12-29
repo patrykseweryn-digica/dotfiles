@@ -670,6 +670,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/kunchenguid/no-mistakes.git"
     },
+    "obsidian-notes": {
+      "skillPath": "skills/productivity/obsidian-notes/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "pick-ui-library": {
       "skillPath": "skills/pick-ui-library/SKILL.md",
       "source": "emilkowalski/skills",
@@ -947,6 +953,12 @@
     },
     "severin-principle-control-flow": {
       "skillPath": "skills/engineering/severin-principle-control-flow/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
+    "severin-principle-data-contracts": {
+      "skillPath": "skills/engineering/severin-principle-data-contracts/SKILL.md",
       "source": "p-severin/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
