@@ -103,6 +103,8 @@ validate_mcp_candidate() {
 source "$DOTFILES_DIR/scripts/checkout.sh"
 # shellcheck source=scripts/agents/export-publish.sh
 source "$DOTFILES_DIR/scripts/agents/export-publish.sh"
+# shellcheck source=scripts/agents/export-undo.sh
+source "$DOTFILES_DIR/scripts/agents/export-undo.sh"
 
 require_clean_export_checkout() {
     local dirty
@@ -176,27 +178,33 @@ require_export_picker() {
         echo '[ERROR] Selective export requires an interactive terminal' >&2
         return 1
     fi
-    command -v fzf >/dev/null || {
-        echo '[ERROR] fzf is required for interactive export' >&2
+    install_tree_ensure_python
+    [ -x "${DOTFILES_PYTHON:-}" ] || {
+        echo '[ERROR] Interactive export requires Python 3.11 or newer' >&2
         return 1
     }
 }
 
-pick_export_rows() {
+# Read rows.json. Write the rows to save and to undo, or neither on cancel.
+pick_export_changes() {
     local root="$1" status=0
-    # Default fzf accept returns the highlighted row if nothing was marked.
-    # shellcheck disable=SC2016 # fzf sets FZF_SELECT_COUNT in its child shell.
-    FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' SHELL=/bin/sh \
-        fzf --multi --layout=reverse --delimiter=$'\t' \
-        --with-nth="${2:-2,3..}" --header='Tab: mark | Ctrl+A: mark matches | Enter: review | Esc: cancel' \
-        --bind 'enter:transform:[ "${FZF_SELECT_COUNT:-0}" -gt 0 ] && echo accept' \
-        --bind 'ctrl-a:select-all,double-click:ignore' \
-        <"$root/rows" >"$root/selected" || status=$?
+    "$DOTFILES_PYTHON" -B "$DOTFILES_DIR/scripts/export_menu.py" "$root" || status=$?
     case "$status" in
     0) ;;
-    1 | 130) rm -f "$root/selected"; log_info 'Export cancelled; checkout unchanged'; return 0 ;;
+    130) log_info 'Export cancelled; nothing changed'; return 0 ;;
     *) echo '[ERROR] Export selection failed' >&2; return 1 ;;
     esac
+}
+
+# Name everything that follows a yes.
+export_question() {
+    local saves="$1" save="" undo=""
+    [ "$UNDO_COUNT" -eq 0 ] || undo="undo $UNDO_COUNT on this machine"
+    if [ "$saves" -gt 0 ]; then
+        save="save $saves to the checkout only"
+        [ -z "$EXPORT_BASE" ] || save="save $saves, then commit, push and merge"
+    fi
+    echo "Continue: ${undo}${undo:+${save:+; }}${save}?"
 }
 
 queue_export() {
@@ -299,17 +307,22 @@ select_export_changes() {
         python=(python3 -I)
     fi
     python+=("$DOTFILES_DIR/scripts/export-changes.py" "$root")
-    "${python[@]}" >"$root/rows" || return 1
-    if [ ! -s "$root/rows" ]; then
+    "${python[@]}" || return 1
+    if jq -e 'length == 0' "$root/rows.json" >/dev/null; then
         log_info "No changes to export"
     else
-        pick_export_rows "$root" || return 1
+        pick_export_changes "$root" || return 1
     fi
-    if [ ! -s "$root/selected" ]; then
+    if [ ! -e "$root/selected" ]; then
         EXPORT_TARGETS=()
         return 0
     fi
     "${python[@]}" || return 1
+    UNDO_COUNT="$(jq length "$root/undo.json")" || return 1
+    if [ ! -s "$root/selected" ]; then
+        EXPORT_TARGETS=()
+        return 0
+    fi
     for index in "${!EXPORT_TARGETS[@]}"; do
         candidate="${EXPORT_CANDIDATES[$index]}"
         [ -f "$candidate" ] || continue
@@ -327,7 +340,8 @@ select_export_changes() {
 }
 
 cmd_export() (
-    local scope="${1:-}" root index reply interactive=false EXPORT_BASE=""
+    local scope="${1:-}" root index reply interactive=false
+    local EXPORT_BASE="" UNDO_COUNT=0 failed=false
     case "$#:$scope" in
     0: | 1:settings | 1:mcp | 1:plugins | 1:tools) ;;
     1:skills) cmd_export_skills; return ;;
@@ -354,7 +368,7 @@ cmd_export() (
     fi
     if [ "$interactive" = true ]; then
         select_export_changes "$root" || return 1
-        [ "${#EXPORT_TARGETS[@]}" -gt 0 ] || return 0
+        [ $((${#EXPORT_TARGETS[@]} + UNDO_COUNT)) -gt 0 ] || return 0
     fi
 
     echo "[INFO] Export plan"
@@ -362,17 +376,26 @@ cmd_export() (
         echo "[PLAN] ${EXPORT_LABELS[$index]}: ${EXPORT_TARGETS[$index]}"
         diff -u "${EXPORT_TARGETS[$index]}" "${EXPORT_CANDIDATES[$index]}" || [ "$?" -eq 1 ] || return 1
     done
-    [ "$interactive" = false ] || prepare_export_publish
-    printf '%s [y/N] ' "$(export_question 'Apply this export plan')"
+    if [ "$interactive" = true ]; then
+        print_undo_plan "$root/undo.json"
+        [ "${#EXPORT_TARGETS[@]}" -eq 0 ] || prepare_export_publish
+        printf '%s [y/N] ' "$(export_question "$(wc -l <"$root/selected" | tr -d ' ')")"
+    else
+        printf 'Apply this export plan? [y/N] '
+    fi
     read -r reply || reply=""
     case "$reply" in
     y | Y | yes | YES) ;;
     *)
-        log_info "Export cancelled; checkout unchanged"
+        log_info "Export cancelled; nothing changed"
         [ "$interactive" = true ] || return 1
         return 0
         ;;
     esac
+    if [ "${#EXPORT_TARGETS[@]}" -eq 0 ]; then
+        undo_export_changes "$root/undo.json"
+        return
+    fi
     if [ -f "$root/skills.json.base" ] && [ -f "$root/skills.json" ]; then
         preflight_skill_candidate "$root/skills.json" || return 1
     fi
@@ -385,5 +408,7 @@ cmd_export() (
     done
     apply_export_candidates "$root" || return 1
     log_info "Exported portable state to the checkout"
-    [ -z "$EXPORT_BASE" ] || publish_export "$root"
+    undo_export_changes "$root/undo.json" || failed=true
+    [ -z "$EXPORT_BASE" ] || publish_export "$root" || failed=true
+    [ "$failed" = false ]
 )

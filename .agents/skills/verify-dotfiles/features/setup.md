@@ -52,6 +52,9 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   bare origin with a fake `gh`. It covers the merge, a failed commit, push,
   pull request and check, and the return to the default branch. Only a real
   export proves the GitHub side.
+- **Export menu and undo.** `scripts/check-menu.py` drives the menu on a
+  terminal. `scripts/check-export.sh` undoes each kind of change on fixture
+  files with fake agent CLIs, so it does not prove real plugin or npm removal.
 - **Skill export and sync.** Run `bash scripts/check-skills.sh` to verify local
   changes, pending repository updates, and preservation of Rex stubs and Claude
   app synced skills in a temporary home.

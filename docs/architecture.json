@@ -403,7 +403,15 @@
     },
     {
       "from": "scripts/agents/export.sh",
+      "to": "scripts/agents/export-undo.sh"
+    },
+    {
+      "from": "scripts/agents/export.sh",
       "to": "scripts/checkout.sh"
+    },
+    {
+      "from": "scripts/agents/export-undo.sh",
+      "to": "scripts/agents/skills-stage.sh"
     },
     {
       "from": "scripts/agents/mcp.sh",
