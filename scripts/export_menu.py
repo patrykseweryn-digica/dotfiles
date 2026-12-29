@@ -137,7 +137,9 @@ class Decisions:
 
 
 def pretty(value):
-    return json.dumps(value, indent=2, ensure_ascii=False).splitlines()
+    # A JSON comma would mark an unchanged last item as different.
+    text = json.dumps(value, indent=2, ensure_ascii=False)
+    return [line.rstrip(",") for line in text.splitlines()]
 
 
 def draw(screen, palette, state):
