@@ -102,6 +102,15 @@ def plan_settings(live_text, live, managed, inventory, loads, disabled=()):
     return result, managed_servers
 
 
+def undo(document, live, managed, keys, servers):
+    """Restore repository settings and drop servers, keeping the file's layout."""
+    wanted = {key: managed[key] for key in keys}
+    for target in (document, live):
+        merge(target, wanted)
+        for name in servers:
+            target.get("mcp_servers", {}).pop(name, None)
+
+
 def render(local, managed_servers, expected, loads, dumps):
     text = dumps(local)
     if managed_servers:
@@ -319,6 +328,16 @@ def main():
         imported = select(live, managed)
         text = template_text if equal(imported, managed) else dumps(imported)
         atomic_write(Path(output[0]), text, loads)
+        return 0
+
+    if action == "undo" and dumps is not None:
+        request = json.loads(output[0])
+        document = import_module("tomlkit").loads(live_text)
+        undo(document, live, managed, request["settings"], request["mcp"])
+        text = dumps(document)
+        if not equal(loads(text), live):
+            raise ValueError("Codex TOML serialization changed the configuration")
+        atomic_write(source, text, loads)
         return 0
 
     try:

@@ -1,6 +1,7 @@
 """Exercise both public menus on a PTY without installing anything."""
 
 import errno
+import json
 import os
 import pty
 import re
@@ -21,7 +22,7 @@ from machine_status import Check, Report
 from task_menu import LABELS, Menu
 
 
-def drive(root, runner, *steps, size=(24, 80), no_color=False):
+def drive(root, runner, *steps, size=(24, 80), no_color=False, code=0):
     env = {
         "PATH": os.environ["PATH"],
         "HOME": str(root),
@@ -68,7 +69,7 @@ def drive(root, runner, *steps, size=(24, 80), no_color=False):
                     output += chunk
                 if keys:
                     os.write(master, keys)
-            assert process.wait(timeout=2) == 0, output[-500:]
+            assert process.wait(timeout=2) == code, output[-500:]
         finally:
             with suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
@@ -381,6 +382,56 @@ def check_workflow():
         assert run.call_count == 3
 
 
+def check_export_menu(root):
+    """Decide on each change, then on a group, and cancel without a trace."""
+
+    def change(row, action, kind, keep=""):
+        return {
+            "id": row,
+            "action": action,
+            "kind": kind,
+            "name": row,
+            "keep": keep,
+            "before": None if action == "ADD" else ["old"],
+            "after": None if action == "REMOVE" else ["new", "\033[2J"],
+        }
+
+    rows = [
+        change("model", "CHANGE", "pi"),
+        change("theme", "CHANGE", "pi"),
+        change("draw", "ADD", "skills"),
+        change("remote", "ADD", "plugins", keep="belongs to your account."),
+    ]
+    (root / "rows.json").write_text(json.dumps(rows))
+    command = [sys.executable, "-B", str(Path("scripts/export_menu.py").resolve())]
+    command.append(str(root))
+
+    def chosen(name):
+        lines = (root / name).read_text().splitlines()
+        return [line.split("\t")[0] for line in lines]
+
+    # Save, undo, then skip over the group name. A blocked undo stays skipped.
+    output = drive(
+        root,
+        command,
+        (b"0 save", b"susu"),
+        (b"Cannot undo remote", b"\r"),
+    )
+    assert b"\033[2J\"" not in output  # Values never reach the terminal raw.
+    assert (chosen("selected"), chosen("undone")) == (["model", "draw"], ["theme"])
+    # A key on a group name decides for the whole group.
+    drive(root, command, (b"0 save", b"\033OAu\r"))
+    assert (chosen("selected"), chosen("undone")) == ([], ["model", "theme"])
+    # Enter without a decision does nothing. A saves everything.
+    drive(root, command, (b"0 save", b"\r"), (b"Nothing chosen", b"a\r"))
+    assert len(chosen("selected")) == 4
+    for name in ("selected", "undone"):
+        (root / name).unlink()
+    for key in (b"\033", b"\003"):
+        drive(root, command, (b"0 save", b"s" + key), code=130)
+        assert not (root / "selected").exists()
+
+
 check_first_setup()
 check_missing_report()
 check_workflow()
@@ -393,6 +444,10 @@ for action, argument, make_arg in (
     assert op.args("make") == [action, make_arg]
 assert Operation("export", "settings").args("make") == ["export-settings"]
 assert execute("/usr/bin/false", "just", Operation("status")).exit_code != 0
+
+with tempfile.TemporaryDirectory() as tmp:
+    check_export_menu(Path(tmp))
+    print("Export menu passed")
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)

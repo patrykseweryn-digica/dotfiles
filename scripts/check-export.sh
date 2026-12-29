@@ -36,7 +36,13 @@ cd "$sandbox"
     require_export_picker() { :; }
     resume_export_branch() { :; }
     prepare_export_publish() { :; }
-    fzf() { grep -E "$mark" || return 130; }
+    # Match "id action kind name" rows, as the menu writes them.
+    pick_export_changes() {
+        jq -r '.[] | [.id, .action, .kind, .name] | @tsv' "$1/rows.json" >"$1/all"
+        grep -E "$mark" "$1/all" >"$1/selected" || true
+        grep -E "${undo:-^$}" "$1/all" >"$1/undone" || true
+        [ -s "$1/selected" ] || [ -s "$1/undone" ] || rm "$1/selected"
+    }
     codex_toml() { command cp codex.toml "$2"; }
     build_mcp_candidate() {
         [ "$2" = true ] || return 1
@@ -81,8 +87,144 @@ cd "$sandbox"
     plan_export "$root" ''
     mark=$'^(pi|tools):' select_export_changes "$root"
     [[ "${EXPORT_TARGETS[*]}" == 'pi.json tools.json' ]] || exit 1
+    [ "$UNDO_COUNT" = 0 ]
     rm -rf "$root"
+    # Save one change and undo another. The third stays as it is.
+    echo '{"one":false,"two":false,"three":false}' >pi.json
+    echo '{"one":true,"two":true,"three":true,"extra":true}' >live-pi.json
+    cp live-claude.json claude.json
+    PI_AGENT_DIR="$sandbox" mark=$'\tone$' undo=$'\ttwo$' cmd_export settings <<<y >log
+    jq -e '. == {one:true,two:false,three:false}' pi.json >/dev/null
+    jq -e '. == {one:true,two:false,three:true,extra:true}' live-pi.json >/dev/null
+    grep -q 'undo 1 on this machine; save 1 to the checkout only' log
+    # An undo alone needs no repository change. Cancelling changes nothing.
+    mark=absent undo=$'\tthree$' cmd_export settings <<<n >log
+    jq -e '.three' live-pi.json >/dev/null
+    mark=absent undo=$'\tthree$' cmd_export settings <<<y >log
+    jq -e '.three == false and .extra' live-pi.json >/dev/null
+    jq -e '.three == false' pi.json >/dev/null
+    jq -e '.three' "$(find .dotfiles-backup -name live-pi.json -newer pi.json | tail -1)" >/dev/null
+    # Never remove a marketplace that a remaining plugin needs.
+    echo '{"marketplaces":{},"plugins":{}}' >plugins.json
+    if mark=absent undo=store cmd_export plugins <<<y >log 2>&1; then exit 1; fi
+    grep -q 'needs store' log
+    if mark=absent undo='two.codex' cmd_export plugins <<<y >log 2>&1; then exit 1; fi
+    grep -q 'Codex account' log
     echo 'Selective export passed'
+)
+
+# Undo each kind against fixture files. Only agent CLIs and downloads are fake.
+# shellcheck disable=SC2030,SC2031,SC2034 # The subshell holds every fixture.
+(
+    export HOME="$sandbox/undo"
+    command mkdir -p "$HOME"/{bin,.agents/skills/{new,kept},.claude/{skills,plugins},lib/node_modules/pkg}
+    cd "$HOME"
+    QUIET=false
+    AGENT_SKILLS_DIR="$HOME/.agents/skills"
+    CLAUDE_SKILLS_DIR="$HOME/.claude/skills"
+    AGENT_DOCS_DIR="$HOME/.agents/docs"
+    SKILL_LOCK_LIVE="$HOME/.agents/.skill-lock.json"
+    CLAUDE_SETTINGS_FILE="$HOME/.claude/settings.json"
+    CLAUDE_USER_CONFIG="$HOME/.claude.json"
+    PI_SETTINGS_FILE="$HOME/pi.json"
+    PI_MCP_CONFIG="$HOME/pi-mcp.json"
+    CODEX_CONFIG="$HOME/config.toml"
+    CODEX_SETTINGS_TEMPLATE="$HOME/template.toml"
+    MCP_SERVERS=/dev/null
+    PLUGIN_MANIFEST="$HOME/plugins.json"
+    source "$DOTFILES_DIR/scripts/agents/common.sh"
+    source "$DOTFILES_DIR/scripts/agents/skills.sh"
+    source "$DOTFILES_DIR/scripts/agents/plugins-claude.sh"
+    # Keep the real renderer, but use a Python that already has tomlkit.
+    codex_toml() {
+        uv run --quiet --no-project --script "$DOTFILES_DIR/scripts/codex-toml.py" \
+            "$1" "$CODEX_CONFIG" "$CODEX_SETTINGS_TEMPLATE" "$MCP_SERVERS" "$2"
+    }
+    operation_run() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }
+    for cli in claude codex npm; do
+        printf '#!/bin/sh\necho "%s $*" >>"$HOME/calls"\n' "$cli" >"bin/$cli"
+        chmod +x "bin/$cli"
+    done
+    PATH="$HOME/bin:$PATH"
+    cleanup_staged_skills() { :; }
+    stage_locked_skills() {
+        [ ! -e offline ] || return 1
+        STAGED_SKILLS_ROOT="$HOME/stage"
+        STAGED_SKILLS_HOME="$STAGED_SKILLS_ROOT/home"
+        STAGED_SKILL_LOCK="$STAGED_SKILLS_ROOT/lock.json"
+        command mkdir -p "$STAGED_SKILLS_HOME/.agents/skills/gone"
+        touch "$STAGED_SKILLS_HOME/.agents/skills/gone/SKILL.md"
+        jq '.skills[].skillFolderHash = "abc"' "$SKILL_LOCK_REPO" >"$STAGED_SKILL_LOCK"
+    }
+    touch .agents/skills/{new,kept}/SKILL.md
+    ln -s "$AGENT_SKILLS_DIR/new" .claude/skills/new
+    echo '{"skills":{"new":{"source":"a/b"},"kept":{"source":"a/b"}}}' >"$SKILL_LOCK_LIVE"
+    echo '{"skills":{"gone":{"source":"a/c"}}}' >"$APPLIED_SKILL_LOCK"
+    echo '{"permissions":{"allow":["Bash(new)","mcp__mine__*","mcp__other__*"],"deny":["x"]},"model":"local"}' >"$CLAUDE_SETTINGS_FILE"
+    echo '{"secret":"keep","mcpServers":{"mine":{},"other":{}}}' >"$CLAUDE_USER_CONFIG"
+    echo '{"mcpServers":{"mine":{},"other":{}}}' >"$PI_MCP_CONFIG"
+    echo '{"plugins":{"local@store":[{"scope":"user"}]}}' >.claude/plugins/installed_plugins.json
+    echo '{}' >plugins.json
+    printf 'model = "repo"\n[tui]\nnotify = true\n' >template.toml
+    cat >config.toml <<'TOML'
+# mine
+model = "local"
+[tui]
+notify = false # note
+extra = 1
+[mcp_servers.mine]
+command = "a"
+[projects."/x"]
+trust = "yes"
+[mcp_servers.other]
+command = "b"
+TOML
+    ln -s ../lib/node_modules/pkg/cli.js bin/tool
+    touch lib/node_modules/pkg/cli.js
+    chmod +x lib/node_modules/pkg/cli.js
+    cat >undo.json <<'JSON'
+[{"kind":"claude","action":"CHANGE","name":"permissions","path":["permissions"],"before":{"allow":["Bash(old)"]}},
+ {"kind":"codex","action":"CHANGE","name":"tui","path":["tui"],"before":null},
+ {"kind":"mcp","action":"ADD","name":"mine","path":["mine"],"before":null},
+ {"kind":"plugins","action":"ADD","name":"marketplaces.store","path":["marketplaces","store"],"before":null,"after":{"source":"github","repo":"a/store"}},
+ {"kind":"plugins","action":"ADD","name":"local.claude","path":["plugins","local","claude"],"before":null,"after":"local@store"},
+ {"kind":"plugins","action":"REMOVE","name":"codexPlugins.p@m","path":["codexPlugins","p@m"],"before":"p@m","after":null},
+ {"kind":"skills","action":"ADD","name":"new","path":["skills","new"],"before":null},
+ {"kind":"skills","action":"REMOVE","name":"gone","path":["skills","gone"],"before":{"source":"a/c"}},
+ {"kind":"tools","action":"ADD","name":"pkg (tool)","path":["tools","pkg","tool"],"before":null}]
+JSON
+    UNDO_COUNT=9
+    undo_export_changes undo.json >log 2>&1 || { cat log; exit 1; }
+    jq -e '. == {model:"local",permissions:{allow:["Bash(old)","mcp__other__*"],deny:["x"]}}' "$CLAUDE_SETTINGS_FILE" >/dev/null
+    jq -e '. == {secret:"keep",mcpServers:{other:{}}}' "$CLAUDE_USER_CONFIG" >/dev/null
+    jq -e '.mcpServers == {other:{}}' "$PI_MCP_CONFIG" >/dev/null
+    ! grep -q mcp_servers.mine config.toml || exit 1
+    for text in '# mine' 'model = "local"' 'notify = true' 'extra = 1' 'mcp_servers.other' 'trust = "yes"'; do
+        grep -qF "$text" config.toml
+    done
+    [ ! -e .agents/skills/new ]
+    [ ! -L .claude/skills/new ]
+    [ -e .agents/skills/kept/SKILL.md ]
+    [ -f .claude/skills/gone/SKILL.md ]
+    jq -e '(.skills | keys) == ["gone","kept"]' "$SKILL_LOCK_LIVE" >/dev/null
+    # Recorded as applied from the repo, so sync does not report it again.
+    jq -e '.skills == {gone:{source:"a/c"}}' "$APPLIED_SKILL_LOCK" >/dev/null
+    printf '%s\n' 'claude plugin uninstall local@store --scope user --keep-data -y' \
+        'codex plugin add p@m' "npm uninstall --global --prefix $HOME pkg" \
+        'claude plugin marketplace remove store' | cmp - calls
+    backup="$(echo .dotfiles-backup/export-undo.*)$HOME"
+    [ -f "$backup/.agents/skills/new/SKILL.md" ]
+    jq -e '.mcpServers.mine' "$backup/.claude.json" >/dev/null
+    grep -q 'model = "local"' "$backup/config.toml"
+    # A failed download leaves the installed skill, and the rest still runs.
+    touch offline
+    echo '[{"kind":"skills","action":"CHANGE","name":"kept","path":["skills","kept"],"before":{"source":"a/d"}},
+        {"kind":"mcp","action":"ADD","name":"other","path":["other"],"before":null}]' >undo.json
+    if UNDO_COUNT=2 undo_export_changes undo.json >log 2>&1; then exit 1; fi
+    grep -q 'Could not undo skills: kept' log
+    [ -f .agents/skills/kept/SKILL.md ]
+    jq -e '.mcpServers == {}' "$CLAUDE_USER_CONFIG" >/dev/null
+    echo 'Undo passed'
 )
 
 # Publish to a local origin. Only GitHub itself is replaced.

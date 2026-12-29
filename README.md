@@ -231,23 +231,27 @@ additions enter the repository only through `export`.
   ran. Neither `sync` nor `upgrade` exports, commits, or pushes.
 - **`just export`**: requires a clean checkout and builds a plan for
   allowlisted settings, normalized MCP, skills, plugin membership, and
-  unambiguous global npm CLIs. In a terminal, mark changes in `fzf` with
-  `Tab` or all matches with `Ctrl+A`. Press `Enter` to review the diff,
+  unambiguous global npm CLIs. In a terminal, a menu lists each change with
+  what differs. Move with the arrows and press a key to decide:
+  `S` saves it to the repo, `U` restores the repo version on this machine and
+  `X` skips it. On a group name the key applies to the whole group, and `A`
+  saves everything. Press `Enter` to review the diff,
   then `y` to publish. Export commits the change on an `export/` branch,
   opens a pull request, waits until GitHub merges it after the checks, and
   returns to `master`. `Ctrl+C` during the wait is safe: GitHub still merges,
   and the next `export` or `sync` returns to `master`. If the checks fail, you
   get the link and stay on the export branch. Off the default branch, with
   unpushed commits or without GitHub access, export only saves the files and
-  says why. Press `Esc` in the picker to cancel. Without a terminal,
-  the full export asks for confirmation without a picker and only saves files.
+  says why. Press `Esc` in the menu to cancel. Without a terminal,
+  the full export asks for confirmation without a menu and only saves files.
   After confirmation, it validates changed skills against upstream before
-  writing and rolls back on failure. Export never edits runtime files.
+  writing and rolls back on failure. Only undo edits this machine, and it
+  first copies the old files to `~/.dotfiles-backup/export-undo.*`.
   Credentials, env values, HTTP headers, OAuth state, unsupported transports,
   and local paths stay local.
-- **`just export <category>`**: opens the same picker for one category.
-  Unmarked entries keep their repository values. For a new marketplace,
-  mark its entry along with its plugins. MCP export keeps existing server
+- **`just export <category>`**: opens the same menu for one category.
+  Skipped entries stay different. For a new marketplace,
+  save its entry along with its plugins. MCP export keeps existing server
   definitions. Use `just export skills` for intentional removals (such as
   `npx skills remove -g`) and source changes.
 

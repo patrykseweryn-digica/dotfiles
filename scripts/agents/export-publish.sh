@@ -37,14 +37,6 @@ prepare_export_publish() {
     echo "[WARN] Files will be saved without a commit or pull request: $reason" >&2
 }
 
-export_question() {
-    if [ -n "$EXPORT_BASE" ]; then
-        echo "$1, then commit, push and merge it?"
-    else
-        echo "$1 to the checkout only?"
-    fi
-}
-
 # Read by both exports: one "id<TAB>action<TAB>kind<TAB>name" row per change.
 export_change_lines() {
     awk -F '\t' '{ printf "- %s %s: %s\n", tolower($2), $3, $4 }' "$1"

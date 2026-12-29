@@ -2,7 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["tomlkit==0.13.2"]
 # ///
-"""List portable changes and narrow staged candidates to marked rows."""
+"""List portable changes, narrow staged candidates to the rows to save and
+describe the rows to undo on this machine."""
 
 import json
 import sys
@@ -78,7 +79,26 @@ def check_marketplaces(data, before, after):
                 )
 
 
-def filter_candidate(candidate, selected):
+def plain(value):
+    """Convert TOML values to ones that JSON can hold."""
+    value = value.unwrap() if hasattr(value, "unwrap") else value
+    return json.loads(json.dumps(value, default=str))
+
+
+def keep_reason(kind, path, action):
+    """Say why this machine cannot undo a change, or return an empty string."""
+    if path == ("dismissed",):
+        return "the skills CLI owns this list."
+    if kind == "plugins" and path[-1] == "codex":
+        return "this plugin belongs to your Codex account, not to one machine."
+    if action == "CHANGE" and path[0] in ("marketplaces", "codexMarketplaces"):
+        return "remove the marketplace and run sync instead."
+    if action != "ADD" and kind in ("mcp", "tools"):
+        return "run sync instead."
+    return ""
+
+
+def filter_candidate(candidate, saved, undone):
     kind = candidate.stem
     base = Path(f"{candidate}.base")
     if kind == "codex":
@@ -98,8 +118,10 @@ def filter_candidate(candidate, selected):
             )
 
     data = loads(base.read_text())
+    live = loads(candidate.read_text())
     before = entries(kind, data)
     after = entries(kind, loads(candidate.read_text()))
+    rows = []
     changed = False
     paths = sorted(before.keys() | after.keys())
     if kind == "tools":
@@ -113,32 +135,59 @@ def filter_candidate(candidate, selected):
             continue
         else:
             action = "CHANGE"
-        # Never use display text as an identifier or show settings values in fzf.
+        # Never use display text as an identifier.
         row = f"{kind}:{index}"
-        if selected is None:
-            label = ".".join(path)
-            if kind == "tools":
-                label = f"{path[1]} ({path[2]})"
-            elif path[0] == kind and len(path) > 1:
-                label = ".".join(path[1:])
-            print(row, action, kind, ascii(label)[1:-1], sep="\t")
-        elif row in selected:
+        label = ".".join(path)
+        if kind == "tools":
+            label = f"{path[1]} ({path[2]})"
+        elif path[0] == kind and len(path) > 1:
+            label = ".".join(path[1:])
+        change = {
+            "id": row,
+            "action": action,
+            "kind": kind,
+            "name": ascii(label)[1:-1],
+            "path": path,
+            "keep": keep_reason(kind, path, action),
+            "before": plain(before.get(path)),
+            "after": plain(after.get(path)),
+        }
+        if saved is None:
+            rows.append(change)
+        elif row in saved:
             apply(data, after, path)
             changed = True
-    if selected is None:
-        return
+        elif row in undone:
+            if change["keep"]:
+                sys.exit(f"[ERROR] Cannot undo {label}: {change['keep']}")
+            if kind == "plugins":
+                apply(live, before, path)
+            rows.append(change)
+    if saved is None:
+        return rows
+    if kind == "plugins" and rows:
+        check_marketplaces(live, before, after)
     if not changed:
         candidate.unlink()
-        return
+        return rows
     if kind == "plugins":
         check_marketplaces(data, before, after)
     candidate.write_text(dumps(data))
+    return rows
+
+
+def ids(path):
+    return {line.split("\t", 1)[0] for line in path.read_text().splitlines()}
 
 
 root = Path(sys.argv[1])
-marks = root / "selected"
-selected = None
-if marks.exists():
-    selected = {line.split("\t", 1)[0] for line in marks.read_text().splitlines()}
-for base in sorted(root.glob("*.base")):
-    filter_candidate(base.with_suffix(""), selected)
+saved = undone = None
+if (root / "selected").exists():
+    saved, undone = ids(root / "selected"), ids(root / "undone")
+changes = [
+    change
+    for base in sorted(root.glob("*.base"))
+    for change in filter_candidate(base.with_suffix(""), saved, undone)
+]
+output = "rows.json" if saved is None else "undo.json"
+(root / output).write_text(json.dumps(changes))

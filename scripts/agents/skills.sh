@@ -559,7 +559,7 @@ cmd_export_skills() (
     require_export_picker || return 1
     resume_export_branch || return 1
 
-    local root name path reply EXPORT_BASE=""
+    local root name path reply EXPORT_BASE="" UNDO_COUNT=0 failed=false
     root="$(mktemp -d)" || return 1
     trap 'rm -rf "$root"' EXIT
     cp "$SKILL_LOCK_REPO" "$root/base" || return 1
@@ -597,20 +597,30 @@ cmd_export_skills() (
     done <"$root/names"
 
     skill_export_changes "$root/base" "$root/live" >"$root/changes" || return 1
-    jq -r '
-        def source: .sourceUrl // .source // "unknown";
-        .[] | [.name, .action, "skills", .name,
-            (if .action == "CHANGE SOURCE" then
-                ((.before | source) + " -> " + (.after | source))
-             else (.after // .before | source) end)] | @tsv
-    ' "$root/changes" >"$root/rows" || return 1
-    if [ ! -s "$root/rows" ]; then
+    jq '
+        def source: if . == null then null
+            else {source: (.sourceUrl // .source), skillPath, ref} end;
+        map({id: .name, name, kind: "skills", path: ["skills", .name], keep: "",
+            action: (if .action == "CHANGE SOURCE" then "CHANGE" else .action end),
+            before: (.before | source), after: (.after | source)})
+    ' "$root/changes" >"$root/rows.json" || return 1
+    if jq -e 'length == 0' "$root/rows.json" >/dev/null; then
         log_info 'No global skill changes to export'
         return 0
     fi
 
-    pick_export_rows "$root" 2,4,5 || return 1
-    [ -s "$root/selected" ] || return 0
+    pick_export_changes "$root" || return 1
+    [ -e "$root/selected" ] || return 0
+    cut -f 1 "$root/undone" >"$root/undone-names" || return 1
+    # Undo needs the whole lock entry, not the short form shown in the menu.
+    jq --rawfile names "$root/undone-names" --slurpfile changes "$root/changes" '
+        ($names | split("\n")) as $names |
+        map(select(.id as $id | $names | index($id)) | .name as $name |
+            .before = first($changes[0][] | select(.name == $name)).before)
+    ' "$root/rows.json" >"$root/undo.json" || return 1
+    # Read by export_question in scripts/agents/export.sh.
+    # shellcheck disable=SC2034
+    UNDO_COUNT="$(jq length "$root/undo.json")" || return 1
 
     cut -f 1 "$root/selected" >"$root/selected-names" || return 1
     jq -e -S --slurpfile changes "$root/changes" --rawfile selected "$root/selected-names" '
@@ -635,15 +645,22 @@ cmd_export_skills() (
                  else .skills[$change.name] = ($change.after | portable) end)
     ' "$root/base" >"$root/candidate" || return 1
 
-    echo '[PLAN] Selected skill changes:'
-    diff -u "$root/base" "$root/candidate" || true
-    prepare_export_publish
-    printf '%s [y/N] ' "$(export_question 'Apply selected skill changes')"
+    if [ -s "$root/selected" ]; then
+        echo '[PLAN] Selected skill changes:'
+        diff -u "$root/base" "$root/candidate" || true
+    fi
+    print_undo_plan "$root/undo.json"
+    [ ! -s "$root/selected" ] || prepare_export_publish
+    printf '%s [y/N] ' "$(export_question "$(wc -l <"$root/selected" | tr -d ' ')")"
     read -r reply || reply=''
     case "$reply" in
     y | Y | yes | YES) ;;
-    *) log_info 'Skill export cancelled; checkout unchanged'; return 0 ;;
+    *) log_info 'Skill export cancelled; nothing changed'; return 0 ;;
     esac
+    if [ ! -s "$root/selected" ]; then
+        undo_export_changes "$root/undo.json"
+        return
+    fi
     preflight_skill_candidate "$root/candidate" || return 1
     require_clean_export_checkout || return 1
     cmp -s "$root/base" "$SKILL_LOCK_REPO" || {
@@ -657,7 +674,9 @@ cmd_export_skills() (
     EXPORT_CANDIDATES=("$root/candidate")
     apply_export_candidates "$root" || return 1
     log_info 'Exported selected skill changes to the checkout'
-    [ -z "$EXPORT_BASE" ] || publish_export "$root"
+    undo_export_changes "$root/undo.json" || failed=true
+    [ -z "$EXPORT_BASE" ] || publish_export "$root" || failed=true
+    [ "$failed" = false ]
 )
 
 cmd_pull_skills() {
