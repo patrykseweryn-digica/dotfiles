@@ -174,6 +174,13 @@ collect_cursor_mcp() {
     collect_json_mcp cursor "${1:-$CURSOR_MCP_CONFIG}"
 }
 
+# Kimi also holds machine-local servers, so only managed and retired ones count.
+collect_kimi_mcp() {
+    collect_json_mcp kimi "${1:-$KIMI_MCP_CONFIG}" |
+        jq -c --slurpfile mcp "$MCP_SERVERS" --argjson retired "$RETIRED_MCP_SERVERS" '
+            select(.name as $n | ($mcp[0] | has($n)) or ($retired | index($n) != null))'
+}
+
 available_mcp_runtimes() {
     runtime_active codex &&
         { [ -n "${codex_plan:-}" ] || command -v codex >/dev/null 2>&1; } &&
@@ -396,9 +403,10 @@ mcp_config_rows() {
     ! runtime_active pi || printf 'pi|%s\n' "$PI_MCP_CONFIG"
     ! runtime_active antigravity || printf 'antigravity|%s\n' "$ANTIGRAVITY_MCP_CONFIG"
     ! runtime_active cursor || printf 'cursor|%s\n' "$CURSOR_MCP_CONFIG"
+    ! runtime_active kimi || printf 'kimi|%s\n' "$KIMI_MCP_CONFIG"
 }
 
-# Jev is native in Pi. Grok and Kimi only receive Jev, not the shared set.
+# Jev is native in Pi. Grok only receives Jev, not the shared set.
 jev_mcp() {
     local action="$1" python runtime
     local -a targets=()
@@ -428,7 +436,7 @@ mcp_matches() {
 cmd_mcp_check() {
     local rows wanted actual runtime config classified failed=false
     if ! jev_mcp check; then
-        echo "[ERROR] Jev runtime or Grok/Kimi MCP config needs attention" >&2
+        echo "[ERROR] Jev runtime or Grok MCP config needs attention" >&2
         failed=true
     fi
     while IFS='|' read -r runtime config; do
@@ -446,13 +454,15 @@ cmd_mcp_check() {
 
     rows="$(mktemp)"
     wanted="$(mktemp)"
-    collect_mcp_rows | selected_mcp_rows >"$rows" || {
+    {
+        collect_mcp_rows && { ! runtime_active kimi || collect_kimi_mcp; }
+    } | selected_mcp_rows >"$rows" || {
         rm -f "$rows" "$wanted"
         return 1
     }
     normalize_mcp_inventory "$MCP_SERVERS" >"$wanted"
 
-    for runtime in codex claude pi antigravity cursor; do
+    for runtime in codex claude pi antigravity cursor kimi; do
         runtime_active "$runtime" || continue
         # The native Pi file also contains machine-local servers.
         if [ "$runtime" = pi ]; then
@@ -662,7 +672,7 @@ render_json_mcp_config() {
             ((.mcpServers // {}) | del(.[$retired[]]));
             .[$entry.key] as $live
             | .[$entry.key] = (
-                (($live // {}) | del(.command, .args, .url, .type, .disabled))
+                (($live // {}) | del(.command, .args, .url, .type, .transport, .disabled))
                 + ($entry.value
                     | if ((.type // "") == "http") then
                         {url}
@@ -704,6 +714,14 @@ sync_cursor_mcp_config() {
     sync_json_mcp_config Cursor "$CURSOR_MCP_CONFIG"
 }
 
+sync_kimi_mcp_config() {
+    if [ -L "$KIMI_MCP_CONFIG" ]; then
+        echo "[ERROR] Refusing to replace a symlink: $KIMI_MCP_CONFIG" >&2
+        return 1
+    fi
+    sync_json_mcp_config Kimi "$KIMI_MCP_CONFIG"
+}
+
 cmd_push_mcp() {
     log_skipped_agent_elements mcp
     jev_mcp install || return 1
@@ -721,7 +739,10 @@ cmd_push_mcp() {
         sync_antigravity_mcp_config || return 1
     fi
     if runtime_active cursor; then
-        sync_cursor_mcp_config
+        sync_cursor_mcp_config || return 1
+    fi
+    if runtime_active kimi; then
+        sync_kimi_mcp_config
     fi
 }
 
@@ -736,15 +757,15 @@ cmd_mcp_plan() {
 }
 
 plan_mcp_inventory() {
-    local claude_json="" pi_json="" antigravity_json="" cursor_json=""
+    local claude_json="" pi_json="" antigravity_json="" cursor_json="" kimi_json=""
     local rows filtered wanted conflicts actual runtime names
     local missing_configs="" filter_err non_portable mcp_err drifted=""
     local retired_runtimes status=PASS
     case "$1" in
     0) ;;
-    2) drifted="Jev runtime or Grok/Kimi config" ;;
+    2) drifted="Jev runtime or Grok config" ;;
     *)
-        emit_state_plan FAIL mcp none "Cannot check Jev runtime or Grok/Kimi config"
+        emit_state_plan FAIL mcp none "Cannot check Jev runtime or Grok config"
         return 0
         ;;
     esac
@@ -770,6 +791,11 @@ plan_mcp_inventory() {
         emit_state_plan FAIL mcp none 'Cursor MCP config is unreadable or invalid'
         return 0
     fi
+    if runtime_active kimi && [ -s "$KIMI_MCP_CONFIG" ] &&
+        ! kimi_json="$(read_json_config "$KIMI_MCP_CONFIG")"; then
+        emit_state_plan FAIL mcp none 'Kimi MCP config is unreadable or invalid'
+        return 0
+    fi
     ! runtime_active codex || [ -f "$CODEX_CONFIG" ] ||
         missing_configs="${missing_configs:+${missing_configs}$'\n'}codex"
     ! runtime_active claude || [ -n "$claude_json" ] ||
@@ -780,6 +806,8 @@ plan_mcp_inventory() {
         missing_configs="${missing_configs:+${missing_configs}$'\n'}antigravity"
     ! runtime_active cursor || [ -n "$cursor_json" ] ||
         missing_configs="${missing_configs:+${missing_configs}$'\n'}cursor"
+    ! runtime_active kimi || [ -n "$kimi_json" ] ||
+        missing_configs="${missing_configs:+${missing_configs}$'\n'}kimi"
     if [ -n "$missing_configs" ]; then
         emit_category_plan FAIL mcp MCP "" \
             "missing config: $(format_plan_list "$missing_configs")"
@@ -798,7 +826,8 @@ plan_mcp_inventory() {
             { ! runtime_active claude || collect_claude_mcp - <<<"$claude_json"; } &&
             { ! runtime_active pi || collect_pi_mcp - <<<"$pi_json"; } &&
             { ! runtime_active antigravity || collect_antigravity_mcp - <<<"$antigravity_json"; } &&
-            { ! runtime_active cursor || collect_cursor_mcp - <<<"$cursor_json"; }
+            { ! runtime_active cursor || collect_cursor_mcp - <<<"$cursor_json"; } &&
+            { ! runtime_active kimi || collect_kimi_mcp - <<<"$kimi_json"; }
     } | selected_mcp_rows >"$rows"; then
         rm -f "$rows" "$wanted"
         mcp_err="$(jq -r '.mcpError // empty' <<<"$codex_plan" 2>/dev/null || true)"
@@ -857,7 +886,7 @@ plan_mcp_inventory() {
     if [ -n "$drifted" ]; then
         status="$(merge_plan_status "$status" UPDATE)"
     fi
-    for runtime in codex claude pi antigravity cursor; do
+    for runtime in codex claude pi antigravity cursor kimi; do
         runtime_active "$runtime" || continue
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"

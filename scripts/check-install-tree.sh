@@ -716,6 +716,74 @@ STUB
     fi
     grep -Fxq '{broken' "$cursor/mcp.json"
 )
+# Kimi Code sync: one rendered AGENTS.md, MCP config, and SKIP when excluded.
+# Kimi reads ~/.agents/skills itself, so sync adds no skills link.
+(
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR KIMI_CODE_HOME
+    export HOME="$scratch/kimi-home"
+    export DOTFILES_ENV_FILE="$scratch/kimi.env"
+    upstream="$scratch/kimi-plain-talk-upstream"
+    cp -R "$scratch/agy-plain-talk-upstream" "$upstream"
+    export PLAIN_TALK_SOURCE_URL="$upstream"
+    kimi_agents() { bash "$DOTFILES_DIR/sync-agents.sh" --quiet "$@"; }
+    # Capture first: grep -q would end the plan with SIGPIPE under pipefail.
+    kimi_plan_has() {
+        local plan
+        plan="$(DOTFILES_SCOPE="$1" kimi_agents state-plan)" && grep -q "$2" <<<"$plan"
+    }
+    kimi="$HOME/.kimi-code"
+    mkdir -p "$kimi"
+    printf '%s\n' '{"mcpServers":{"playwright":{"command":"npx","args":[]},"todoist":{"transport":"stdio","command":"old"},"mine":{"command":"true"}}}' >"$kimi/mcp.json"
+    cp "$kimi/mcp.json" "$scratch/kimi-mcp-before.json"
+
+    # E4: an excluded harness reports SKIP and leaves ~/.kimi-code alone.
+    printf 'DOTFILES_SELECTION=agents/harness,-agents/harness/kimi-code,agents/config,agents/mcp,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    kimi_plan_has settings '^SKIP	settings:kimi	none	'
+    kimi_plan_has mcp '^SKIP	mcp	none	Kimi MCP '
+    grep -q '^\[SKIP\] Kimi Code' <<<"$(kimi_agents kimi-install)"
+    [ ! -e "$kimi/AGENTS.md" ]
+    cmp "$kimi/mcp.json" "$scratch/kimi-mcp-before.json"
+
+    # E1: one copy of each part; your own file is backed up; repeat is identical.
+    printf 'DOTFILES_SELECTION=agents/harness/kimi-code,agents/config/kimi,agents/plugins,agents/mcp,-agents/mcp/exa\n' >"$DOTFILES_ENV_FILE"
+    printf 'my own\n' >"$kimi/AGENTS.md"
+    kimi_plan_has settings '^UPDATE	settings:kimi	update	'
+    kimi_agents kimi-install 2>/dev/null
+    [ "$(cat "$HOME"/.dotfiles-backup/kimi-AGENTS.md.*/AGENTS.md)" = 'my own' ]
+    [ "$(grep -c '^# Global Preferences$' "$kimi/AGENTS.md")" = 1 ]
+    [ "$(grep -c '^# Plain talk' "$kimi/AGENTS.md")" = 1 ]
+    cp "$kimi/AGENTS.md" "$scratch/kimi-agents.md"
+    kimi_agents kimi-install
+    cmp "$kimi/AGENTS.md" "$scratch/kimi-agents.md"
+    kimi_agents kimi-check
+    kimi_plan_has settings '^PASS	settings:kimi	'
+    [ ! -e "$kimi/skills" ]
+
+    # A refreshed plain-talk cache reaches the rendered file.
+    printf '# Plain talk v2\n' >"$upstream/plugins/plain-talk/rules/AGENTS.md"
+    git -C "$upstream" -c user.name=Test -c user.email=test@example.org \
+        -c core.hooksPath=/dev/null commit -qam "v2"
+    kimi_agents plain-talk-sync --refresh
+    kimi_plan_has settings '^UPDATE	settings:kimi	update	'
+    kimi_agents push-plugins
+    grep -Fxq '# Plain talk v2' "$kimi/AGENTS.md"
+
+    # E2: shared servers without excluded and retired ones; local ones stay.
+    jq -e --slurpfile want "$DOTFILES_DIR/.agents/mcp-servers.json" '
+        .mcpServers | (keys == (($want[0] | keys) - ["exa"] + ["mine"] | sort))
+        and (.todoist | keys == ["url"]) and .jev.command == "sh"
+    ' "$kimi/mcp.json" >/dev/null
+    kimi_agents push-mcp
+    kimi_agents mcp-check >/dev/null
+    kimi_plan_has mcp '^PASS	mcp	none	MCP state matches repository intent$'
+    printf '{broken\n' >"$kimi/mcp.json"
+    kimi_plan_has mcp '^FAIL	mcp	none	Kimi MCP config' 2>/dev/null
+    if kimi_agents kimi-install 2>/dev/null; then
+        echo "kimi-install accepted invalid mcp.json" >&2
+        exit 1
+    fi
+    grep -Fxq '{broken' "$kimi/mcp.json"
+)
 # A plugin that the repository does not declare warns. It never blocks sync.
 (
     export HOME="$scratch/unknown" PATH="$scratch/unknown/bin:$PATH"

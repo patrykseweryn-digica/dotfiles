@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["tomlkit==0.13.2"]
 # ///
-"""Install the local Jev runtime and merge only Jev into Grok and Kimi."""
+"""Install the local Jev runtime and merge only Jev into Grok."""
 
 import json
 import os
@@ -179,8 +179,6 @@ def main() -> int:
     files = {
         "grok": Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
         / "config.toml",
-        "kimi": Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code")
-        / "mcp.json",
     }
     changes = {}
     for name in targets:

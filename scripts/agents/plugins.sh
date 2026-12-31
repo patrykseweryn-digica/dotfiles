@@ -273,6 +273,7 @@ cmd_plugins_update() {
     cmd_plain_talk_sync --refresh || failed=true
     ! runtime_active antigravity || sync_antigravity_plain_talk || failed=true
     sync_cursor_plain_talk || failed=true
+    sync_kimi_plain_talk || failed=true
     [ "$failed" = false ]
 }
 
@@ -344,6 +345,7 @@ cmd_push_plugins() {
     cmd_plain_talk_sync || failed=true
     ! runtime_active antigravity || sync_antigravity_plain_talk || failed=true
     sync_cursor_plain_talk || failed=true
+    sync_kimi_plain_talk || failed=true
     [ "$failed" = false ]
 }
 

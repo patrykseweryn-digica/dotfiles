@@ -88,7 +88,7 @@ report skipped elements with `<path>` and their reason.
   and its plugin marketplace skip with `requires agents/harness/<name>`.
   Without Codex, apply creates nothing under `$CODEX_HOME` and never calls
   the Codex CLI. `~/.agents/skills` belongs to `agents/skills` and stays.
-  Codex and Grok Build read it directly. Status reports each skipped runtime in
+  Codex, Grok Build and Kimi Code read it directly. Status reports each skipped runtime in
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
   selected`: `mcp` for every harness, `skills` for Claude, Pi, Antigravity and Cursor, and
   `plugins` for Codex, Claude, Antigravity and Cursor. When a harness without a marketplace
@@ -107,6 +107,11 @@ report skipped elements with `<path>` and their reason.
   `~/.cursor/skills` to `~/.agents/skills` unless it holds a skill missing
   there, and syncs `~/.cursor/mcp.json`. `./sync-agents.sh cursor-check`
   checks the rules and skills.
+  For Kimi Code, `sync-agents.sh` renders `.agents/AGENTS.md` plus the cached
+  `plain-talk` rules to `$KIMI_CODE_HOME/AGENTS.md` (`agents/config/kimi`,
+  default `~/.kimi-code`) and syncs `mcp.json` there. It keeps local servers
+  and status does not offer them for export. `./sync-agents.sh kimi-check`
+  checks the instructions.
 - Git links default to selected. See [Git links per machine](../../../../README.md#git-links-per-machine)
   for per-file exclusions and `DOTFILES_GIT_VARIANT`.
 - `work/identity`: employer Git identity (`~/.config/git/config-work` rendered

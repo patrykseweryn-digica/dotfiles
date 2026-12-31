@@ -359,6 +359,10 @@
     },
     {
       "from": "sync-agents.sh",
+      "to": "scripts/agents/kimi.sh"
+    },
+    {
+      "from": "sync-agents.sh",
       "to": "scripts/agents/mcp.sh"
     },
     {

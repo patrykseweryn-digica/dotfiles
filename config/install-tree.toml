@@ -385,8 +385,8 @@ label = "Grok Build"
 tools = ["Grok Build"]
 
 ["agents/harness/kimi-code"]
-label = "Kimi Code (MCP only)"
-files = ["scripts/jev/sync.py"]
+label = "Kimi Code"
+files = ["scripts/agents/kimi.sh"]
 
 ["agents/tools"]
 label = "Agent tools"
@@ -478,6 +478,11 @@ files = ["scripts/agents/antigravity.sh"]
 label = "Cursor global rule"
 requires = ["agents/harness/cursor-cli"]
 files = ["scripts/agents/cursor.sh"]
+
+["agents/config/kimi"]
+label = "Kimi Code instructions"
+requires = ["agents/harness/kimi-code"]
+files = ["scripts/agents/kimi.sh"]
 
 ["agents/config/summarize"]
 label = "Summarize config"

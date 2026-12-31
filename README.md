@@ -374,14 +374,18 @@ pinned versions without rewriting the inventory.
 
 - **Shared skills**: `~/.agents/skills` holds the single skill set, installed
   unpinned from `.agents/skill-lock.json` (personal skills live in
-  `p-severin/skills`; the repo keeps only `verify-dotfiles`). Codex and Grok
-  read `~/.agents/skills` directly. Claude Code uses per-skill symlinks. Pi
+  `p-severin/skills`; the repo keeps only `verify-dotfiles`). Codex, Grok
+  and Kimi read `~/.agents/skills` directly. Claude Code uses per-skill
+  symlinks. Pi
   (`~/.pi/agent/skills`) and Cursor (`~/.cursor/skills`) use one directory
   symlink, so removals leave no stale entries.
 - **Cursor CLI**: sync renders `.agents/AGENTS.md` to
   `~/.cursor/rules/global-preferences.mdc`, links `plain-talk.mdc` next to it
   and adds the shared servers to `~/.cursor/mcp.json`. Your other rules and
   servers stay.
+- **Kimi Code**: sync renders `.agents/AGENTS.md` and the `plain-talk` rules
+  into one `~/.kimi-code/AGENTS.md` and adds the shared servers to
+  `~/.kimi-code/mcp.json`. Your other servers stay.
 - **Rex**: `rex skill setup` owns the local `rex` skill. Status and export
   ignore its marked stub. Sync and upgrade preserve it without adding it
   to the shared lock. Other skills still need an upstream source.
@@ -416,7 +420,7 @@ pinned versions without rewriting the inventory.
 
 Select `agents/mcp/jev` and the harnesses you use under `agents/harness`:
 `claude-code`, `codex`, `grok-build`, or `kimi-code`. Run `just sync`.
-Grok and Kimi get only this server. Install Kimi Code separately. Pi uses
+Grok gets only this server. Install Kimi Code separately. Pi uses
 its native classifier and its own credentials. Sync does not add a blanket
 Claude permission for Jev.
 

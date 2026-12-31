@@ -15,6 +15,8 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     ANTIGRAVITY_MCP_CONFIG="${ANTIGRAVITY_MCP_CONFIG:-${ANTIGRAVITY_HOME}/config/mcp_config.json}"
     CURSOR_HOME="${CURSOR_HOME:-${HOME}/.cursor}"
     CURSOR_MCP_CONFIG="${CURSOR_MCP_CONFIG:-${CURSOR_HOME}/mcp.json}"
+    KIMI_HOME="${KIMI_CODE_HOME:-${HOME}/.kimi-code}"
+    KIMI_MCP_CONFIG="${KIMI_HOME}/mcp.json"
     PI_SETTINGS_TEMPLATE="${PI_SETTINGS_TEMPLATE:-${DOTFILES_DIR}/config/pi/settings.json}"
     CODEX_HOME="${CODEX_HOME:-${HOME}/.codex}"
     CODEX_CONFIG="${CODEX_CONFIG:-${CODEX_HOME}/config.toml}"
@@ -61,9 +63,9 @@ source "${DOTFILES_DIR}/scripts/groups.sh"
 source "${DOTFILES_DIR}/scripts/managed-links.sh"
 
 # Agent runtimes that shared steps (MCP, skills, plugins) write to: name,
-# label, and the install tree harness each needs. Codex and Grok Build read
-# skills from ~/.agents/skills, which belongs to agents/skills, not to a
-# harness.
+# label, and the install tree harness each needs. Codex, Grok Build
+# and Kimi Code read skills from ~/.agents/skills, which belongs to
+# agents/skills, not to a harness.
 # shellcheck disable=SC2034
 AGENT_RUNTIME_TABLE='codex Codex agents/harness/codex
 claude Claude agents/harness/claude-code
@@ -128,6 +130,8 @@ source "${DOTFILES_DIR}/scripts/agents/pi.sh"
 source "${DOTFILES_DIR}/scripts/agents/antigravity.sh"
 # shellcheck source=scripts/agents/cursor.sh
 source "${DOTFILES_DIR}/scripts/agents/cursor.sh"
+# shellcheck source=scripts/agents/kimi.sh
+source "${DOTFILES_DIR}/scripts/agents/kimi.sh"
 # shellcheck source=scripts/agents/settings.sh
 source "${DOTFILES_DIR}/scripts/agents/settings.sh"
 # shellcheck source=scripts/agents/export.sh
@@ -138,6 +142,7 @@ cmd_state_plan() {
     local codex_diff_keys="" codex_detail="" codex_models="" claude_settings=""
     local PLAN_VALIDATED_MANIFEST=""
     local want_codex=false want_claude=false want_pi=false want_antigravity=false want_cursor=false
+    local want_kimi=false
     local want_herdr=false want_mcp=false want_skills=false want_plugins=false
 
     paths_load || return 1
@@ -148,6 +153,7 @@ cmd_state_plan() {
     ! path_active agents/config/pi-packages || want_pi=true
     ! path_active agents/config/antigravity || want_antigravity=true
     ! path_active agents/config/cursor || want_cursor=true
+    ! path_active agents/config/kimi || want_kimi=true
     ! path_active agents/tools/herdr || want_herdr=true
     ! path_active agents/mcp || want_mcp=true
     ! path_active agents/skills || want_skills=true
@@ -159,6 +165,7 @@ cmd_state_plan() {
         want_pi=false
         want_antigravity=false
         want_cursor=false
+        want_kimi=false
         want_herdr=false
     fi
     [ "$scope" = all ] || [ "$scope" = mcp ] || want_mcp=false
@@ -238,6 +245,12 @@ cmd_state_plan() {
             path_skip_row settings:cursor "Cursor settings" agents/config/cursor
         fi
 
+        if [ "$want_kimi" = true ]; then
+            plan_kimi_settings || return 1
+        else
+            path_skip_row settings:kimi "Kimi settings" agents/config/kimi
+        fi
+
         if [ "$want_herdr" = false ]; then
             path_skip_row hooks "Herdr hook" agents/tools/herdr
         elif [ "$want_claude" = false ]; then
@@ -293,7 +306,7 @@ cmd_state_plan() {
 
 cmd_settings_install() {
     if [ "$#" -ne 1 ]; then
-        echo "Usage: $0 settings-install {codex|claude|pi|antigravity|cursor}" >&2
+        echo "Usage: $0 settings-install {codex|claude|pi|antigravity|cursor|kimi}" >&2
         return 1
     fi
     case "${1:-}" in
@@ -317,8 +330,11 @@ cmd_settings_install() {
     cursor)
         install_cursor_config
         ;;
+    kimi)
+        install_kimi_config
+        ;;
     *)
-        echo "Usage: $0 settings-install {codex|claude|pi|antigravity|cursor}" >&2
+        echo "Usage: $0 settings-install {codex|claude|pi|antigravity|cursor|kimi}" >&2
         return 1
         ;;
     esac
@@ -352,6 +368,9 @@ cmd_install() {
         install_cursor_config || failed+=("Cursor config")
     fi
     sync_cursor_skills || failed+=("Cursor skills")
+    if path_active agents/config/kimi; then
+        install_kimi_config || failed+=("Kimi config")
+    fi
     ! path_active agents/mcp || cmd_push_mcp || failed+=(MCP)
     if path_active agents/plugins && [ "$plugins_ready" = true ]; then
         ! runtime_active claude || cmd_claude_plugins_push ||
@@ -397,7 +416,8 @@ state-plan | settings-install | install | push-mcp | mcp-check | \
     plugins-check | plugins-update | plain-talk-sync | plain-talk-check | \
     codex-install | codex-check | \
     codex-plugins-check | pi-install | pi-check | antigravity-install | \
-    antigravity-check | cursor-install | cursor-check | claude-install | \
+    antigravity-check | cursor-install | cursor-check | \
+    kimi-install | kimi-check | claude-install | \
     claude-prune | claude-settings-check)
     # Ask Git before writing skills. Sync plans ask again only after a refusal,
     # so that new access is noticed; plain status stays offline.
@@ -525,6 +545,12 @@ cursor-install)
 cursor-check)
     cmd_cursor_check
     ;;
+kimi-install)
+    cmd_kimi_install
+    ;;
+kimi-check)
+    cmd_kimi_check
+    ;;
 claude-install)
     cmd_claude_install
     ;;
@@ -584,6 +610,8 @@ claude-settings-check)
     echo "                  Exit 1 if Antigravity config drifts"
     echo "  cursor-install   Sync global rule, skills, plain-talk, and MCP for Cursor CLI"
     echo "  cursor-check     Exit 1 if Cursor rules or skills drift"
+    echo "  kimi-install     Render AGENTS.md with plain-talk and sync MCP for Kimi Code"
+    echo "  kimi-check       Exit 1 if Kimi instructions drift"
     echo "  claude-install   Link AGENTS.md, generate Claude settings, install plugins and skills"
     echo "  skills-update    Update global skills shared by Codex, Claude, and Pi"
     echo "  claude-export    Sync installed Claude plugins/marketplaces into manifest"
