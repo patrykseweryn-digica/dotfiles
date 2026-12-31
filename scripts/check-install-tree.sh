@@ -130,6 +130,15 @@ export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
         jq -e '(.mcpServers // .) | .garmin and .local and
             (has("garmin-givemydata") or has("playwright") | not)' "$config" >/dev/null
     done
+    printf '[mcp_servers.%s]\ncommand = "%s"\n' playwright npx local local >"$scratch/retired.toml"
+    codex_retired() {
+        uv run --quiet --no-project --script "$DOTFILES_DIR/scripts/codex-toml.py" \
+            "$1" "$scratch/retired.toml" /dev/null "$MCP_SERVERS" "$scratch"
+    }
+    codex_retired plan | jq -e '.settings == 2' >/dev/null
+    codex_retired install
+    codex_retired plan | jq -e '.settings == 0 and
+        ([.mcp[].name] | index("local") and index("garmin") and (index("playwright") | not))' >/dev/null
 )
 # A model chosen in Codex must warn without making sync replace it.
 python3 - "$DOTFILES_DIR/scripts/codex-toml.py" <<'PYTHON'
@@ -257,7 +266,7 @@ done
 case "$*" in
 "plugin list --marketplace openai-curated-remote --available --json")
     echo '{"installed":[{"pluginId":"github@openai-curated-remote","source":{"id":"plugin_test"}}]}' ;;
-"plugin list --json") echo '{"installed":[]}' ;;
+"plugin list --json --disable remote_plugin") echo '{"installed":[]}' ;;
 "plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
 "plugin add github@openai-curated-remote")
     [ ! -e "$HOME/offline" ] || exit 1
@@ -332,6 +341,34 @@ STUB
     printf 'DOTFILES_SELECTION=agents/harness/codex\n' >"$DOTFILES_ENV_FILE"
     install_skills
     grep -Fxq original "$root/mine/SKILL.md"
+
+    # Skip a private source without access; any other Git failure still stops.
+    printf 'DOTFILES_SELECTION=agents/skills\n' >"$DOTFILES_ENV_FILE"
+    rm -rf "$root/mine"
+    jq 'del(.skills.mine)' "$SKILL_LOCK_REPO" >"$SKILL_LOCK_LIVE"
+    jq '.skills.hidden = {"source":"p-severin/skills-private",
+        "sourceUrl":"https://github.com/p-severin/skills-private.git"}' \
+        "$SKILL_LOCK_REPO" >"$scratch/private-lock"
+    export SKILL_LOCK_REPO="$scratch/private-lock"
+    git() {
+        [ "$1" = ls-remote ] || { command git "$@"; return; }
+        echo "$GIT_ANSWER" >&2
+        [ -z "$GIT_ANSWER" ]
+    }
+    export -f git
+    export GIT_ANSWER="Could not resolve host: github.com"
+    if install_skills >"$scratch/out" 2>&1; then exit 1; fi
+    export GIT_ANSWER="remote: Repository not found."
+    install_skills >"$scratch/out" 2>&1
+    grep -q 'WARN.*p-severin/skills-private' "$scratch/out"
+    [ -f "$root/managed/SKILL.md" ] && [ ! -e "$root/hidden" ]
+    plan_skills() { DOTFILES_SCOPE=skills bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan; }
+    plan_skills >"$scratch/out"
+    grep -q '^PASS.skills' "$scratch/out" && grep -q '^SKIP.skills.*skills-private' "$scratch/out"
+    # Sync asks again, so new access brings the skills back.
+    export GIT_ANSWER=""
+    DOTFILES_UPDATE_MODE=sync plan_skills >"$scratch/out"
+    grep -q '^UPDATE.skills.*hidden' "$scratch/out"
 )
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"

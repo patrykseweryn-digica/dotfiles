@@ -178,7 +178,8 @@ raw_codex_plugin_state() {
     elif [ -n "${codex_plan:-}" ]; then
         jq -e '.installed | arrays | {installed: .}' <<<"$codex_plan"
     else
-        codex plugin list --json
+        # Only Git marketplaces matter here, and the remote catalog can hang.
+        codex plugin list --json --disable remote_plugin
     fi
 }
 
@@ -496,7 +497,8 @@ cmd_codex_remote_plugins_push() {
     local missing catalog name remote_id plugin_id
     missing="$(missing_codex_remote_plugins)" || return 1
     if [ -n "$missing" ] && command -v codex >/dev/null 2>&1; then
-        catalog="$(operation_run "Codex remote plugin catalog" list query \
+        # The catalog holds over 26,000 plugins and can take minutes to list.
+        catalog="$(operation_run "Codex remote plugin catalog" list fetch \
             --stdout -- codex plugin list --marketplace openai-curated-remote \
             --available --json)" || catalog='{}'
         while IFS=$'\t' read -r name remote_id; do

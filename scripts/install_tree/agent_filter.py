@@ -52,10 +52,12 @@ class AgentElements:
         return path not in self.states or self.kept_path(path, "plugins")
 
 
-def filter_skill_lock(lock, elements, excluded):
+def filter_skill_lock(lock, elements, excluded, no_access=()):
     kept = {}
     for name, entry in lock["skills"].items():
-        if elements.kept_path(elements.skills.get(name), "skills"):
+        if entry.get("source") not in no_access and elements.kept_path(
+            elements.skills.get(name), "skills"
+        ):
             kept[name] = entry
         else:
             excluded["skills"].append(name)
@@ -145,7 +147,7 @@ def read_inventory(path, member):
     return value
 
 
-def run_agents(resolved_file, pairs, excluded_file):
+def run_agents(resolved_file, pairs, excluded_file, no_access=()):
     """Write each selected inventory; leave an invalid one for its own check.
 
     The excluded file identifies installed elements to leave alone.
@@ -164,7 +166,10 @@ def run_agents(resolved_file, pairs, excluded_file):
             Path(target).write_text(json.dumps(inventory, indent=2) + "\n")
             continue
         try:
-            kept = function(inventory, elements, excluded)
+            if kind == "skills":
+                kept = function(inventory, elements, excluded, no_access)
+            else:
+                kept = function(inventory, elements, excluded)
         except (AttributeError, KeyError, TypeError):
             continue
         # Keep the inventory order: skills install in lock order.

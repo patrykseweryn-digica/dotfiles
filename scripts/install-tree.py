@@ -398,6 +398,13 @@ def main():
     agents_parser = commands.add_parser("agents", parents=[root])
     agents_parser.add_argument("--resolved", required=True, help="resolve output")
     agents_parser.add_argument("--excluded", required=True, help="output file")
+    agents_parser.add_argument(
+        "--no-access",
+        action="append",
+        default=[],
+        metavar="SOURCE",
+        help="skill source this machine cannot read",
+    )
     for kind in AGENT_FILTERS:
         agents_parser.add_argument(
             f"--{kind}",
@@ -461,7 +468,7 @@ def main():
             for source, target in getattr(args, kind)
         ]
         try:
-            run_agents(args.resolved, pairs, args.excluded)
+            run_agents(args.resolved, pairs, args.excluded, args.no_access)
         except InvalidTree as error:
             sys.exit("\n".join(f"[ERROR] {line}" for line in error.errors))
         except (OSError, ValueError, KeyError) as error:

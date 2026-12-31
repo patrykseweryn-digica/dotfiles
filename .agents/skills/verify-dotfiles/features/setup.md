@@ -60,6 +60,8 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   app synced skills in a temporary home.
 - **Upstream skills preflight.** Run `./sync-agents.sh skills-preflight` to
   validate `.agents/skill-lock.json` against current upstream repositories.
+  It needs access to the private skill sources. Sync does not: it warns, skips
+  them and keeps their installed skills. The next sync checks access again.
 
 ### Export rollback
 

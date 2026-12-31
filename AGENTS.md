@@ -23,6 +23,8 @@ Remote skills intentionally track current upstream. Do not pin them to commits
 or retain obsolete copies to keep installation green. Before changing live
 skill state, validate every inventory entry against current upstream; reconcile
 removed or renamed skills explicitly and fail before modifying runtimes.
+Only sources in `PRIVATE_SKILL_SOURCES` (`scripts/agents/common.sh`) may be
+skipped with a warning, on machines without access to them.
 Every skill installs from an upstream entry in `.agents/skill-lock.json`.
 Personal skills live in `p-severin/skills`. Do not copy skills into this
 repository; only its own `verify-dotfiles` skill lives here.
