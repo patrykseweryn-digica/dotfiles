@@ -2,7 +2,7 @@
 # MCP server collection (Codex, Claude, Pi), classification, push, check, and plan.
 
 # A retired server must trigger removal, not a local addition on the next export.
-RETIRED_MCP_SERVERS='["garmin-givemydata","playwright"]'
+export RETIRED_MCP_SERVERS='["garmin-givemydata","playwright"]'
 PI_TELEGRAM_SESSION='!cat ~/.pi/agent/telegram-bot.session-string'
 
 selected_mcp_rows() {

@@ -130,6 +130,15 @@ export HOME="$scratch/home" DOTFILES_ENV_FILE="$scratch/env"
         jq -e '(.mcpServers // .) | .garmin and .local and
             (has("garmin-givemydata") or has("playwright") | not)' "$config" >/dev/null
     done
+    printf '[mcp_servers.%s]\ncommand = "%s"\n' playwright npx local local >"$scratch/retired.toml"
+    codex_retired() {
+        uv run --quiet --no-project --script "$DOTFILES_DIR/scripts/codex-toml.py" \
+            "$1" "$scratch/retired.toml" /dev/null "$MCP_SERVERS" "$scratch"
+    }
+    codex_retired plan | jq -e '.settings == 2' >/dev/null
+    codex_retired install
+    codex_retired plan | jq -e '.settings == 0 and
+        ([.mcp[].name] | index("local") and index("garmin") and (index("playwright") | not))' >/dev/null
 )
 # A model chosen in Codex must warn without making sync replace it.
 python3 - "$DOTFILES_DIR/scripts/codex-toml.py" <<'PYTHON'

@@ -70,6 +70,10 @@ def plan_settings(live_text, live, managed, inventory, loads, disabled=()):
     if not isinstance(servers, dict):
         raise TypeError("Codex mcp_servers must be a TOML table")
 
+    # scripts/agents/mcp.sh owns this list; the Claude and Pi writers use it too.
+    for name in json.loads(os.environ.get("RETIRED_MCP_SERVERS", "[]")):
+        servers.pop(name, None)
+
     # Move disabled servers out of the managed block without dropping them.
     lines = live_text.splitlines()
     if START in lines:
