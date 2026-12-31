@@ -151,6 +151,12 @@
       "target": ".pi/agent/AGENTS.md"
     },
     {
+      "path": "agents/config/antigravity",
+      "platform": "all",
+      "source": "config/antigravity/GEMINI.md",
+      "target": ".gemini/GEMINI.md"
+    },
+    {
       "path": "agents/config/summarize",
       "platform": "all",
       "source": "config/summarize/config.json",

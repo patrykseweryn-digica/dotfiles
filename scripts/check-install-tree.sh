@@ -541,6 +541,90 @@ STUB
         bash "$DOTFILES_DIR/sync-agents.sh" --quiet plain-talk-sync --refresh
     grep -Fxq '# Plain talk v2' "$cache/rules/AGENTS.md"
 )
+# Antigravity sync: GEMINI.md, direct skills symlink + safe legacy cleanup,
+# plain-talk links (standalone + T3 Code), MCP config, and SKIP when excluded.
+(
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+    export HOME="$scratch/agy-home"
+    export DOTFILES_ENV_FILE="$scratch/agy.env"
+    upstream="$scratch/agy-plain-talk-upstream"
+    mkdir -p "$HOME/.agents/skills/demo" "$upstream/plugins/plain-talk/rules" \
+        "$upstream/plugins/plain-talk/cursor-rules" \
+        "$upstream/plugins/plain-talk/scripts"
+    printf 'demo\n' >"$HOME/.agents/skills/demo/SKILL.md"
+    printf '{"name":"plain-talk"}\n' >"$upstream/plugins/plain-talk/plugin.json"
+    printf '{"plain-talk-reminder":{}}\n' >"$upstream/plugins/plain-talk/hooks.json"
+    printf '# Plain talk\n' >"$upstream/plugins/plain-talk/rules/AGENTS.md"
+    printf '%s\n' '---' 'alwaysApply: true' '---' 'rules' \
+        >"$upstream/plugins/plain-talk/cursor-rules/plain-talk.mdc"
+    printf '#!/usr/bin/env python3\n' >"$upstream/plugins/plain-talk/scripts/agy_reminder.py"
+    printf 'Be brief.\n' >"$upstream/plugins/plain-talk/scripts/reminder.txt"
+    git -C "$upstream" init -q
+    git -C "$upstream" config user.email test@example.org
+    git -C "$upstream" config user.name Test
+    git -C "$upstream" config core.hooksPath /dev/null
+    git -C "$upstream" add .
+    git -C "$upstream" commit -q -m "init"
+
+    # E1: excluding agents/harness/antigravity skips without creating ~/.gemini or T3 links.
+    printf 'DOTFILES_SELECTION=agents/harness,-agents/harness/antigravity,agents/config,agents/mcp,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    plan="$(DOTFILES_SCOPE=settings bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^SKIP	settings:antigravity	none	' <<<"$plan"
+    plan="$(DOTFILES_SCOPE=plugins bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^SKIP	plugins	none	Antigravity plugins ' <<<"$plan"
+    [ ! -e "$HOME/.gemini" ]
+
+    # E2 + E3 + E4 (no T3 profiles) + E5 (0-byte mcp_config.json, -exa):
+    printf 'DOTFILES_SELECTION=agents/harness/antigravity,agents/config/antigravity,agents/skills,agents/plugins,agents/mcp,-agents/mcp/exa\n' >"$DOTFILES_ENV_FILE"
+    mkdir -p "$HOME/.gemini/skills/demo" "$HOME/.gemini/config"
+    printf 'old\n' >"$HOME/.gemini/skills/demo/SKILL.md"
+    : >"$HOME/.gemini/config/mcp_config.json"
+
+    PLAIN_TALK_SOURCE_URL="$upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet antigravity-install
+    [ "$(readlink "$HOME/.gemini/GEMINI.md")" = "$DOTFILES_DIR/config/antigravity/GEMINI.md" ]
+    grep -q '# Global Preferences' "$HOME/.gemini/GEMINI.md"
+    [ "$(readlink "$HOME/.gemini/config/skills")" = "$HOME/.agents/skills" ]
+    [ ! -e "$HOME/.gemini/skills" ]
+    [ "$(readlink "$HOME/.gemini/config/plugins/plain-talk")" = "$HOME/.agents/plugins/plain-talk" ]
+    jq -e '.mcpServers | has("exa") == false and has("playwright") == false and has("todoist") == true and has("jev") == true' \
+        "$HOME/.gemini/config/mcp_config.json" >/dev/null
+    plan="$(DOTFILES_SCOPE=plugins bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^SKIP	plugins	none	Antigravity T3 Code plain-talk:' <<<"$plan"
+    grep -q '^PASS	plugins	none	Antigravity plain-talk plugin links' <<<"$plan"
+
+    # E4 with T3 Code profile present: links into profile's config/plugins/plain-talk.
+    t3_profile="$HOME/.t3/userdata/providers/antigravity/profile-abc"
+    mkdir -p "$t3_profile/config/plugins"
+    plan="$(DOTFILES_SCOPE=plugins bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^UPDATE	plugins	update	Antigravity plain-talk plugin links' <<<"$plan"
+    PLAIN_TALK_SOURCE_URL="$upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet push-plugins
+    [ "$(readlink "$t3_profile/config/plugins/plain-talk")" = "$HOME/.agents/plugins/plain-talk" ]
+    bash "$DOTFILES_DIR/sync-agents.sh" --quiet antigravity-check
+    plan="$(DOTFILES_SCOPE=plugins bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^PASS	plugins	none	Antigravity plain-talk plugin links' <<<"$plan"
+
+    # E3 safety: unmanaged skill in legacy ~/.gemini/skills blocks removal without data loss.
+    mkdir -p "$HOME/.gemini/skills/custom-only"
+    printf 'keep\n' >"$HOME/.gemini/skills/custom-only/SKILL.md"
+    if PLAIN_TALK_SOURCE_URL="$upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet antigravity-install 2>/dev/null; then
+        echo "antigravity-install removed unmanaged legacy skill" >&2
+        exit 1
+    fi
+    grep -Fxq 'keep' "$HOME/.gemini/skills/custom-only/SKILL.md"
+    rm -rf "$HOME/.gemini/skills"
+
+    # E5: retired playwright removed and MCP state-plan passes (with jev runtime installed).
+    jq '.mcpServers.playwright = {"command":"npx","args":[]}' \
+        "$HOME/.gemini/config/mcp_config.json" >"$HOME/.gemini/config/mcp_config.json.tmp"
+    mv "$HOME/.gemini/config/mcp_config.json.tmp" "$HOME/.gemini/config/mcp_config.json"
+    bash "$DOTFILES_DIR/sync-agents.sh" --quiet push-mcp
+    jq -e '.mcpServers | has("playwright") == false' "$HOME/.gemini/config/mcp_config.json" >/dev/null
+    plan="$(DOTFILES_SCOPE=mcp bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^PASS	mcp	none	MCP state matches repository intent$' <<<"$plan"
+)
 # A plugin that the repository does not declare warns. It never blocks sync.
 (
     export HOME="$scratch/unknown" PATH="$scratch/unknown/bin:$PATH"

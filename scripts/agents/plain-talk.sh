@@ -3,6 +3,7 @@
 
 PLAIN_TALK_CACHE_DIR="${PLAIN_TALK_CACHE_DIR:-${HOME}/.agents/plugins/plain-talk}"
 PLAIN_TALK_CACHE_HARNESSES=(
+    "agents/harness/antigravity"
     "agents/harness/cursor-cli"
     "agents/harness/kimi-code"
 )

@@ -135,12 +135,48 @@ collect_pi_mcp() {
     ' "$source_file"
 }
 
+collect_json_mcp() {
+    local runtime="$1" source_file="$2"
+    [ "$source_file" = - ] || [ -s "$source_file" ] || return 0
+
+    jq -c --arg runtime "$runtime" '
+        (.mcpServers // {})
+        | to_entries[]
+        | select(.value.disabled != true)
+        | .key as $name
+        | .value
+        | if .url then
+            {
+                runtime: $runtime,
+                name: $name,
+                server: {type: "http", url: .url}
+            }
+          elif .command then
+            {
+                runtime: $runtime,
+                name: $name,
+                server: {
+                    type: "stdio",
+                    command: .command,
+                    args: (.args // [])
+                }
+            }
+          else empty
+          end
+    ' "$source_file"
+}
+
+collect_antigravity_mcp() {
+    collect_json_mcp antigravity "${1:-$ANTIGRAVITY_MCP_CONFIG}"
+}
+
 available_mcp_runtimes() {
     runtime_active codex &&
         { [ -n "${codex_plan:-}" ] || command -v codex >/dev/null 2>&1; } &&
         echo codex
     runtime_active claude && [ -f "$CLAUDE_USER_CONFIG" ] && echo claude
     runtime_active pi && [ -f "$PI_MCP_CONFIG" ] && echo pi
+    runtime_active antigravity && [ -s "$ANTIGRAVITY_MCP_CONFIG" ] && echo antigravity
     return 0
 }
 
@@ -148,6 +184,7 @@ collect_mcp_rows() {
     ! runtime_active codex || collect_codex_mcp || return 1
     ! runtime_active claude || collect_claude_mcp || return 1
     ! runtime_active pi || collect_pi_mcp || return 1
+    ! runtime_active antigravity || collect_antigravity_mcp || return 1
 }
 
 mcp_rows_to_inventory() {
@@ -351,6 +388,7 @@ mcp_config_rows() {
     ! runtime_active codex || printf 'codex|%s\n' "$CODEX_CONFIG"
     ! runtime_active claude || printf 'claude|%s\n' "$CLAUDE_USER_CONFIG"
     ! runtime_active pi || printf 'pi|%s\n' "$PI_MCP_CONFIG"
+    ! runtime_active antigravity || printf 'antigravity|%s\n' "$ANTIGRAVITY_MCP_CONFIG"
 }
 
 # Jev is native in Pi. Grok and Kimi only receive Jev, not the shared set.
@@ -358,7 +396,7 @@ jev_mcp() {
     local action="$1" python runtime
     local -a targets=()
     jq -e 'has("jev")' "$MCP_SERVERS" >/dev/null || return 0
-    for runtime in codex claude grok kimi; do
+    for runtime in codex claude antigravity grok kimi; do
         if runtime_active "$runtime"; then targets+=("$runtime"); fi
     done
     [ "${#targets[@]}" -gt 0 ] || return 0
@@ -407,7 +445,7 @@ cmd_mcp_check() {
     }
     normalize_mcp_inventory "$MCP_SERVERS" >"$wanted"
 
-    for runtime in codex claude pi; do
+    for runtime in codex claude pi antigravity; do
         runtime_active "$runtime" || continue
         # The native Pi file also contains machine-local servers.
         if [ "$runtime" = pi ]; then
@@ -601,6 +639,60 @@ sync_claude_mcp_config() {
     fi
 }
 
+render_json_mcp_config() {
+    local source_file="$1"
+    local target_file="$2"
+    local config='{}'
+    if [ -s "$source_file" ]; then
+        config="$(read_json_config "$source_file")" || return 1
+    elif [ -L "$source_file" ] && [ ! -e "$source_file" ]; then
+        echo "[ERROR] Broken MCP config symlink: $source_file" >&2
+        return 1
+    fi
+    jq -S --slurpfile mcp "$MCP_SERVERS" --argjson retired "$RETIRED_MCP_SERVERS" '
+        (. // {})
+        | .mcpServers = reduce ($mcp[0] | to_entries[]) as $entry (
+            ((.mcpServers // {}) | del(.[$retired[]]));
+            .[$entry.key] as $live
+            | .[$entry.key] = (
+                (($live // {}) | del(.command, .args, .url, .type, .disabled))
+                + ($entry.value
+                    | if ((.type // "") == "http") then
+                        {url}
+                      else
+                        {command, args: (.args // [])}
+                      end)
+                + (if (($entry.value.env? // null) | type) == "object" then
+                    {env: $entry.value.env}
+                  else
+                    {}
+                  end)
+            )
+        )
+    ' <<<"$config" >"$target_file"
+}
+
+sync_json_mcp_config() {
+    local label="$1" config_path="$2" tmp
+    mkdir -p "$(dirname "$config_path")" || return 1
+    tmp="$(mktemp)" || return 1
+    render_json_mcp_config "$config_path" "$tmp" || {
+        rm -f "$tmp"
+        return 1
+    }
+    if [ -f "$config_path" ] && cmp -s "$tmp" "$config_path"; then
+        rm -f "$tmp" || return 1
+        log_info "${label} MCP config already in sync"
+    else
+        mv "$tmp" "$config_path" || return 1
+        log_info "Wrote $config_path"
+    fi
+}
+
+sync_antigravity_mcp_config() {
+    sync_json_mcp_config Antigravity "$ANTIGRAVITY_MCP_CONFIG"
+}
+
 cmd_push_mcp() {
     log_skipped_agent_elements mcp
     jev_mcp install || return 1
@@ -612,7 +704,10 @@ cmd_push_mcp() {
         sync_claude_mcp_permissions || return 1
     fi
     if runtime_active pi; then
-        sync_pi_mcp_config
+        sync_pi_mcp_config || return 1
+    fi
+    if runtime_active antigravity; then
+        sync_antigravity_mcp_config
     fi
 }
 
@@ -627,7 +722,7 @@ cmd_mcp_plan() {
 }
 
 plan_mcp_inventory() {
-    local claude_json="" pi_json=""
+    local claude_json="" pi_json="" antigravity_json=""
     local rows filtered wanted conflicts actual runtime names
     local missing_configs="" filter_err non_portable mcp_err drifted=""
     local retired_runtimes status=PASS
@@ -651,12 +746,19 @@ plan_mcp_inventory() {
         emit_state_plan FAIL mcp none 'Pi MCP config is unreadable or invalid'
         return 0
     fi
+    if runtime_active antigravity && [ -s "$ANTIGRAVITY_MCP_CONFIG" ] &&
+        ! antigravity_json="$(read_json_config "$ANTIGRAVITY_MCP_CONFIG")"; then
+        emit_state_plan FAIL mcp none 'Antigravity MCP config is unreadable or invalid'
+        return 0
+    fi
     ! runtime_active codex || [ -f "$CODEX_CONFIG" ] ||
         missing_configs="${missing_configs:+${missing_configs}$'\n'}codex"
     ! runtime_active claude || [ -n "$claude_json" ] ||
         missing_configs="${missing_configs:+${missing_configs}$'\n'}claude"
     ! runtime_active pi || [ -n "$pi_json" ] ||
         missing_configs="${missing_configs:+${missing_configs}$'\n'}pi"
+    ! runtime_active antigravity || [ -n "$antigravity_json" ] ||
+        missing_configs="${missing_configs:+${missing_configs}$'\n'}antigravity"
     if [ -n "$missing_configs" ]; then
         emit_category_plan FAIL mcp MCP "" \
             "missing config: $(format_plan_list "$missing_configs")"
@@ -673,7 +775,8 @@ plan_mcp_inventory() {
     if ! {
         { ! runtime_active codex || collect_codex_mcp; } &&
             { ! runtime_active claude || collect_claude_mcp - <<<"$claude_json"; } &&
-            { ! runtime_active pi || collect_pi_mcp - <<<"$pi_json"; }
+            { ! runtime_active pi || collect_pi_mcp - <<<"$pi_json"; } &&
+            { ! runtime_active antigravity || collect_antigravity_mcp - <<<"$antigravity_json"; }
     } | selected_mcp_rows >"$rows"; then
         rm -f "$rows" "$wanted"
         mcp_err="$(jq -r '.mcpError // empty' <<<"$codex_plan" 2>/dev/null || true)"
@@ -732,7 +835,7 @@ plan_mcp_inventory() {
     if [ -n "$drifted" ]; then
         status="$(merge_plan_status "$status" UPDATE)"
     fi
-    for runtime in codex claude pi; do
+    for runtime in codex claude pi antigravity; do
         runtime_active "$runtime" || continue
         actual="$(mktemp)"
         mcp_rows_to_inventory "$rows" "$runtime" >"$actual"

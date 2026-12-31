@@ -343,6 +343,10 @@
     },
     {
       "from": "sync-agents.sh",
+      "to": "scripts/agents/antigravity.sh"
+    },
+    {
+      "from": "sync-agents.sh",
       "to": "scripts/agents/common.sh"
     },
     {
@@ -721,6 +725,7 @@
           "Codex",
           "Claude Code",
           "Pi",
+          "Antigravity",
           "Grok",
           "Kimi"
         ],

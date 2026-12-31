@@ -53,6 +53,7 @@ _LINK_TARGETS: Mapping[str, tuple[tuple[str, str], ...]] = MappingProxyType(
         "config/claude/agents": (("all", ".claude/agents"),),
         "config/codex/AGENTS.md": (("all", ".codex/AGENTS.md"),),
         "config/pi/AGENTS.md": (("all", ".pi/agent/AGENTS.md"),),
+        "config/antigravity/GEMINI.md": (("all", ".gemini/GEMINI.md"),),
         "config/summarize/config.json": (("all", ".summarize/config.json"),),
     }
 )

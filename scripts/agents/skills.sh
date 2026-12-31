@@ -865,6 +865,7 @@ cmd_push_skills() {
         return 1
     fi
     cleanup_staged_skills
+    ! runtime_active antigravity || sync_antigravity_skills || return 1
     cmd_skills_check
 }
 

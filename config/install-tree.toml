@@ -371,6 +371,10 @@ tools = ["Codex"]
 label = "Pi"
 tools = ["Pi"]
 
+["agents/harness/antigravity"]
+label = "Antigravity"
+files = ["scripts/agents/antigravity.sh"]
+
 ["agents/harness/cursor-cli"]
 label = "Cursor CLI"
 tools = ["Cursor CLI"]
@@ -462,6 +466,12 @@ links = ["config/pi/AGENTS.md"]
 label = "Pi packages and settings"
 requires = ["agents/harness/pi"]
 files = ["config/pi/settings.json"]
+
+["agents/config/antigravity"]
+label = "Antigravity instructions and T3 Code sync"
+requires = ["agents/harness/antigravity"]
+links = ["config/antigravity/GEMINI.md"]
+files = ["scripts/agents/antigravity.sh"]
 
 ["agents/config/summarize"]
 label = "Summarize config"

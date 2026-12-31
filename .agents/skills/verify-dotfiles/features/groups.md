@@ -81,22 +81,27 @@ report skipped elements with `<path>` and their reason.
   Status reports a skipped element node that no other `SKIP` row names as
   `SKIP dependencies` (or `conditions`), for example
   `VS Code extensions (editors/vscode/extensions): requires apps/dev/vscode`.
-- `harnesses`: `agents/harness/{claude-code,codex,pi,grok-build,kimi-code}` gate the shared
+- `harnesses`: `agents/harness/{claude-code,codex,pi,antigravity,grok-build,kimi-code}` gate the shared
   steps of `sync-agents.sh` (`AGENT_RUNTIME_TABLE`). Excluding a harness
   skips its MCP config, plugin steps, and skill and docs directories
-  (`~/.claude/skills`, `~/.pi/agent/skills`); its `agents/config/*` node
+  (`~/.claude/skills`, `~/.pi/agent/skills`, `~/.gemini/config/skills`); its `agents/config/*` node
   and its plugin marketplace skip with `requires agents/harness/<name>`.
   Without Codex, apply creates nothing under `$CODEX_HOME` and never calls
   the Codex CLI. `~/.agents/skills` belongs to `agents/skills` and stays.
   Codex, Cursor CLI and Grok Build read it directly. Cursor CLI has no
   other shared step. Status reports each skipped runtime in
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
-  selected`: `mcp` for every harness, `skills` for Claude and Pi, and
-  `plugins` for Codex and Claude. When a harness without a marketplace
-  (`cursor-cli` or `kimi-code`) and `agents/plugins/p-severin-skills/plain-talk`
+  selected`: `mcp` for every harness, `skills` for Claude, Pi and Antigravity, and
+  `plugins` for Codex, Claude and Antigravity. When a harness without a marketplace
+  (`antigravity`, `cursor-cli` or `kimi-code`) and `agents/plugins/p-severin-skills/plain-talk`
   are active, `sync-agents.sh` also maintains the shared upstream cache at
   `~/.agents/plugins/plain-talk` (`plain-talk-sync` / `plain-talk-check`)
   and skips it without network access when none of those harnesses is active.
+  For Antigravity, `sync-agents.sh` links `~/.gemini/GEMINI.md`, links
+  `~/.gemini/config/skills` directly to `~/.agents/skills`, removes obsolete
+  `~/.gemini/skills` when it has no unmanaged skills, syncs `~/.gemini/config/mcp_config.json`,
+  and links `plain-talk` into `~/.gemini/config/plugins/` and every detected
+  T3 Code profile (`~/.t3/userdata/providers/antigravity/*/config/plugins/plain-talk`).
 - Git links default to selected. See [Git links per machine](../../../../README.md#git-links-per-machine)
   for per-file exclusions and `DOTFILES_GIT_VARIANT`.
 - `work/identity`: employer Git identity (`~/.config/git/config-work` rendered

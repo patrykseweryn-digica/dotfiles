@@ -153,10 +153,13 @@ plan_links() {
             skill_roots+=("${HOME}/.claude/skills")
         ! path_active agents/harness/pi ||
             skill_roots+=("${HOME}/.pi/agent/skills")
+        ! path_active agents/harness/antigravity ||
+            skill_roots+=("${HOME}/.gemini/config/skills")
     fi
     for root in ${skill_roots[@]+"${skill_roots[@]}"}; do
-        # Pi links directly to ~/.agents/skills; avoid reporting the same broken entries twice.
-        if [ "$root" = "${HOME}/.pi/agent/skills" ] && [ -L "$root" ] &&
+        # Pi and Antigravity link directly to ~/.agents/skills; avoid reporting the same broken entries twice.
+        if { [ "$root" = "${HOME}/.pi/agent/skills" ] ||
+            [ "$root" = "${HOME}/.gemini/config/skills" ]; } && [ -L "$root" ] &&
             [ "$(readlink "$root")" = "${HOME}/.agents/skills" ]; then
             continue
         fi
