@@ -124,8 +124,9 @@ report skipped elements with `<path>` and their reason.
   missing/drifted employer Git or SSH state as `UPDATE work` (repaired by
   `sync`). `work/tools` stays an empty branch.
   With `WORK_GITHUB_USER`, it also writes `~/.config/gh-work/hosts.yml` and
-  `~/.config/mise/conf.d/30-work-gh.toml`. Check `gh api user -q .login` in a
-  new shell in `~/apps/digica` and in `~/apps/personal`.
+  `~/.config/mise/conf.d/30-work-gh.toml`, which puts `bin/work` first on
+  `PATH`. In one new shell, check `gh api user -q .login` after `cd` to
+  `~/apps/digica` and to `~/apps/personal`.
 - `runtime`: the resolver needs Python 3.11 or newer, or `uv`. `install`
   installs `uv` first on a machine with neither. `scripts/groups.sh` and
   `scripts/host-tools.sh` resolve a native Python 3.11+ once and export

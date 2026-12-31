@@ -125,9 +125,9 @@ The new directory keeps `config-work` and `includes` local to the machine.
 - **`work/identity`**: opt-in employer Git identity (`~/.config/git/config-work`
   and `includes`) and work SSH key/host (`~/.ssh/id_ed25519_work`,
   `~/.ssh/config.d/work.conf`); requires `WORK_EMAIL`.
-  Set `WORK_GITHUB_USER` to make `gh` use that account in shells and agents
-  started in `~/apps/digica`. Other directories keep your default account.
-  An agent keeps the account of the directory it started in.
+  Set `WORK_GITHUB_USER` to make `gh` use that account in `~/apps/digica`
+  and in worktrees of its repositories. Other directories keep your default
+  account. `bin/work/gh` checks the directory on every call.
 - **`apps`**: opt-in graphical applications installed from the generated
   `Brewfile` on macOS and via `apt-get` or `snap` (`config/linux-apps.json`) on
   screened Linux machines with `sudo`.

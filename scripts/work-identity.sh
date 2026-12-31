@@ -76,12 +76,9 @@ work_identity_render_gh_hosts() {
     printf 'github.com:\n    git_protocol: ssh\n    users:\n        %s:\n    user: %s\n' "$1" "$1"
 }
 
-# Select the gh config directory from the shell's current directory.
+# Put bin/work/gh before the installed gh. It selects the account on each call.
 work_identity_render_gh_env() {
-    cat <<'EOF'
-[env]
-GH_CONFIG_DIR = '{% if cwd ~ "/" is starting_with(pat=env.HOME ~ "/apps/digica/") %}{{ env.HOME }}/.config/gh-work{% else %}{{ env.HOME }}/.config/gh{% endif %}'
-EOF
+    printf '[env]\n_.path = "%s/bin/work"\n' "$(work_identity_repo_dir)"
 }
 
 work_identity_file_matches() {

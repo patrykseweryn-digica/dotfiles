@@ -1,0 +1,27 @@
+#!/bin/bash
+# Run gh with the employer account in ~/apps/digica, chosen on every call.
+# An agent keeps its environment after `cd`, so an exported setting goes stale.
+# Delete this once gh picks accounts itself: https://github.com/cli/cli/issues/15245
+set -u
+
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Drop this directory from PATH so that the next gh is the real one.
+search=":${PATH//:/::}:"
+search="${search//":$self_dir:"/}"
+search="${search//::/:}"
+search="${search#:}"
+export PATH="${search%:}"
+hash -r
+if ! real="$(type -P gh)"; then
+    echo "gh: not found on PATH after ${self_dir}" >&2
+    exit 127
+fi
+
+if [ -z "${GH_CONFIG_DIR:-}" ]; then
+    # Match a worktree by its main repository, like Git's includeIf "gitdir:".
+    location="$(git rev-parse --absolute-git-dir 2>/dev/null)" || location="$(pwd -P)"
+    case "$location/" in
+    "$HOME/apps/digica/"*) export GH_CONFIG_DIR="$HOME/.config/gh-work" ;;
+    esac
+fi
+exec "$real" "$@"

@@ -869,14 +869,32 @@ grep -Fxq '    user: octo-work' "$HOME/.config/gh-work/hosts.yml"
 if grep -qi token "$HOME/.config/gh-work/hosts.yml"; then exit 1; fi
 [[ "$(DOTFILES_SKIP_SSH=true work_identity_plan)" != *"employer GitHub account"* ]]
 if command -v mise >/dev/null; then
-    for row in apps/digica:gh-work apps/digica/repo:gh-work apps/digica-old:gh apps/personal:gh; do
-        mkdir -p "$HOME/${row%%:*}"
-        value="$(cd "$HOME/${row%%:*}" && MISE_CONFIG_DIR="$HOME/.config/mise" \
-            MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise/conf.d" mise env -s bash |
-            sed -n 's/^export GH_CONFIG_DIR=//p')"
-        [ "$value" = "$HOME/.config/${row##*:}" ]
-    done
+    [[ ":$(cd "$HOME" && MISE_CONFIG_DIR="$HOME/.config/mise" \
+        MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise/conf.d" mise env -s bash |
+        sed -n "s/^export PATH=//p" | tr -d "'\""):" == *":$(work_identity_repo_dir)/bin/work:"* ]]
 fi
+# One process that moves between directories must get the right account each time.
+fake_bin="$HOME/fake-bin"
+mkdir -p "$fake_bin" "$HOME/apps/digica/repo" "$HOME/apps/digica-old" "$HOME/apps/personal"
+printf '#!/bin/bash\necho "${GH_CONFIG_DIR:-default} $*"\n' >"$fake_bin/gh"
+chmod +x "$fake_bin/gh"
+git init -q "$HOME/apps/digica/repo"
+git -C "$HOME/apps/digica/repo" -c user.name=t -c user.email=t@example.org -c core.hooksPath=/dev/null \
+    commit -q --allow-empty -m init
+git -C "$HOME/apps/digica/repo" worktree add -q "$HOME/wt-work" 2>/dev/null
+(
+    work_bin="$WORK_IDENTITY_DEFAULT_REPO/bin/work"
+    PATH="$work_bin:$work_bin:$fake_bin:$PATH"
+    unset GH_CONFIG_DIR
+    for row in apps/personal:default apps/digica:work apps/digica/repo:work wt-work:work apps/digica-old:default; do
+        cd "$HOME/${row%%:*}"
+        expected=default
+        [ "${row##*:}" = default ] || expected="$HOME/.config/gh-work"
+        [ "$(gh pr view 'a b')" = "$expected pr view a b" ]
+    done
+    cd "$HOME/apps/digica"
+    [ "$(GH_CONFIG_DIR=/custom gh)" = "/custom " ]
+)
 
 printf 'DOTFILES_SELECTION=-git/config,git/config/personal\n' >"$DOTFILES_ENV_FILE"
 [ "$(managed_link_rows installed)" = $'git/config/main\ngit/config/ignore' ]
