@@ -731,6 +731,7 @@
         ],
         "skills_by_source": {
           "GoogleChrome/modern-web-guidance": 1,
+          "cloudflare/skills": 25,
           "cursor/plugins": 50,
           "emilkowalski/skills": 15,
           "fallow-rs/fallow-skills": 1,
@@ -752,7 +753,7 @@
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 199,
+        "skill_count": 224,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",

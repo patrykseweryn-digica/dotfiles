@@ -537,6 +537,9 @@ label = "TypeSafe"
 ["agents/skills/morluto"]
 label = "REA"
 
+["agents/skills/cloudflare"]
+label = "Cloudflare"
+
 ["agents/plugins"]
 label = "Plugins by marketplace"
 derive = "plugins"

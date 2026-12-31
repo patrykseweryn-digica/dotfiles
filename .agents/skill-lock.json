@@ -15,6 +15,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/getagentseal/founder-playbook.git"
     },
+    "agents-sdk": {
+      "skillPath": "skills/agents-sdk/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
     "animate-expo": {
       "skillPath": "skills/animate-expo/SKILL.md",
       "source": "emilkowalski/skills",
@@ -47,6 +53,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
+    "artifacts": {
+      "skillPath": "skills/artifacts/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
     "ask-emil": {
       "skillPath": "skills/ask-emil/SKILL.md",
       "source": "emilkowalski/skills",
@@ -64,6 +76,12 @@
       "source": "emilkowalski/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
+    "basin": {
+      "skillPath": "skills/basin/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "blast-radius": {
       "ref": "main",
@@ -90,11 +108,47 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/pydantic/skills.git"
     },
+    "cf-cli": {
+      "skillPath": "skills/cf-cli/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
     "choreograph": {
       "skillPath": "skills/choreograph/SKILL.md",
       "source": "emilkowalski/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
+    },
+    "cloudflare": {
+      "skillPath": "skills/cloudflare/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "cloudflare-app-bootstrap": {
+      "skillPath": "skills/cloudflare-app-bootstrap/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "cloudflare-email-service": {
+      "skillPath": "skills/cloudflare-email-service/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "cloudflare-one": {
+      "skillPath": "skills/cloudflare-one/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "cloudflare-one-migrations": {
+      "skillPath": "skills/cloudflare-one-migrations/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "cloudflare-registrar": {
       "skillPath": "skills/cloudflare-registrar/SKILL.md",
@@ -170,6 +224,12 @@
       "source": "p-severin/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
+    "durable-objects": {
+      "skillPath": "skills/durable-objects/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "elon-algorithm": {
       "skillPath": "skills/productivity/elon-algorithm/SKILL.md",
@@ -430,6 +490,24 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
+    "flagship": {
+      "skillPath": "skills/flagship/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "frameworks-on-cloudflare": {
+      "skillPath": "skills/frameworks-on-cloudflare/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "gateway-workers": {
+      "skillPath": "skills/gateway-workers/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
     "gestures": {
       "skillPath": "skills/gestures/SKILL.md",
       "source": "emilkowalski/skills",
@@ -534,6 +612,12 @@
       "source": "p-severin/skills-private",
       "sourceType": "github",
       "sourceUrl": "https://github.com/p-severin/skills-private.git"
+    },
+    "k2": {
+      "skillPath": "skills/k2/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "kolbs-reflection": {
       "skillPath": "skills/learning/kolbs-reflection/SKILL.md",
@@ -662,6 +746,12 @@
       "source": "getagentseal/founder-playbook",
       "sourceType": "github",
       "sourceUrl": "https://github.com/getagentseal/founder-playbook.git"
+    },
+    "nextjs-on-cloudflare": {
+      "skillPath": "skills/nextjs-on-cloudflare/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "no-comments": {
       "ref": "main",
@@ -878,6 +968,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
+    "programmable-flow-protection": {
+      "skillPath": "skills/programmable-flow-protection/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
     "prototype": {
       "skillPath": "skills/prototype/SKILL.md",
       "source": "emilkowalski/skills",
@@ -919,6 +1015,24 @@
       "source": "morluto/rea",
       "sourceType": "github",
       "sourceUrl": "https://github.com/morluto/rea.git"
+    },
+    "sandbox-migrate-to-next": {
+      "skillPath": "skills/sandbox-migrate-to-next/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "sandbox-next": {
+      "skillPath": "skills/sandbox-next/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "sandbox-stable": {
+      "skillPath": "skills/sandbox-stable/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "setup-matt-pocock-skills": {
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
@@ -1159,6 +1273,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
     },
+    "turnstile-spin": {
+      "skillPath": "skills/turnstile-spin/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
     "typesafe-ai": {
       "skillPath": "skills/typesafe-ai/SKILL.md",
       "source": "typesafe-ai/skills",
@@ -1190,6 +1310,12 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git"
+    },
+    "web-perf": {
+      "skillPath": "skills/web-perf/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "web-scraping-build": {
       "skillPath": "skills/scraping/web-scraping-build/SKILL.md",
@@ -1227,6 +1353,30 @@
       "source": "cursor/plugins",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
+    },
+    "workers-best-practices": {
+      "skillPath": "skills/workers-best-practices/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "workers-development": {
+      "skillPath": "skills/workers-development/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "workers-profiling": {
+      "skillPath": "skills/workers-profiling/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
+    },
+    "wrangler": {
+      "skillPath": "skills/wrangler/SKILL.md",
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git"
     },
     "write-pr": {
       "skillPath": "skills/engineering/write-pr/SKILL.md",
