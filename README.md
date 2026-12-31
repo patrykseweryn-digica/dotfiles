@@ -510,8 +510,12 @@ inventories, and install groups. Both reflect the current checkout, not
 
 ## Troubleshooting
 
-- **`EXPORT` stops `sync` or `upgrade`** -> Run `just export` to save portable
-  additions, or revert the local change and rerun.
+- **`sync` or `upgrade` ends with `EXPORT`** -> It left the named categories
+  unchanged and applied the rest. Run `just export` to save the additions, or
+  revert them, and rerun.
+- **`[WARN] plugins: Not in the repository`** -> Something other than this
+  repository installed them. Uninstall them, or keep them with
+  `just export plugins`. They never stop `sync`.
 - **`BLOCKED` stops the first `install`** -> Move the listed skills out of
   `~/.claude/skills` and `~/.agents/skills`, then rerun. Export works only
   after an install has finished.

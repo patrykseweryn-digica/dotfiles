@@ -8,9 +8,10 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   ([groups](groups.md) `harnesses`).
 - `sync` applies repository config and detects drift on a second read.
 - `sync` and `upgrade` fast-forward the checkout before `update` plans local
-  changes. An `EXPORT` row or a blocking failure stops local application
-  without undoing the pull. Otherwise `update` applies MCP, settings, links,
-  shell and hook changes, then checks the final state.
+  changes. A blocking failure stops local application without undoing the
+  pull. An `EXPORT` row holds back only its own category; a settings row also
+  holds MCP and hooks, which write the same files. `update` applies the rest,
+  then checks the final state. Undeclared plugins only warn.
 - `export` prepares settings, MCP, skills, plugins, and recognized tools in one
   transaction. In a terminal, users can mark changes across all categories
   or limit the picker to one category.
