@@ -248,6 +248,16 @@ finish_report() {
         ${failed_phases[@]+"${failed_phases[@]}"}
 }
 
+# Checked here, after the pull, so a machine with old scripts sees it too.
+if ! selection_reject_legacy; then
+    failed=1
+    operation_record_failure "selection" "read install selection" \
+        "DOTFILES_GROUPS is no longer read" 1 \
+        "Run: ${runner} configure, then: ${runner} ${mode}"
+    finish_report || exit 1
+    exit 1
+fi
+
 # Reject an invalid selection before any machine change and share one resolve.
 if ! paths_load; then
     failed=1

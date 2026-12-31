@@ -266,6 +266,14 @@ EOF
             [[ "$output" == *"Local preference"* && "$output" == *"$runner export"* ]] || exit 1
             [ ! -s "$HOME/calls" ] || exit 1
         done
+        # An old group key must stop the run, not quietly skip its elements.
+        echo DOTFILES_GROUPS=core,agents >"$DOTFILES_ENV_FILE"
+        for action in status sync upgrade; do
+            if output="$("$runner" "$action" 2>&1)"; then exit 1; fi
+            [[ "$output" == *DOTFILES_GROUPS* && "$output" == *"$runner configure"* ]] || exit 1
+            [ ! -s "$HOME/calls" ] || exit 1
+        done
+        echo DOTFILES_SELECTION=agents >"$DOTFILES_ENV_FILE"
         output="$("$runner" groups "${view[@]}")"
         [[ "$output" == *agents/mcp/exa* && "$output" != *agents/skills* ]]
         output="$("$runner" status "${status_args[@]}")"
