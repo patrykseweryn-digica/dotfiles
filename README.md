@@ -141,6 +141,8 @@ without `just` or sudo.
 
 Use ↑/↓ to preview a task and ←/→ to change its scope where shown. Type a
 component name on the first screen to search. Press `?` for the direct command.
+**Choose components** lists groups; Enter opens one and Esc goes back. Groups
+hide required components, which only search shows.
 
 Enter runs the highlighted action. The menu adds no confirmation. Commands
 keep their own prompts, including the export diff review. The menu refreshes

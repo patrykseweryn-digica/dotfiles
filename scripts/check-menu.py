@@ -208,6 +208,19 @@ fi
     )
     assert "-apps/dev/vscode" in (root / ".env").read_text()
     assert "install" not in calls.read_text()
+    # Browsing opens one level at a time and Esc climbs back.
+    output = drive(
+        root,
+        runner,
+        (home, down + enter),
+        (b"Choose components", enter),
+        (b"Configure selection", up + enter),
+        (b"work/identity", esc),
+        (b"Configure selection", esc),
+        (b"Choose components", esc),
+        (home, esc),
+    )
+    assert b"[required]" not in output
     # With a clean plan, Enter runs the selected installer once, without a second prompt.
     (root / "scripts/doctor.sh").write_text(
         "#!/bin/bash\nprintf 'REPORT\\tnone\\tclean\\tfalse\\tapps\\nPASS\\ttools\\tOK\\n'\n"
@@ -294,6 +307,32 @@ printf 'PASS\ttools\tnone\tReady\nSKIP\tapps\tnone\tLinux only\n'
         "settings",
         "all",
     ]
+
+
+def check_browse():
+    menu = Menu(Workflow("just", "just"))
+    menu.workflow.reports[""] = Report("none", "clean", False, "agents", ())
+    menu.open("components")
+    top = menu.choices(None)[1]
+    seen = set()
+
+    def walk(items):
+        for item in items:
+            if item.group:
+                menu.open(item.page, item.group)
+                walk(menu.choices(None)[1])
+                assert menu.back()
+            elif item.operation.argument:
+                seen.add(item.operation.argument)
+
+    walk(top)
+    # Every component that can change is reachable; search also finds the rest.
+    assert menu.components
+    leaves = menu.components.leaves.values()
+    assert seen == {c.operation.argument for c in leaves if c.operation}
+    assert not any(item.label.startswith("shell") for item in top)
+    menu.query = "shell/zsh/zshrc"
+    assert menu.choices(None)[1][0].label.startswith("[required]")
 
 
 def check_first_setup():
@@ -432,6 +471,7 @@ def check_export_menu(root):
         assert not (root / "selected").exists()
 
 
+check_browse()
 check_first_setup()
 check_missing_report()
 check_workflow()
