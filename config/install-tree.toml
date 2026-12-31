@@ -378,6 +378,7 @@ files = ["scripts/agents/antigravity.sh"]
 ["agents/harness/cursor-cli"]
 label = "Cursor CLI"
 tools = ["Cursor CLI"]
+files = ["scripts/agents/cursor.sh"]
 
 ["agents/harness/grok-build"]
 label = "Grok Build"
@@ -472,6 +473,11 @@ label = "Antigravity instructions and T3 Code sync"
 requires = ["agents/harness/antigravity"]
 links = ["config/antigravity/GEMINI.md"]
 files = ["scripts/agents/antigravity.sh"]
+
+["agents/config/cursor"]
+label = "Cursor global rule"
+requires = ["agents/harness/cursor-cli"]
+files = ["scripts/agents/cursor.sh"]
 
 ["agents/config/summarize"]
 label = "Summarize config"

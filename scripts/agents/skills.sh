@@ -857,6 +857,37 @@ cmd_install_skills() {
     cmd_push_skills
 }
 
+# Harnesses that read one skills directory link it to ~/.agents/skills.
+shared_skills_link_current() {
+    [ -L "$1" ] && [ "$(readlink "$1")" = "$AGENT_SKILLS_DIR" ]
+}
+
+# Print names inside the real directory DIR that ~/.agents/skills lacks.
+unmanaged_skills_in() {
+    local dir="$1" entry name
+    [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+    for entry in "$dir"/*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        name="$(basename "$entry")"
+        if [ ! -e "${AGENT_SKILLS_DIR}/${name}" ] && [ ! -L "${AGENT_SKILLS_DIR}/${name}" ]; then
+            printf '%s\n' "$name"
+        fi
+    done
+}
+
+# Replace DIR with a link to ~/.agents/skills unless that would hide a skill.
+link_shared_skills_dir() {
+    local dir="$1" unique
+    ! shared_skills_link_current "$dir" || return 0
+    unique="$(unmanaged_skills_in "$dir")"
+    if [ -n "$unique" ]; then
+        echo "[ERROR] Refusing to replace ${dir}: contains skills absent from ${AGENT_SKILLS_DIR}: $(format_plan_list "$unique")" >&2
+        return 1
+    fi
+    mkdir -p "$AGENT_SKILLS_DIR" "$(dirname "$dir")" || return 1
+    link_file "$AGENT_SKILLS_DIR" "$dir"
+}
+
 cmd_push_skills() {
     log_skipped_agent_elements skill
     stage_locked_skills || return 1
@@ -866,6 +897,7 @@ cmd_push_skills() {
     fi
     cleanup_staged_skills
     ! runtime_active antigravity || sync_antigravity_skills || return 1
+    sync_cursor_skills || return 1
     cmd_skills_check
 }
 

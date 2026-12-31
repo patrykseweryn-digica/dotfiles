@@ -256,6 +256,7 @@ cmd_plugins_check() {
     ! runtime_active claude || cmd_claude_plugins_export --check || failed=true
     cmd_plain_talk_check || failed=true
     ! runtime_active antigravity || cmd_antigravity_check || failed=true
+    cmd_cursor_plain_talk_check || failed=true
     [ "$failed" = false ]
 }
 
@@ -271,6 +272,7 @@ cmd_plugins_update() {
     ! runtime_active claude || cmd_claude_plugins_update || failed=true
     cmd_plain_talk_sync --refresh || failed=true
     ! runtime_active antigravity || sync_antigravity_plain_talk || failed=true
+    sync_cursor_plain_talk || failed=true
     [ "$failed" = false ]
 }
 
@@ -341,6 +343,7 @@ cmd_push_plugins() {
     ! runtime_active claude || cmd_claude_plugins_push || failed=true
     cmd_plain_talk_sync || failed=true
     ! runtime_active antigravity || sync_antigravity_plain_talk || failed=true
+    sync_cursor_plain_talk || failed=true
     [ "$failed" = false ]
 }
 

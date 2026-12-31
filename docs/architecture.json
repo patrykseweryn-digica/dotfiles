@@ -351,6 +351,10 @@
     },
     {
       "from": "sync-agents.sh",
+      "to": "scripts/agents/cursor.sh"
+    },
+    {
+      "from": "sync-agents.sh",
       "to": "scripts/agents/export.sh"
     },
     {
@@ -726,6 +730,7 @@
           "Claude Code",
           "Pi",
           "Antigravity",
+          "Cursor",
           "Grok",
           "Kimi"
         ],

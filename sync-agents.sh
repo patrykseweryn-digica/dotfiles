@@ -13,6 +13,8 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     ANTIGRAVITY_AGENTS_SOURCE="${ANTIGRAVITY_AGENTS_SOURCE:-${DOTFILES_DIR}/config/antigravity/GEMINI.md}"
     ANTIGRAVITY_HOME="${ANTIGRAVITY_HOME:-${HOME}/.gemini}"
     ANTIGRAVITY_MCP_CONFIG="${ANTIGRAVITY_MCP_CONFIG:-${ANTIGRAVITY_HOME}/config/mcp_config.json}"
+    CURSOR_HOME="${CURSOR_HOME:-${HOME}/.cursor}"
+    CURSOR_MCP_CONFIG="${CURSOR_MCP_CONFIG:-${CURSOR_HOME}/mcp.json}"
     PI_SETTINGS_TEMPLATE="${PI_SETTINGS_TEMPLATE:-${DOTFILES_DIR}/config/pi/settings.json}"
     CODEX_HOME="${CODEX_HOME:-${HOME}/.codex}"
     CODEX_CONFIG="${CODEX_CONFIG:-${CODEX_HOME}/config.toml}"
@@ -59,14 +61,15 @@ source "${DOTFILES_DIR}/scripts/groups.sh"
 source "${DOTFILES_DIR}/scripts/managed-links.sh"
 
 # Agent runtimes that shared steps (MCP, skills, plugins) write to: name,
-# label, and the install tree harness each needs. Codex, Cursor CLI and
-# Grok Build read skills from ~/.agents/skills, which belongs to
-# agents/skills, not to a harness.
+# label, and the install tree harness each needs. Codex and Grok Build read
+# skills from ~/.agents/skills, which belongs to agents/skills, not to a
+# harness.
 # shellcheck disable=SC2034
 AGENT_RUNTIME_TABLE='codex Codex agents/harness/codex
 claude Claude agents/harness/claude-code
 pi Pi agents/harness/pi
 antigravity Antigravity agents/harness/antigravity
+cursor Cursor agents/harness/cursor-cli
 grok Grok agents/harness/grok-build
 kimi Kimi agents/harness/kimi-code'
 trap 'rm -rf ${AGENT_FILTER_TMPDIR:+"$AGENT_FILTER_TMPDIR"} ${MARKETPLACE_REFRESH_TMPDIR:+"$MARKETPLACE_REFRESH_TMPDIR"}; paths_cleanup_shared_cache' EXIT
@@ -123,6 +126,8 @@ source "${DOTFILES_DIR}/scripts/agents/mcp.sh"
 source "${DOTFILES_DIR}/scripts/agents/pi.sh"
 # shellcheck source=scripts/agents/antigravity.sh
 source "${DOTFILES_DIR}/scripts/agents/antigravity.sh"
+# shellcheck source=scripts/agents/cursor.sh
+source "${DOTFILES_DIR}/scripts/agents/cursor.sh"
 # shellcheck source=scripts/agents/settings.sh
 source "${DOTFILES_DIR}/scripts/agents/settings.sh"
 # shellcheck source=scripts/agents/export.sh
@@ -132,7 +137,7 @@ cmd_state_plan() {
     local python codex_status=1 codex_plan='{}' codex_error=''
     local codex_diff_keys="" codex_detail="" codex_models="" claude_settings=""
     local PLAN_VALIDATED_MANIFEST=""
-    local want_codex=false want_claude=false want_pi=false want_antigravity=false
+    local want_codex=false want_claude=false want_pi=false want_antigravity=false want_cursor=false
     local want_herdr=false want_mcp=false want_skills=false want_plugins=false
 
     paths_load || return 1
@@ -142,6 +147,7 @@ cmd_state_plan() {
     ! path_active agents/config/claude || want_claude=true
     ! path_active agents/config/pi-packages || want_pi=true
     ! path_active agents/config/antigravity || want_antigravity=true
+    ! path_active agents/config/cursor || want_cursor=true
     ! path_active agents/tools/herdr || want_herdr=true
     ! path_active agents/mcp || want_mcp=true
     ! path_active agents/skills || want_skills=true
@@ -152,6 +158,7 @@ cmd_state_plan() {
         want_claude=false
         want_pi=false
         want_antigravity=false
+        want_cursor=false
         want_herdr=false
     fi
     [ "$scope" = all ] || [ "$scope" = mcp ] || want_mcp=false
@@ -225,6 +232,12 @@ cmd_state_plan() {
             path_skip_row settings:antigravity "Antigravity settings" agents/config/antigravity
         fi
 
+        if [ "$want_cursor" = true ]; then
+            plan_cursor_settings || return 1
+        else
+            path_skip_row settings:cursor "Cursor settings" agents/config/cursor
+        fi
+
         if [ "$want_herdr" = false ]; then
             path_skip_row hooks "Herdr hook" agents/tools/herdr
         elif [ "$want_claude" = false ]; then
@@ -241,7 +254,7 @@ cmd_state_plan() {
             if [ -n "$AGENT_RUNTIMES" ]; then
                 cmd_mcp_plan || return 1
             fi
-            skipped_runtime_rows mcp MCP codex claude pi antigravity grok kimi
+            skipped_runtime_rows mcp MCP codex claude pi antigravity cursor grok kimi
             skipped_agent_elements mcp mcp
         else
             path_skip_row mcp "MCP" agents/mcp
@@ -252,7 +265,8 @@ cmd_state_plan() {
         if [ "$want_skills" = true ]; then
             cmd_skills_plan || return 1
             plan_antigravity_skills || return 1
-            skipped_runtime_rows skills skills claude pi antigravity
+            plan_cursor_skills || return 1
+            skipped_runtime_rows skills skills claude pi antigravity cursor
             skipped_agent_elements skill skills
             [ ! -s "$SKILL_NO_ACCESS" ] ||
                 sed $'s/^/SKIP\tskills\tnone\tno access to /' "$SKILL_NO_ACCESS"
@@ -268,7 +282,8 @@ cmd_state_plan() {
             fi
             cmd_plain_talk_plan || return 1
             plan_antigravity_plugins || return 1
-            skipped_runtime_rows plugins plugins codex claude antigravity
+            plan_cursor_plugins || return 1
+            skipped_runtime_rows plugins plugins codex claude antigravity cursor
             skipped_agent_elements plugin plugins
         else
             path_skip_row plugins "Plugins" agents/plugins
@@ -278,7 +293,7 @@ cmd_state_plan() {
 
 cmd_settings_install() {
     if [ "$#" -ne 1 ]; then
-        echo "Usage: $0 settings-install {codex|claude|pi|antigravity}" >&2
+        echo "Usage: $0 settings-install {codex|claude|pi|antigravity|cursor}" >&2
         return 1
     fi
     case "${1:-}" in
@@ -299,8 +314,11 @@ cmd_settings_install() {
     antigravity)
         install_antigravity_config
         ;;
+    cursor)
+        install_cursor_config
+        ;;
     *)
-        echo "Usage: $0 settings-install {codex|claude|pi|antigravity}" >&2
+        echo "Usage: $0 settings-install {codex|claude|pi|antigravity|cursor}" >&2
         return 1
         ;;
     esac
@@ -330,6 +348,10 @@ cmd_install() {
     elif runtime_active antigravity && path_active agents/skills; then
         sync_antigravity_skills || failed+=("Antigravity skills")
     fi
+    if path_active agents/config/cursor; then
+        install_cursor_config || failed+=("Cursor config")
+    fi
+    sync_cursor_skills || failed+=("Cursor skills")
     ! path_active agents/mcp || cmd_push_mcp || failed+=(MCP)
     if path_active agents/plugins && [ "$plugins_ready" = true ]; then
         ! runtime_active claude || cmd_claude_plugins_push ||
@@ -341,6 +363,7 @@ cmd_install() {
         cmd_plain_talk_sync || failed+=("plain-talk cache")
         ! runtime_active antigravity || sync_antigravity_plain_talk ||
             failed+=("Antigravity plugins")
+        sync_cursor_plain_talk || failed+=("Cursor plugins")
     fi
 
     if [ "${#failed[@]}" -gt 0 ]; then
@@ -374,7 +397,7 @@ state-plan | settings-install | install | push-mcp | mcp-check | \
     plugins-check | plugins-update | plain-talk-sync | plain-talk-check | \
     codex-install | codex-check | \
     codex-plugins-check | pi-install | pi-check | antigravity-install | \
-    antigravity-check | claude-install | \
+    antigravity-check | cursor-install | cursor-check | claude-install | \
     claude-prune | claude-settings-check)
     # Ask Git before writing skills. Sync plans ask again only after a refusal,
     # so that new access is noticed; plain status stays offline.
@@ -496,6 +519,12 @@ antigravity-install)
 antigravity-check)
     cmd_antigravity_check
     ;;
+cursor-install)
+    cmd_cursor_install
+    ;;
+cursor-check)
+    cmd_cursor_check
+    ;;
 claude-install)
     cmd_claude_install
     ;;
@@ -553,6 +582,8 @@ claude-settings-check)
     echo "                  Link GEMINI.md, skills, plain-talk, and MCP for Antigravity"
     echo "  antigravity-check"
     echo "                  Exit 1 if Antigravity config drifts"
+    echo "  cursor-install   Sync global rule, skills, plain-talk, and MCP for Cursor CLI"
+    echo "  cursor-check     Exit 1 if Cursor rules or skills drift"
     echo "  claude-install   Link AGENTS.md, generate Claude settings, install plugins and skills"
     echo "  skills-update    Update global skills shared by Codex, Claude, and Pi"
     echo "  claude-export    Sync installed Claude plugins/marketplaces into manifest"

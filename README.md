@@ -374,10 +374,14 @@ pinned versions without rewriting the inventory.
 
 - **Shared skills**: `~/.agents/skills` holds the single skill set, installed
   unpinned from `.agents/skill-lock.json` (personal skills live in
-  `p-severin/skills`; the repo keeps only `verify-dotfiles`). Codex, Cursor,
-  and Grok read `~/.agents/skills` directly. Claude Code uses per-skill
-  symlinks, and Pi links `~/.pi/agent/skills/` as one directory symlink so
-  removals leave no stale entries.
+  `p-severin/skills`; the repo keeps only `verify-dotfiles`). Codex and Grok
+  read `~/.agents/skills` directly. Claude Code uses per-skill symlinks. Pi
+  (`~/.pi/agent/skills`) and Cursor (`~/.cursor/skills`) use one directory
+  symlink, so removals leave no stale entries.
+- **Cursor CLI**: sync renders `.agents/AGENTS.md` to
+  `~/.cursor/rules/global-preferences.mdc`, links `plain-talk.mdc` next to it
+  and adds the shared servers to `~/.cursor/mcp.json`. Your other rules and
+  servers stay.
 - **Rex**: `rex skill setup` owns the local `rex` skill. Status and export
   ignore its marked stub. Sync and upgrade preserve it without adding it
   to the shared lock. Other skills still need an upstream source.

@@ -17,24 +17,6 @@ antigravity_instructions_current() {
         [ -e "$ANTIGRAVITY_AGENTS_FILE" ]
 }
 
-antigravity_skills_link_current() {
-    [ -L "$ANTIGRAVITY_SKILLS_DIR" ] &&
-        [ "$(readlink "$ANTIGRAVITY_SKILLS_DIR")" = "$AGENT_SKILLS_DIR" ]
-}
-
-# Print basenames inside DIR that do not exist under $AGENT_SKILLS_DIR.
-antigravity_unmanaged_skills_in() {
-    local dir="$1" entry name
-    [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
-    for entry in "$dir"/*; do
-        [ -e "$entry" ] || [ -L "$entry" ] || continue
-        name="$(basename "$entry")"
-        if [ ! -e "${AGENT_SKILLS_DIR}/${name}" ] && [ ! -L "${AGENT_SKILLS_DIR}/${name}" ]; then
-            printf '%s\n' "$name"
-        fi
-    done
-}
-
 t3_antigravity_profile_dirs() {
     local entry
     [ -d "$T3_ANTIGRAVITY_PROFILES_DIR" ] || return 0
@@ -52,24 +34,13 @@ sync_antigravity_skills() {
     runtime_active antigravity && path_active agents/skills || return 0
 
     local unique
-    mkdir -p "$AGENT_SKILLS_DIR" "$ANTIGRAVITY_CONFIG_DIR" || return 1
-
-    if ! antigravity_skills_link_current; then
-        if [ -d "$ANTIGRAVITY_SKILLS_DIR" ] && [ ! -L "$ANTIGRAVITY_SKILLS_DIR" ]; then
-            unique="$(antigravity_unmanaged_skills_in "$ANTIGRAVITY_SKILLS_DIR")"
-            if [ -n "$unique" ]; then
-                echo "[ERROR] Refusing to replace ${ANTIGRAVITY_SKILLS_DIR}: contains skills absent from ${AGENT_SKILLS_DIR}: $(format_plan_list "$unique")" >&2
-                return 1
-            fi
-        fi
-        link_file "$AGENT_SKILLS_DIR" "$ANTIGRAVITY_SKILLS_DIR" || return 1
-    fi
+    link_shared_skills_dir "$ANTIGRAVITY_SKILLS_DIR" || return 1
 
     if [ -L "$ANTIGRAVITY_LEGACY_SKILLS_DIR" ]; then
         rm -f "$ANTIGRAVITY_LEGACY_SKILLS_DIR" || return 1
         log_info "Removed obsolete Antigravity legacy skills symlink: $ANTIGRAVITY_LEGACY_SKILLS_DIR"
     elif [ -d "$ANTIGRAVITY_LEGACY_SKILLS_DIR" ]; then
-        unique="$(antigravity_unmanaged_skills_in "$ANTIGRAVITY_LEGACY_SKILLS_DIR")"
+        unique="$(unmanaged_skills_in "$ANTIGRAVITY_LEGACY_SKILLS_DIR")"
         if [ -n "$unique" ]; then
             echo "[ERROR] Refusing to remove ${ANTIGRAVITY_LEGACY_SKILLS_DIR}: contains skills absent from ${AGENT_SKILLS_DIR}: $(format_plan_list "$unique")" >&2
             return 1
@@ -137,11 +108,11 @@ plan_antigravity_skills() {
     runtime_active antigravity || return 0
     local unique issues=""
 
-    if ! antigravity_skills_link_current; then
+    if ! shared_skills_link_current "$ANTIGRAVITY_SKILLS_DIR"; then
         issues="${issues:+${issues}; }$(short_home_path "$ANTIGRAVITY_SKILLS_DIR") must link to $(short_home_path "$AGENT_SKILLS_DIR")"
     fi
     if [ -e "$ANTIGRAVITY_LEGACY_SKILLS_DIR" ] || [ -L "$ANTIGRAVITY_LEGACY_SKILLS_DIR" ]; then
-        unique="$(antigravity_unmanaged_skills_in "$ANTIGRAVITY_LEGACY_SKILLS_DIR")"
+        unique="$(unmanaged_skills_in "$ANTIGRAVITY_LEGACY_SKILLS_DIR")"
         if [ -n "$unique" ]; then
             emit_state_plan FAIL skills none \
                 "Antigravity legacy skills has unmanaged entries: $(format_plan_list "$unique")"
@@ -199,7 +170,7 @@ cmd_antigravity_check() {
         failed=true
     fi
     if path_active agents/skills; then
-        if ! antigravity_skills_link_current; then
+        if ! shared_skills_link_current "$ANTIGRAVITY_SKILLS_DIR"; then
             echo "[ERROR] Antigravity skills must link to ${AGENT_SKILLS_DIR}: $ANTIGRAVITY_SKILLS_DIR" >&2
             failed=true
         fi

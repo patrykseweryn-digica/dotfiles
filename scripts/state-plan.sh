@@ -155,11 +155,14 @@ plan_links() {
             skill_roots+=("${HOME}/.pi/agent/skills")
         ! path_active agents/harness/antigravity ||
             skill_roots+=("${HOME}/.gemini/config/skills")
+        ! path_active agents/harness/cursor-cli ||
+            skill_roots+=("${HOME}/.cursor/skills")
     fi
     for root in ${skill_roots[@]+"${skill_roots[@]}"}; do
-        # Pi and Antigravity link directly to ~/.agents/skills; avoid reporting the same broken entries twice.
+        # Pi, Antigravity and Cursor link directly to ~/.agents/skills; avoid reporting the same broken entries twice.
         if { [ "$root" = "${HOME}/.pi/agent/skills" ] ||
-            [ "$root" = "${HOME}/.gemini/config/skills" ]; } && [ -L "$root" ] &&
+            [ "$root" = "${HOME}/.gemini/config/skills" ] ||
+            [ "$root" = "${HOME}/.cursor/skills" ]; } && [ -L "$root" ] &&
             [ "$(readlink "$root")" = "${HOME}/.agents/skills" ]; then
             continue
         fi

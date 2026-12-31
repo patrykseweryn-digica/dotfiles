@@ -620,7 +620,7 @@ selection_first_install() {
 install_selection_delta() {
     local before="$1" after="$2" harness destinations=""
     paths_load || return 1
-    for harness in agents/harness/{claude-code,codex,pi,antigravity,grok-build,kimi-code}; do
+    for harness in agents/harness/{claude-code,codex,pi,antigravity,cursor-cli,grok-build,kimi-code}; do
         if path_active "$harness"; then destinations+=" $harness"; fi
     done
     DOTFILES_ENABLE_SELECTION="$after" DOTFILES_ENABLE_BEFORE="$before" \

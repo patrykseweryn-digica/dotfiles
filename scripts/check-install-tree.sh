@@ -625,6 +625,97 @@ STUB
     plan="$(DOTFILES_SCOPE=mcp bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
     grep -q '^PASS	mcp	none	MCP state matches repository intent$' <<<"$plan"
 )
+# Cursor CLI sync: rendered global rule, plain-talk link, direct skills
+# symlink, MCP config, and SKIP when excluded. Local rules, servers and
+# skills survive.
+(
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+    export HOME="$scratch/cursor-home"
+    export DOTFILES_ENV_FILE="$scratch/cursor.env"
+    export PLAIN_TALK_SOURCE_URL="$scratch/agy-plain-talk-upstream"
+    cursor_agents() { bash "$DOTFILES_DIR/sync-agents.sh" --quiet "$@"; }
+    # Capture first: grep -q would end the plan with SIGPIPE under pipefail.
+    cursor_plan_has() {
+        local plan
+        plan="$(DOTFILES_SCOPE="$1" cursor_agents state-plan)" && grep -q "$2" <<<"$plan"
+    }
+    cursor="$HOME/.cursor"
+    rule="$cursor/rules/global-preferences.mdc"
+    mkdir -p "$HOME/.agents/skills/demo"
+    printf 'demo\n' >"$HOME/.agents/skills/demo/SKILL.md"
+
+    # E5: an excluded harness reports SKIP and leaves ~/.cursor alone.
+    printf 'DOTFILES_SELECTION=agents/harness,-agents/harness/cursor-cli,agents/config,agents/mcp,agents/skills,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    cursor_plan_has settings '^SKIP	settings:cursor	none	'
+    cursor_plan_has mcp '^SKIP	mcp	none	Cursor MCP '
+    cursor_plan_has skills '^SKIP	skills	none	Cursor skills '
+    cursor_plan_has plugins '^SKIP	plugins	none	Cursor plugins '
+    grep -q '^\[SKIP\] Cursor CLI' <<<"$(cursor_agents cursor-install)"
+    [ ! -e "$cursor" ]
+
+    # E1-E4: stale skill copy, local rule, local and retired MCP servers.
+    printf 'DOTFILES_SELECTION=agents/harness/cursor-cli,agents/config/cursor,agents/skills,agents/plugins,agents/mcp,-agents/mcp/exa\n' >"$DOTFILES_ENV_FILE"
+    mkdir -p "$cursor/rules" "$cursor/skills/demo"
+    printf 'mine\n' >"$cursor/rules/custom-local.mdc"
+    printf 'old\n' >"$cursor/skills/demo/SKILL.md"
+    printf '%s\n' '{"mcpServers":{"playwright":{"command":"npx","args":[]},"mine":{"command":"true"}}}' >"$cursor/mcp.json"
+    cursor_plan_has settings '^UPDATE	settings:cursor	update	'
+    cursor_plan_has skills '^UPDATE	skills	update	Cursor skills: '
+    cursor_plan_has plugins '^UPDATE	plugins	update	Cursor plain-talk rule '
+    if cursor_agents cursor-check 2>/dev/null; then
+        echo "cursor-check passed before sync" >&2
+        exit 1
+    fi
+
+    cursor_agents cursor-install
+    [ "$(sed -n '1p;3p;4p' "$rule")" = "$(printf '%s\n' '---' 'alwaysApply: true' '---')" ]
+    sed '1,5d' "$rule" | cmp - "$DOTFILES_DIR/.agents/AGENTS.md"
+    grep -Fxq mine "$cursor/rules/custom-local.mdc"
+    [ "$(readlink "$cursor/rules/plain-talk.mdc")" = \
+        "$HOME/.agents/plugins/plain-talk/cursor-rules/plain-talk.mdc" ]
+    [ "$(readlink "$cursor/skills")" = "$HOME/.agents/skills" ]
+    jq -e --slurpfile want "$DOTFILES_DIR/.agents/mcp-servers.json" '
+        .mcpServers | (keys == (($want[0] | keys) - ["exa"] + ["mine"] | sort))
+        and .todoist.url != null and .jev.command == "sh"
+    ' "$cursor/mcp.json" >/dev/null
+    cursor_agents cursor-check
+    cursor_plan_has settings '^PASS	settings:cursor	'
+    cursor_plan_has skills '^PASS	skills	none	Cursor skills '
+    cursor_plan_has plugins '^PASS	plugins	none	Cursor plain-talk rule '
+
+    # A second sync changes nothing; drift is reported and repaired.
+    before="$(cat "$rule" "$cursor/mcp.json" | cksum)"
+    cursor_agents cursor-install
+    [ "$(cat "$rule" "$cursor/mcp.json" | cksum)" = "$before" ]
+    printf 'edited\n' >>"$rule"
+    cursor_plan_has settings '^UPDATE	settings:cursor	update	'
+    cursor_agents settings-install cursor
+    cursor_plan_has settings '^PASS	settings:cursor	'
+    jq 'del(.mcpServers.mine)' "$cursor/mcp.json" >"$cursor/mcp.json.tmp"
+    mv "$cursor/mcp.json.tmp" "$cursor/mcp.json"
+    cursor_agents push-mcp
+    cursor_plan_has mcp '^PASS	mcp	none	MCP state matches repository intent$'
+
+    # E3 safety: a skill that exists only in ~/.cursor/skills blocks the link.
+    rm "$cursor/skills"
+    mkdir -p "$cursor/skills/custom-only"
+    printf 'keep\n' >"$cursor/skills/custom-only/SKILL.md"
+    cursor_plan_has skills '^FAIL	skills	none	.*custom-only'
+    if cursor_agents cursor-install 2>/dev/null; then
+        echo "cursor-install replaced an unmanaged skill" >&2
+        exit 1
+    fi
+    grep -Fxq keep "$cursor/skills/custom-only/SKILL.md"
+
+    # Invalid JSON stops the sync and stays as it is.
+    rm -r "$cursor/skills"
+    printf '{broken\n' >"$cursor/mcp.json"
+    if cursor_agents cursor-install 2>/dev/null; then
+        echo "cursor-install accepted invalid mcp.json" >&2
+        exit 1
+    fi
+    grep -Fxq '{broken' "$cursor/mcp.json"
+)
 # A plugin that the repository does not declare warns. It never blocks sync.
 (
     export HOME="$scratch/unknown" PATH="$scratch/unknown/bin:$PATH"
