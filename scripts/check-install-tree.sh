@@ -257,7 +257,7 @@ done
 case "$*" in
 "plugin list --marketplace openai-curated-remote --available --json")
     echo '{"installed":[{"pluginId":"github@openai-curated-remote","source":{"id":"plugin_test"}}]}' ;;
-"plugin list --json") echo '{"installed":[]}' ;;
+"plugin list --json --disable remote_plugin") echo '{"installed":[]}' ;;
 "plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
 "plugin add github@openai-curated-remote")
     [ ! -e "$HOME/offline" ] || exit 1
