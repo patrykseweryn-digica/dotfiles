@@ -13,12 +13,46 @@ log_info() {
     echo "[INFO] $*"
 }
 
+# Private skill sources. A machine may have no access to them, so sync skips
+# them there. Any other source that Git cannot read stops the sync.
+PRIVATE_SKILL_SOURCES="p-severin/skills-private"
+
+# Record the private sources this machine cannot read, one per line. Status is
+# offline and reads this record. Git answers the same for a missing repository
+# and for no access.
+check_private_skill_access() {
+    local source url answer denied=""
+    for source in $PRIVATE_SKILL_SOURCES; do
+        url="$(jq -r --arg source "$source" \
+            'first(.skills[] | select(.source == $source) | .sourceUrl) // empty' \
+            "$SKILL_LOCK_REPO" 2>/dev/null)" || url=""
+        [ -n "$url" ] || continue
+        # shellcheck disable=SC2016 # The child shell expands $1.
+        answer="$(operation_run "skill source $source" "check access" query \
+            --stdout --optional -- env LC_ALL=C GIT_TERMINAL_PROMPT=0 \
+            bash -c 'git ls-remote "$1" HEAD 2>&1' _ "$url")" && continue
+        case "$answer" in
+        *"Repository not found"* | *"could not read Username"*)
+            denied+="${source}"$'\n'
+            [ "$QUIET" = true ] ||
+                echo "[WARN] No access to ${source}; its skills are skipped" >&2
+            ;;
+        esac
+    done
+    if [ -n "$denied" ]; then
+        mkdir -p "${SKILL_NO_ACCESS%/*}" && printf '%s' "$denied" >"$SKILL_NO_ACCESS"
+    else
+        rm -f "$SKILL_NO_ACCESS"
+    fi
+}
+
 # Return 0 when at least one active agent category excludes an element.
 agent_inventories_need_filtering() {
     local skills_on=false mcp_on=false plugins_on=false line
     ! path_active agents/skills || skills_on=true
     ! path_active agents/mcp || mcp_on=true
     ! path_active agents/plugins || plugins_on=true
+    if [ "$skills_on" = true ] && [ -s "$SKILL_NO_ACCESS" ]; then return 0; fi
     # Claude settings embed permissions and plugin state from both inventories.
     if path_active agents/config/claude &&
         { [ "$plugins_on" = false ] || [ "$mcp_on" = false ]; }; then
@@ -61,7 +95,7 @@ prepare_selected_agent_inventories() {
     fi
     AGENT_FILTER_TMPDIR="$(mktemp -d)" || return 1
     local dir="$AGENT_FILTER_TMPDIR"
-    local claude_shared=false codex_shared=false
+    local claude_shared=false codex_shared=false source
     [ "$CLAUDE_MANIFEST" != "$PLUGIN_MANIFEST" ] || claude_shared=true
     [ "$CODEX_PLUGIN_MANIFEST" != "$PLUGIN_MANIFEST" ] || codex_shared=true
     local resolved_input="${dir}/resolved.json"
@@ -81,6 +115,11 @@ prepare_selected_agent_inventories() {
         args+=(--plugins "$CLAUDE_MANIFEST" "${dir}/claude-manifest.json")
     [ "$codex_shared" = true ] ||
         args+=(--plugins "$CODEX_PLUGIN_MANIFEST" "${dir}/codex-manifest.json")
+    if [ -f "$SKILL_NO_ACCESS" ]; then
+        while IFS= read -r source; do
+            args+=(--no-access "$source")
+        done <"$SKILL_NO_ACCESS"
+    fi
     install_tree agents "${args[@]}" || return 1
 
     export AGENT_EXCLUDED_FILE="${dir}/excluded.json"

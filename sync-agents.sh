@@ -38,6 +38,7 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     SKILL_LOCK_REPO="${SKILL_LOCK_REPO:-${DOTFILES_DIR}/.agents/skill-lock.json}"
     SKILL_LOCK_LIVE="${SKILL_LOCK_LIVE:-${HOME}/.agents/.skill-lock.json}"
     SKILL_SOURCE_REFS="${SKILL_SOURCE_REFS:-${HOME}/.agents/.skill-source-refs.json}"
+    SKILL_NO_ACCESS="${HOME}/.agents/.skill-no-access"
     SKILLS_CLI="${SKILLS_CLI:-skills}"
     EXPORT_GIT_DIR="${EXPORT_GIT_DIR:-${DOTFILES_DIR}}"
     AGENT_TOOLS="${AGENT_TOOLS:-${DOTFILES_DIR}/scripts/agent-tools.sh}"
@@ -235,6 +236,8 @@ cmd_state_plan() {
             cmd_skills_plan || return 1
             skipped_runtime_rows skills skills claude pi
             skipped_agent_elements skill skills
+            [ ! -s "$SKILL_NO_ACCESS" ] ||
+                sed $'s/^/SKIP\tskills\tnone\tno access to /' "$SKILL_NO_ACCESS"
         else
             path_skip_row skills "Skills" agents/skills
         fi
@@ -329,6 +332,16 @@ state-plan | settings-install | install | push-mcp | mcp-check | \
     plugins-check | plugins-update | codex-install | codex-check | \
     codex-plugins-check | pi-install | pi-check | claude-install | \
     claude-prune | claude-settings-check)
+    # Ask Git before writing skills. Sync plans ask again only after a refusal,
+    # so that new access is noticed; plain status stays offline.
+    case "$1:${DOTFILES_UPDATE_MODE:+sync}" in
+    install:* | push-skills:* | skills-update:*) private_check=true ;;
+    state-plan:sync) [ ! -f "$SKILL_NO_ACCESS" ] || private_check=true ;;
+    esac
+    if [ "${private_check:-false}" = true ]; then
+        paths_load || exit 1
+        ! path_active agents/skills || check_private_skill_access || exit 1
+    fi
     prepare_selected_agent_inventories || exit 1
     ;;
 esac
