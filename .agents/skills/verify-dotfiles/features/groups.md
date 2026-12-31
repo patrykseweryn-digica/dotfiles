@@ -27,8 +27,9 @@ report skipped elements with `<path>` and their reason.
   elements added later. An exclusion removes a descendant. The most
   specific path wins. Required nodes are always selected, cannot be
   excluded, and are never stored. A branch whose elements are all required
-  counts as required. Stale `DOTFILES_GROUPS` keys in `.env` are ignored;
-  only `DOTFILES_SELECTION` governs every command.
+  counts as required. Only `DOTFILES_SELECTION` governs every command.
+  If `.env` has `DOTFILES_GROUPS` without it, `status`, `sync` and
+  `upgrade` fail and name `just configure` as the fix.
 - `commands`: `just groups` shows the tree: marks ✓ ○ ~ !, "n of m" per
   branch, and a reason for skipped nodes (`needs a screen`, `needs sudo`,
   `macOS only`, `Linux only`, `requires <path>`). It expands a branch only

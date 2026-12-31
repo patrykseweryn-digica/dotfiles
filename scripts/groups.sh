@@ -177,6 +177,20 @@ selection_read() {
     SELECTION_ARGS+=("--env-file=${env_file}")
 }
 
+# Fail when the env file has only the retired group key. The default selection
+# would skip the agents that key selected and still report success.
+selection_reject_legacy() {
+    local env_file
+    env_file="$(groups_env_file)"
+    [ -f "$env_file" ] || return 0
+    grep -Eq '^[[:space:]]*(export[[:space:]]+)?DOTFILES_GROUPS=' "$env_file" || return 0
+    selection_read || return 1
+    [ "$SELECTION_MISSING" = true ] || return 0
+    echo "[ERROR] ${env_file} sets DOTFILES_GROUPS, which is no longer read." \
+        "Run: ${DOTFILES_RUNNER:-just} configure to save DOTFILES_SELECTION" >&2
+    return 1
+}
+
 # Store the lines of `install-tree.py select`. SELECTION_BEFORE holds the
 # selection before a change.
 selection_parse() {

@@ -229,7 +229,7 @@ run_plan() {
 init_status_colors
 paths_init_shared_cache || exit 1
 trap 'paths_cleanup_shared_cache' EXIT
-if ! paths_load; then
+if ! selection_reject_legacy || ! paths_load; then
     echo "[ERROR] Live machine failures detected" >&2
     exit 1
 fi
