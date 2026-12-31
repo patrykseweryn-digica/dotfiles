@@ -157,6 +157,7 @@ skill_export_changes "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE" |
     legacy="$HOME/.cache/claude-skill-repos/resolved/retired-skill"
     AGENT_SKILLS_DIR="$HOME/first/agents/skills"
     CLAUDE_SKILLS_DIR="$HOME/first/claude/skills"
+    # shellcheck disable=SC2034
     PI_SKILLS_DIR="$AGENT_SKILLS_DIR"
     SKILL_LOCK_LIVE="$HOME/first/agents/.skill-lock.json"
     APPLIED_SKILL_LOCK="$HOME/first/agents/applied.json"
