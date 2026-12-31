@@ -534,6 +534,17 @@ main() {
     else
         echo "[INFO] Please restart your shell or run: exec zsh -l"
     fi
+    suggest_just
+}
+
+# Make installs no just. PyPI also has an unrelated package named just.
+suggest_just() {
+    [ "${DOTFILES_RUNNER:-just}" = make ] && path_active cli/utils/just || return 0
+    [[ "$(just --version 2>/dev/null)" != "just "[0-9]* ]] || return 0
+    echo "[INFO] To use just instead of make, run: uv tool install rust-just"
+    if command -v just >/dev/null 2>&1; then
+        echo "[WARN] $(command -v just) is not the just command runner. If uv installed it, first run: uv tool uninstall just"
+    fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

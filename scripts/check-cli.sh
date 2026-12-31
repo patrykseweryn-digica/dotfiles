@@ -112,6 +112,17 @@ for runner in make just; do
     output="$("$runner" install)"
     [[ "$output" == *"Installation complete!"* ]]
     [[ "$output" == *"needs a screen"* && "$output" == *"requires dev/hooks/prek"* ]] || exit 1
+    if [ "$runner" = make ]; then
+        # The PyPI package named just is not the command runner.
+        mkdir -p "$scratch/wrong-just" "$scratch/right-just"
+        printf '#!/bin/sh\necho ModuleNotFoundError >&2\nexit 1\n' >"$scratch/wrong-just/just"
+        printf '#!/bin/sh\necho just 1.60.0\n' >"$scratch/right-just/just"
+        chmod +x "$scratch"/{wrong,right}-just/just
+        output="$(PATH="$scratch/wrong-just:$PATH" make install)"
+        [[ "$output" == *"uv tool install rust-just"* && "$output" == *"wrong-just/just is not"* ]] || exit 1
+        output="$(PATH="$scratch/right-just:$PATH" make install)"
+        [[ "$output" != *"rust-just"* ]] || exit 1
+    fi
     if output="$(TOOLS_EXIT=42 "$runner" install 2>&1)"; then exit 1; fi
     [[ "$output" == *"Reached setup"* && "$output" == *"failed: CLI tools"* ]] || exit 1
     [[ "$output" == *"Installation incomplete"* && "$output" != *"Installation complete!"* ]] || exit 1
