@@ -291,27 +291,46 @@ if [ "$verbose" = true ]; then
     show_plan PLAN "$plan_file" true
 fi
 
-# Stop before changes if the plan cannot authorize them.
-blocked_export=false
+# Unreadable state stops the run. A local addition stops only its own category,
+# so that it cannot keep an unrelated repair from this machine.
 blocked_fail=false
 blocked_rows=()
+export_categories=$'\n'
 while IFS=$'\t' read -r status category action message; do
     case "$status:$action" in
-    EXPORT:export) blocked_export=true ;;
-    FAIL:none) blocked_fail=true ;;
-    *) continue ;;
+    EXPORT:export) export_categories+="${category}"$'\n' ;;
+    FAIL:none)
+        blocked_fail=true
+        blocked_rows+=("${category}"$'\t'"${message}")
+        ;;
     esac
-    blocked_rows+=("${category}"$'\t'"${message}")
 done <"$plan_file"
 
-if [ "$blocked_fail" = true ] || [ "$blocked_export" = true ]; then
-    print_blocked_plan_report "$blocked_fail" "$runner" \
-        ${blocked_rows[@]+"${blocked_rows[@]}"} || exit 1
+if [ "$blocked_fail" = true ]; then
+    print_blocked_plan_report "$runner" "${blocked_rows[@]}"
     exit 1
 fi
 
+# Return 0 when applying the category could overwrite a local addition.
+# MCP and hooks write the same files as the settings. Tool installs never
+# touch other tools.
+holds_local_additions() {
+    case "$1" in
+    tools) return 1 ;;
+    settings | settings:* | mcp | hooks)
+        [[ "$export_categories" != *$'\n'settings* ]] || return 0
+        ;;
+    esac
+    [[ "$export_categories" == *$'\n'"$1"$'\n'* ]]
+}
+
 while IFS=$'\t' read -r status category action message; do
+    if [ "$action" = update ] && holds_local_additions "$category"; then
+        not_run_phase "$category" "local additions must be exported or removed first"
+        continue
+    fi
     case "$status:$action" in
+    EXPORT:export) ;; # The final report names it with the next step.
     PASS:none)
         unchanged=$((unchanged + 1))
         ;;
@@ -393,6 +412,8 @@ if [ "$mode" = upgrade ]; then
     if in_scope settings; then
         if ! path_active agents/config/pi-packages; then
             skip_phase agents/config/pi-packages "Pi packages"
+        elif holds_local_additions settings; then
+            not_run_phase "Pi packages" "local additions must be exported or removed first"
         elif [ "$node_ready" = true ]; then
             refresh_phase "Pi packages" "$SYNC_AGENTS" pi-packages-update || true
         else
@@ -402,6 +423,8 @@ if [ "$mode" = upgrade ]; then
     if in_scope skills; then
         if ! path_active agents/skills; then
             skip_phase agents/skills "skills"
+        elif holds_local_additions skills; then
+            not_run_phase "skills" "local additions must be exported or removed first"
         elif [ "$node_ready" = true ]; then
             refresh_phase "skills" "$SYNC_AGENTS" skills-update || true
         else
@@ -442,7 +465,7 @@ else
     need_apps=false
     node_activated=false
     ! plan_needs_update tools || need_tools=true
-    ! plan_needs_update skills || need_skills=true
+    ! plan_needs_update skills || holds_local_additions skills || need_skills=true
     ! plan_needs_update plugins || need_plugins=true
     ! plan_needs_update apps || need_apps=true
 
@@ -481,6 +504,7 @@ else
 fi
 
 remaining=0
+export_rows=()
 if [ "$applied" -eq 0 ] && [ "$refreshed" -eq 0 ] && [ "$failed" -eq 0 ] &&
     [ "${node_activated:-false}" = false ]; then
     cp "$plan_file" "$final_file"
@@ -508,7 +532,9 @@ if [ "$final_status" -eq 0 ]; then
     while IFS=$'\t' read -r status category action message; do
         case "$status" in
         PASS | SKIP | WARN) ;;
+        EXPORT) export_rows+=("${category}"$'\t'"${message}") ;;
         *)
+            ! holds_local_additions "$category" || continue
             remaining=$((remaining + 1))
             if [ ! -s "$DOTFILES_OPERATION_FAILURES" ]; then
                 operation_record_failure "$category" converge \
@@ -527,4 +553,8 @@ else
     record_unexplained_failure "final check" plan "$final_status" "$before"
 fi
 
+if [ "$failed" -eq 0 ] && [ "$remaining" -eq 0 ] && [ "${#export_rows[@]}" -gt 0 ]; then
+    print_export_report "$runner" "$mode" "${export_rows[@]}"
+    exit 1
+fi
 finish_report

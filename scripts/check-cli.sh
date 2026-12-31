@@ -240,7 +240,19 @@ case "$1" in
         else
             printf 'UPDATE\ttools\tupdate\tMissing tool\n'
         fi ;;
-    skills | all) printf 'PASS\t%s\tnone\tReady\n' "$1" ;;
+    all)
+        if [ ! -e "$HOME/local-skill" ]; then
+            printf 'PASS\tall\tnone\tReady\n'
+            exit
+        fi
+        printf 'FAIL\tskills\tupdate\tStale links\n'
+        printf 'EXPORT\tskills\texport\tLocal skill mine\n'
+        if grep -qx 'agents push-mcp' "$HOME/calls"; then
+            printf 'PASS\tmcp\tnone\tReady\n'
+        else
+            printf 'UPDATE\tmcp\tupdate\tMissing server\n'
+        fi ;;
+    skills) printf 'PASS\t%s\tnone\tReady\n' "$1" ;;
     *) exit 1 ;;
 esac
 EOF
@@ -264,7 +276,20 @@ EOF
             sync_args=(tools)
             upgrade_args=(skills)
         fi
-        # A local addition must stop both operations even after a successful pull.
+        # A local skill holds back the skills only. The rest still applies.
+        touch "$HOME/local-skill"
+        for action in sync upgrade; do
+            : >"$HOME/calls"
+            if output="$("$runner" "$action" 2>&1)"; then exit 1; fi
+            [[ "$output" == *"[BLOCKED] skills: Local skill mine"* && "$output" == *"$runner export"* ]] || exit 1
+            [[ "$output" == *"[RESULT] EXPORT"* && "$output" != *"[PROBLEM]"* ]] || exit 1
+            grep -qx 'agents push-mcp' "$HOME/calls"
+            if grep -E 'push-skills|skills-update' "$HOME/calls"; then exit 1; fi
+        done
+        rm "$HOME/local-skill"
+        touch "$versions/1.9.0"
+        : >"$HOME/calls"
+        # Settings share files with MCP and hooks, so nothing here may run.
         scope=settings
         [ "$runner" != make ] || scope=ARGS=settings
         for action in sync upgrade; do

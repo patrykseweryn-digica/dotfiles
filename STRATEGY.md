@@ -12,7 +12,9 @@ An agent harness connects a model to tools and manages an agent session.
 ### The repository is the source of truth
 
 `sync` applies the repository's declared state without upgrading already-installed upstream versions. `upgrade` also refreshes tools, skills, and plugins from upstream. Only `export` brings portable changes back.
-If `sync` or `upgrade` detects a portable local addition, it stops before making changes and names the next step.
+If `sync` or `upgrade` detects a portable local addition, it leaves that category unchanged, applies the rest, and names the next step.
+Plugins that the repository does not declare only cause a warning. `sync` never adopts or removes them.
+Plugins of a provider account, such as ChatGPT, stay out of the repository because the provider changes them.
 `export` writes only reviewed changes from an allowlist. It never stages, commits, or pushes.
 Each managed area has one authoritative declaration. Tests and scripts do not duplicate its membership.
 The installation mechanism can change if it preserves these rules and the release policy below.

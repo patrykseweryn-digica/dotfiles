@@ -433,6 +433,19 @@ STUB
     DOTFILES_UPDATE_MODE=sync plan_skills >"$scratch/out"
     grep -q '^UPDATE.skills.*hidden' "$scratch/out"
 )
+# A plugin that the repository does not declare warns. It never blocks sync.
+(
+    export HOME="$scratch/unknown" PATH="$scratch/unknown/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/unknown.json"
+    mkdir -p "$HOME/bin" "$HOME/.claude/plugins"
+    printf 'DOTFILES_SELECTION=agents/harness/claude-code,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    echo '{"marketplaces":{},"plugins":{}}' >"$PLUGIN_MANIFEST"
+    echo '{"plugins":{"surprise@store":[{"scope":"user"}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+    DOTFILES_SCOPE=plugins bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan >"$scratch/out"
+    grep -q '^PASS.plugins.none' "$scratch/out"
+    grep -q '^WARN.plugins.none.*surprise' "$scratch/out"
+    if grep -q '^EXPORT' "$scratch/out"; then exit 1; fi
+)
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"
 [[ "$menu" == *"just configure"* && "$menu" == *"just export skills"* ]]

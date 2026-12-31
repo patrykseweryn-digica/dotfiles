@@ -428,7 +428,9 @@ cmd_plugins_plan() {
         status=UPDATE
         detail="missing: $(format_plan_list "$(cut -f3 <<<"$missing")")"
     fi
-    [ -z "$extra" ] || status=EXPORT
     rm -f "$candidate" "$wanted" "$actual"
-    emit_category_plan "$status" plugins Plugins "$(cut -f3 <<<"$extra")" "$detail"
+    emit_category_plan "$status" plugins Plugins "" "$detail"
+    # Providers and projects add plugins too. Sync never removes or adopts one.
+    [ -z "$extra" ] || emit_state_plan WARN plugins none \
+        "Not in the repository, left alone: $(format_plan_list "$(cut -f3 <<<"$extra" | sort -u)" 20). Uninstall what you do not know. Keep one everywhere: ${DOTFILES_RUNNER:-just} export plugins"
 }
