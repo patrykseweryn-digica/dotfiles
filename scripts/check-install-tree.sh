@@ -254,6 +254,69 @@ for runner in just make; do
         bash sync-agents.sh state-plan | grep '^PASS[[:space:]]mcp[[:space:]]'
     )
 done
+# An old, logged-out machine: every external provider fails at first. Install
+# still applies the local config, and a repeated install changes nothing.
+(
+    export HOME="$scratch/old-machine" PATH="$scratch/old-machine/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/old-plugins.json" DOTFILES_RUNNER=just
+    export SKILL_LOCK_REPO="$scratch/old-skills.json" SKILLS_CLI="$HOME/bin/skills"
+    export GITHUB_TOKEN=test
+    mkdir -p "$HOME/bin" "$HOME/state/market"
+    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/harness/claude-code,agents/config,agents/skills,agents/plugins,agents/mcp/exa\n' >"$DOTFILES_ENV_FILE"
+    echo '{"skills":{"managed":{"source":"test/repo"}}}' >"$SKILL_LOCK_REPO"
+    echo '{"marketplaces":{},"plugins":{"one":{"claude":"one@store"}},
+        "codexMarketplaces":{},"codexPlugins":["two@market"]}' >"$PLUGIN_MANIFEST"
+    cat >"$HOME/bin/skills" <<'STUB'
+#!/bin/bash
+[ -e "$REAL_HOME/online" ] || { echo "HTTP 403" >&2; exit 1; }
+mkdir -p "$HOME/.agents/skills/managed"
+touch "$HOME/.agents/skills/managed/SKILL.md"
+cp "$SKILL_LOCK_REPO" "$HOME/.agents/.skill-lock.json"
+STUB
+    cat >"$HOME/bin/claude" <<'STUB'
+#!/bin/bash
+[ "$*" = "plugin install one@store" ] && [ -e "$HOME/online" ] || exit 1
+mkdir -p "$HOME/.claude/plugins"
+echo '{"plugins":{"one@store":[{"scope":"user"}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+STUB
+    cat >"$HOME/bin/codex" <<'STUB'
+#!/bin/bash
+case "$*" in
+"plugin list --json --disable remote_plugin")
+    [ -e "$HOME/state/two" ] || { echo '{"installed":[]}'; exit; }
+    echo '{"installed":[{"pluginId":"two@market","installed":true,"enabled":true,"marketplaceSource":{"sourceType":"git"}}]}' ;;
+"plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
+"plugin add two@market")
+    [ -e "$HOME/online" ] || { echo "authentication required" >&2; exit 1; }
+    mkdir -p "$HOME/.codex/.tmp/marketplaces"
+    touch "$HOME/state/two" ;;
+*) exit 1 ;;
+esac
+STUB
+    chmod +x "$HOME"/bin/*
+    export REAL_HOME="$HOME"
+    if bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1; then exit 1; fi
+    grep -q 'Agent config incomplete: Claude plugins, Codex plugins, skills' "$scratch/out" || {
+        cat "$scratch/out" >&2
+        exit 1
+    }
+    [ -s "$HOME/.claude/settings.json" ] && [ -L "$HOME/.claude/CLAUDE.md" ]
+    grep -q '^\[mcp_servers\.exa\]' "$HOME/.codex/config.toml"
+    jq -e '.mcpServers.exa' "$HOME/.claude.json" >/dev/null
+
+    snapshot() {
+        (cd "$HOME" && find .agents .claude .codex .claude.json -type f -exec cksum {} + | LC_ALL=C sort)
+    }
+    touch "$HOME/online"
+    for run in first second; do
+        bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
+            cat "$scratch/out" >&2
+            exit 1
+        }
+        snapshot >"$scratch/$run"
+    done
+    cmp "$scratch/first" "$scratch/second"
+)
 # OpenAI adds plugins to the ChatGPT account without asking. A logged-out Codex,
 # a new account plugin and an old selection must not stop or change anything.
 (

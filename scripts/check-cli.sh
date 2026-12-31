@@ -24,6 +24,7 @@ install_node() { :; }
 activate_node() { :; }
 install_developer_tools() { :; }
 install_tmux_plugins() { :; }
+sync_agent_config() { return "${AGENTS_EXIT:-0}"; }
 setup_dotfiles() {
     echo "Reached setup"
     if [ -n "${TEST_LINKS:-}" ]; then update_managed_links; fi
@@ -115,6 +116,11 @@ for runner in make just; do
     if output="$(TOOLS_EXIT=42 "$runner" install 2>&1)"; then exit 1; fi
     [[ "$output" == *"Reached setup"* && "$output" == *"failed: CLI tools"* ]] || exit 1
     [[ "$output" == *"Installation incomplete"* && "$output" != *"Installation complete!"* ]] || exit 1
+    # An external agent provider must not stop the steps after it.
+    printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository,agents/config\n' >"$DOTFILES_ENV_FILE"
+    if output="$(AGENTS_EXIT=44 "$runner" install 2>&1)"; then exit 1; fi
+    [[ "$output" == *"failed: agent config"* && "$output" == *"ok: tmux plugins"* ]] || exit 1
+    printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository\n' >"$DOTFILES_ENV_FILE"
     if output="$(JQ_EXIT=43 "$runner" install 2>&1)"; then exit 1; fi
     [[ "$output" == *"failed: jq"* && "$output" != *"Running optional step"* ]] || exit 1
     [[ "$output" != *"Reached setup"* && "$output" != *"Installation complete!"* ]] || exit 1
