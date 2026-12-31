@@ -553,6 +553,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mvanhorn/last30days-skill.git"
     },
+    "lavish-check": {
+      "skillPath": "skills/productivity/lavish-check/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "learn-taste": {
       "skillPath": "skills/learn-taste/SKILL.md",
       "source": "emilkowalski/skills",
