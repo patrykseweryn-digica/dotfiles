@@ -388,6 +388,9 @@ pinned versions without rewriting the inventory.
   reconciliation. Keep each runtime's plugins explicit in
   `.agents/plugin-manifest.json`; Codex uses native
   `.codex-plugin/plugin.json` plugins rather than converted Claude packages.
+- **Codex account plugins**: OpenAI adds and removes plugins in your ChatGPT
+  account. They follow the account, not the machine, so status, sync and
+  export ignore them. Review them in Codex with `/plugins`.
 - **Claude Code**: managed under `config/claude/`.
 - **Codex**: `config/codex/settings.toml` owns portable settings. Project
   trust, notices, and hook hashes stay local. Declare new portable keys in the

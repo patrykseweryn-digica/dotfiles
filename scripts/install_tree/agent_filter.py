@@ -90,8 +90,6 @@ def filter_plugin_manifest(manifest, elements, excluded):
         else:
             if spec:
                 excluded["claudePlugins"].append(spec)
-            if entry.get("codex"):
-                excluded["codexRemotePlugins"].append(entry["codex"])
     if "codexPlugins" in manifest:
         result["codexPlugins"] = []
         for spec in manifest["codexPlugins"]:
@@ -128,7 +126,6 @@ EXCLUDED_KINDS = (
     "mcp",
     "claudePlugins",
     "codexPlugins",
-    "codexRemotePlugins",
     "marketplaces",
     "codexMarketplaces",
 )

@@ -74,8 +74,8 @@ validate_plugin_manifest() {
                 "codex"
              else $runtime end) as $owner |
             select($owner != $runtime) | .name] | unique | .[];
+        if any(.plugins[]?; type == "object" and has("codex")) then "ACCOUNT" else
         ([.plugins[].claude] | map(select(. != null))) as $claude |
-        ([.plugins[].codex] | map(select(. != null))) as $codex |
         (.codexMarketplaces // {}) as $codex_marketplaces |
         if (
             (.marketplaces | type) == "object" and
@@ -107,21 +107,11 @@ validate_plugin_manifest() {
             all(.plugins | to_entries[];
                 (.key | type) == "string" and (.key | length) > 0 and
                 (.value | type) == "object" and
-                ((.value | keys) - ["claude", "codex"] | length) == 0 and
-                (.value | length) > 0 and
-                (
-                    .value.claude == null or
-                    ((.value.claude | type) == "string" and
-                     (.value.claude | contains("@")))
-                ) and
-                (
-                    .value.codex == null or
-                    ((.value.codex | type) == "string" and
-                     (.value.codex | startswith("plugin_")))
-                )
+                (.value | keys) == ["claude"] and
+                (.value.claude | type) == "string" and
+                (.value.claude | contains("@"))
             ) and
-            (($claude | length) == ($claude | unique | length)) and
-            (($codex | length) == ($codex | unique | length))
+            (($claude | length) == ($claude | unique | length))
         ) then
             (foreign_names("codex"; [
                 ($codex_marketplaces | to_entries[] | {name: .key, source: .value}),
@@ -133,12 +123,16 @@ validate_plugin_manifest() {
             ]) | "CLAUDE\t" + .)
         else
             "INVALID"
-        end
+        end end
     ' "$manifest_file" 2>/dev/null)" || {
         echo "[ERROR] Invalid shared plugin manifest: $manifest_file" >&2
         return 1
     }
 
+    if [ "$result" = ACCOUNT ]; then
+        echo "[ERROR] $manifest_file lists a Codex account plugin. OpenAI manages those; remove the \"codex\" key" >&2
+        return 1
+    fi
     if [ "$result" = INVALID ]; then
         echo "[ERROR] Invalid shared plugin manifest: $manifest_file" >&2
         return 1
@@ -258,13 +252,13 @@ cmd_plugin_provider_preflight() {
 # Plugin commands act on Codex and Claude when their harness is active.
 cmd_plugins_check() {
     local failed=false
-    ! runtime_active codex || cmd_codex_plugins_check || failed=true
+    ! runtime_active codex || cmd_codex_marketplace_plugins_check || failed=true
     ! runtime_active claude || cmd_claude_plugins_export --check || failed=true
     [ "$failed" = false ]
 }
 
 cmd_plugins_export() {
-    ! runtime_active codex || cmd_codex_plugins_export || return 1
+    ! runtime_active codex || cmd_codex_marketplace_plugins_export || return 1
     ! runtime_active claude || cmd_claude_plugins_export || return 1
 }
 
@@ -285,8 +279,7 @@ cmd_pull_plugins() {
 
     local claude_plugins candidate reply requested_quiet
     claude_plugins="${HOME}/.claude/plugins/installed_plugins.json"
-    if ! codex_remote_plugin_state_available &&
-        ! codex_marketplace_plugin_state_available &&
+    if ! codex_marketplace_plugin_state_available &&
         ! claude_plugin_state_available "$claude_plugins"; then
         echo "[ERROR] No supported live plugin state found" >&2
         return 1
@@ -340,7 +333,7 @@ build_plugin_candidate() {
 cmd_push_plugins() {
     log_skipped_agent_elements plugin
     local failed=false
-    ! runtime_active codex || cmd_codex_plugins_push || failed=true
+    ! runtime_active codex || cmd_codex_marketplace_plugins_push || failed=true
     ! runtime_active claude || cmd_claude_plugins_push || failed=true
     [ "$failed" = false ]
 }
@@ -363,18 +356,16 @@ managed_plugin_rows() {
     jq -R -r \
         --argjson claude "$(excluded_agent_json claudePlugins)" \
         --argjson codex "$(excluded_agent_json codexPlugins)" \
-        --argjson codex_remote "$(excluded_agent_json codexRemotePlugins)" \
         --argjson markets "$(excluded_agent_json marketplaces)" \
         --argjson codex_markets "$(excluded_agent_json codexMarketplaces)" '
         split("\t") as $row |
         ({
             "plugin claude": $claude,
-            "plugin codex": $codex_remote,
             "plugin codex-marketplace": $codex,
             "marketplace claude": $markets,
             "marketplace codex": $codex_markets
         }[$row[0] + " " + $row[1]] // []) as $excluded |
-        (if $row[0] == "plugin" and ($row[1] == "claude" or $row[1] == "codex")
+        (if $row[0] == "plugin" and $row[1] == "claude"
          then $row[3] | fromjson else $row[2] end) as $element |
         select($excluded | index($element) | not) |
         $row | join("\t")
@@ -401,8 +392,7 @@ cmd_plugins_plan() {
         return 0
     fi
     if ! { runtime_active codex &&
-        { codex_remote_plugin_state_available ||
-            codex_marketplace_plugin_state_available; }; } &&
+        codex_marketplace_plugin_state_available; } &&
         ! { runtime_active claude &&
             claude_plugin_state_available "$claude_plugins"; }; then
         rm -f "$candidate" "$wanted" "$actual"
