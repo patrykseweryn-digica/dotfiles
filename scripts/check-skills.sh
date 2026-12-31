@@ -151,6 +151,41 @@ skill_export_changes "$SKILL_LOCK_REPO" "$SKILL_LOCK_LIVE" |
     jq -e 'all(.[]; .action != "REMOVE") and
         any(.[]; .name == "moved" and .action == "CHANGE SOURCE")' >/dev/null
 
+# Links that sync-claude.sh made before the shared lock existed are not local
+# skills. No export can save them, so they must not block the first install.
+(
+    legacy="$HOME/.cache/claude-skill-repos/resolved/retired-skill"
+    AGENT_SKILLS_DIR="$HOME/first/agents/skills"
+    CLAUDE_SKILLS_DIR="$HOME/first/claude/skills"
+    PI_SKILLS_DIR="$AGENT_SKILLS_DIR"
+    SKILL_LOCK_LIVE="$HOME/first/agents/.skill-lock.json"
+    APPLIED_SKILL_LOCK="$HOME/first/agents/applied.json"
+    mkdir -p "$legacy" "$AGENT_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"
+    touch "$legacy/SKILL.md"
+    ln -s "$legacy" "$CLAUDE_SKILLS_DIR/retired-skill"
+    cmd_push_skills() { echo pushed; }
+    cmd_skills_plan >"$HOME/plan"
+    grep -q $'^FAIL\tskills\tupdate\t.*stale links: retired-skill' "$HOME/plan"
+    if grep '^EXPORT' "$HOME/plan"; then exit 1; fi
+    cmd_install_skills | grep -qx pushed
+
+    # A skill of the user still blocks, with advice that works without a lock.
+    mkdir "$HOME/mine"
+    touch "$HOME/mine/SKILL.md"
+    ln -s "$HOME/mine" "$CLAUDE_SKILLS_DIR/mine"
+    if cmd_install_skills >"$HOME/log" 2>&1; then exit 1; fi
+    grep -q '^\[BLOCKED\].*: mine$' "$HOME/log"
+    grep -q '^Move these skills out of ' "$HOME/log"
+    if grep -q ' export ' "$HOME/log"; then exit 1; fi
+
+    # Pruning removes the old link only, never the skill it points to.
+    : >"$HOME/none"
+    rm "$CLAUDE_SKILLS_DIR/mine"
+    prune_skill_dir "$CLAUDE_SKILLS_DIR" "$HOME/none"
+    [ ! -L "$CLAUDE_SKILLS_DIR/retired-skill" ]
+    [ -f "$legacy/SKILL.md" ]
+)
+
 # A failed check must not hide local skills: sync would then remove them.
 for problem in missing-dir stale-link; do
     case "$problem" in
