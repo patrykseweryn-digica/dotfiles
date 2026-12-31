@@ -13,9 +13,9 @@ work_identity_repo_dir() {
     fi
 }
 
-# Read WORK_EMAIL from the local env file, keeping an exported value if omitted.
-work_identity_email() {
-    local env_file
+# Read a variable from the local env file, keeping an exported value if omitted.
+work_identity_env_value() {
+    local name="$1" env_file
     env_file="$(groups_env_file)"
     (
         set +eu
@@ -23,8 +23,16 @@ work_identity_email() {
             # shellcheck disable=SC1090
             . "$env_file" >/dev/null 2>&1 || exit 1
         fi
-        printf '%s' "${WORK_EMAIL:-}"
+        printf '%s' "${!name:-}"
     )
+}
+
+work_identity_email() {
+    work_identity_env_value WORK_EMAIL
+}
+
+work_identity_github_user() {
+    work_identity_env_value WORK_GITHUB_USER
 }
 
 # Require WORK_EMAIL if and only if work/identity is active.
@@ -60,6 +68,20 @@ work_identity_render_git_config() {
 
 work_identity_render_git_includes() {
     printf '[includeIf "gitdir:~/apps/digica/"]\n\tpath = ~/.config/git/config-work\n'
+}
+
+# gh reads the active account from its config directory. Tokens stay in the
+# system keyring, which both directories share.
+work_identity_render_gh_hosts() {
+    printf 'github.com:\n    git_protocol: ssh\n    users:\n        %s:\n    user: %s\n' "$1" "$1"
+}
+
+# Select the gh config directory from the shell's current directory.
+work_identity_render_gh_env() {
+    cat <<'EOF'
+[env]
+GH_CONFIG_DIR = '{% if cwd ~ "/" is starting_with(pat=env.HOME ~ "/apps/digica/") %}{{ env.HOME }}/.config/gh-work{% else %}{{ env.HOME }}/.config/gh{% endif %}'
+EOF
 }
 
 work_identity_file_matches() {
@@ -100,6 +122,18 @@ work_identity_apply_git() {
     echo "[INFO] Configured employer Git identity"
 }
 
+# Use the employer GitHub account in ~/apps/digica when WORK_GITHUB_USER is set.
+work_identity_apply_gh() {
+    local user
+    user="$(work_identity_github_user)" || return 1
+    [ -n "$user" ] || return 0
+    work_identity_write_if_changed "${HOME}/.config/gh-work/hosts.yml" \
+        "$(work_identity_render_gh_hosts "$user")" || return 1
+    work_identity_write_if_changed "${HOME}/.config/mise/conf.d/30-work-gh.toml" \
+        "$(work_identity_render_gh_env)" || return 1
+    echo "[INFO] Configured employer GitHub account for ~/apps/digica"
+}
+
 # Apply employer Git identity and (unless skipped) employer SSH setup.
 work_identity_apply_all() {
     local repo
@@ -107,6 +141,7 @@ work_identity_apply_all() {
     if ! path_active work/identity; then
         return 0
     fi
+    work_identity_apply_gh || return 1
     if [ "${DOTFILES_SKIP_SSH:-false}" = true ]; then
         return 0
     fi
@@ -116,7 +151,7 @@ work_identity_apply_all() {
 
 # Plan row for work/identity in scripts/state-plan.sh.
 work_identity_plan() {
-    local email repo config_work includes missing=""
+    local email repo config_work includes github_user missing=""
 
     if ! path_active work/identity; then
         path_skip_row work "Employer Git identity, SSH key and host" work/identity
@@ -138,6 +173,15 @@ work_identity_plan() {
     if ! work_identity_file_matches "${HOME}/.config/git/config-work" "$config_work" ||
         ! work_identity_file_matches "${HOME}/.config/git/includes" "$includes"; then
         missing="employer Git identity"
+    fi
+
+    github_user="$(work_identity_github_user)"
+    if [ -n "$github_user" ] &&
+        { ! work_identity_file_matches "${HOME}/.config/gh-work/hosts.yml" \
+            "$(work_identity_render_gh_hosts "$github_user")" ||
+            ! work_identity_file_matches "${HOME}/.config/mise/conf.d/30-work-gh.toml" \
+                "$(work_identity_render_gh_env)"; }; then
+        missing="${missing:+${missing}, }employer GitHub account"
     fi
 
     if [ "${DOTFILES_SKIP_SSH:-false}" != true ]; then

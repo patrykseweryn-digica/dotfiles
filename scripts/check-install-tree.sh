@@ -430,6 +430,27 @@ done
 grep -q template "$repo_git/config-work"
 grep -q test@example.org "$live/config-work"
 
+# The employer GitHub account is optional and never stores a token.
+gh_env="$HOME/.config/mise/conf.d/30-work-gh.toml"
+work_identity_apply_gh
+[ ! -e "$HOME/.config/gh-work" ]
+[ ! -e "$gh_env" ]
+printf 'WORK_GITHUB_USER=octo-work\n' >>"$DOTFILES_ENV_FILE"
+[[ "$(DOTFILES_SKIP_SSH=true work_identity_plan)" == *"employer GitHub account"* ]]
+work_identity_apply_gh
+grep -Fxq '    user: octo-work' "$HOME/.config/gh-work/hosts.yml"
+if grep -qi token "$HOME/.config/gh-work/hosts.yml"; then exit 1; fi
+[[ "$(DOTFILES_SKIP_SSH=true work_identity_plan)" != *"employer GitHub account"* ]]
+if command -v mise >/dev/null; then
+    for row in apps/digica:gh-work apps/digica/repo:gh-work apps/digica-old:gh apps/personal:gh; do
+        mkdir -p "$HOME/${row%%:*}"
+        value="$(cd "$HOME/${row%%:*}" && MISE_CONFIG_DIR="$HOME/.config/mise" \
+            MISE_TRUSTED_CONFIG_PATHS="$HOME/.config/mise/conf.d" mise env -s bash |
+            sed -n 's/^export GH_CONFIG_DIR=//p')"
+        [ "$value" = "$HOME/.config/${row##*:}" ]
+    done
+fi
+
 printf 'DOTFILES_SELECTION=-git/config,git/config/personal\n' >"$DOTFILES_ENV_FILE"
 [ "$(managed_link_rows installed)" = $'git/config/main\ngit/config/ignore' ]
 [ "$(managed_link_rows)" = "$repo_git/config-personal|$live/config-personal" ]
