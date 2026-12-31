@@ -2,8 +2,9 @@
 
 ## Scope
 
-- Do only what I asked. If you find another problem, leave it and report it
-  at the end, so I can review each change on its own. Stop and ask if it
+- Do only what I asked, so I can review each change on its own. Leave other
+  problems alone. Report one at the end only if you checked that it can break
+  something I use, because trivia costs me attention. Stop and ask if it
   blocks the task or threatens data or security.
 - If two readings of the request lead to different outcomes, ask before
   implementing. Choose routine implementation details yourself.
