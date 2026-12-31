@@ -227,6 +227,33 @@ PYTHON
     plan="$(bash "$sync" --quiet state-plan)"
     [[ "$plan" == PASS* && "$plan" != *"Jev:"* ]]
 )
+# A machine with an old copy of a marketplace refreshes it once, then installs.
+(
+    export HOME="$scratch/old-market" PATH="$scratch/old-market/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/old-market.json"
+    mkdir -p "$HOME/bin" "$HOME/.claude/plugins"
+    printf 'DOTFILES_SELECTION=agents/harness/claude-code,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    echo '{"marketplaces":{"store":{"source":"github","repo":"test/store"}},
+        "plugins":{"one":{"claude":"one@store"},"two":{"claude":"two@store"}}}' >"$PLUGIN_MANIFEST"
+    echo '{"store":{"source":{"source":"github","repo":"test/store"}}}' \
+        >"$HOME/.claude/plugins/known_marketplaces.json"
+    cat >"$HOME/bin/claude" <<'STUB'
+#!/bin/bash
+echo "$*" >>"$HOME/calls"
+case "$*" in
+"plugin marketplace update store") touch "$HOME/fresh" ;;
+"plugin install "*) [ -e "$HOME/fresh" ] ;;
+*) exit 1 ;;
+esac
+STUB
+    chmod +x "$HOME/bin/claude"
+    bash "$DOTFILES_DIR/sync-agents.sh" push-plugins >"$scratch/out" 2>&1 || {
+        cat "$scratch/out" >&2
+        exit 1
+    }
+    [ "$(grep -c 'marketplace update' "$HOME/calls")" = 1 ]
+    [ "$(grep -c 'plugin install' "$HOME/calls")" = 2 ]
+)
 # Disabling one server must survive a rewrite for a different server.
 for runner in just make; do
     (
