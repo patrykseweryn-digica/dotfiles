@@ -754,7 +754,7 @@
           "mlflow/skills": 7,
           "morluto/rea": 1,
           "mvanhorn/last30days-skill": 1,
-          "p-severin/skills": 39,
+          "p-severin/skills": 37,
           "p-severin/skills-private": 36,
           "pydantic/skills": 3,
           "steipete/agent-scripts": 4,
@@ -762,7 +762,7 @@
           "upstash/context7": 1,
           "vercel-labs/skills": 1
         },
-        "skill_count": 224,
+        "skill_count": 222,
         "mcp_servers": [
           "chrome-devtools",
           "cloudflare",

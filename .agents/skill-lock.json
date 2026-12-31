@@ -120,6 +120,12 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
+    "clarify-requirements": {
+      "skillPath": "skills/engineering/clarify-requirements/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
+    },
     "cloudflare": {
       "skillPath": "skills/cloudflare/SKILL.md",
       "source": "cloudflare/skills",
@@ -180,6 +186,12 @@
       "source": "steipete/agent-scripts",
       "sourceType": "github",
       "sourceUrl": "https://github.com/steipete/agent-scripts.git"
+    },
+    "create-flashcards": {
+      "skillPath": "skills/learning/create-flashcards/SKILL.md",
+      "source": "p-severin/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/p-severin/skills.git"
     },
     "create-formal-verification-skill": {
       "ref": "main",
@@ -601,12 +613,6 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
-    "issue-loop": {
-      "skillPath": "skills/engineering/issue-loop/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
     "justin-sung": {
       "skillPath": "skills/learning/justin-sung/SKILL.md",
       "source": "p-severin/skills-private",
@@ -980,12 +986,6 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skills.git"
     },
-    "refine-md": {
-      "skillPath": "skills/engineering/refine-md/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
     "reflect": {
       "skillPath": "harness/pstack/claude-code/skills/reflect/SKILL.md",
       "source": "cursor/plugins",
@@ -1168,12 +1168,6 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
     },
-    "show-value": {
-      "skillPath": "skills/productivity/show-value/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
-    },
     "skill-cleaner": {
       "skillPath": "skills/skill-cleaner/SKILL.md",
       "source": "steipete/agent-scripts",
@@ -1242,12 +1236,6 @@
       "source": "cursor/plugins",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git"
-    },
-    "to-contract-tickets": {
-      "skillPath": "skills/engineering/to-contract-tickets/SKILL.md",
-      "source": "p-severin/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/p-severin/skills.git"
     },
     "to-questionnaire": {
       "skillPath": "skills/productivity/to-questionnaire/SKILL.md",
