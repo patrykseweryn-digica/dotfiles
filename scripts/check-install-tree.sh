@@ -254,40 +254,40 @@ for runner in just make; do
         bash sync-agents.sh state-plan | grep '^PASS[[:space:]]mcp[[:space:]]'
     )
 done
-# Setup must fetch a Codex account plugin that this machine has not cached yet.
+# OpenAI adds plugins to the ChatGPT account without asking. A logged-out Codex,
+# a new account plugin and an old selection must not stop or change anything.
 (
-    export HOME="$scratch/remote" PATH="$scratch/remote/bin:$PATH"
+    export HOME="$scratch/account" PATH="$scratch/account/bin:$PATH"
     export PLUGIN_MANIFEST="$scratch/plugins.json"
-    mkdir -p "$HOME/bin" "$HOME/.codex/.tmp/marketplaces"
-    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/plugins\n' >"$DOTFILES_ENV_FILE"
-    printf '{"marketplaces":{},"plugins":{"github":{"codex":"plugin_test"}}}\n' >"$PLUGIN_MANIFEST"
+    cache="$HOME/.codex/plugins/cache/openai-curated-remote/audiogen"
+    mkdir -p "$HOME/bin" "$HOME/.codex/.tmp/marketplaces" "$cache"
+    echo '{"remote_plugin_id":"plugin_test"}' >"$cache/.codex-remote-plugin-install.json"
+    touch "$HOME/.codex/config.toml"
+    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/plugins,-agents/plugins/openai-curated/audiogen\n' >"$DOTFILES_ENV_FILE"
+    printf '{"marketplaces":{},"plugins":{}}\n' >"$PLUGIN_MANIFEST"
     cat >"$HOME/bin/codex" <<'STUB'
 #!/bin/bash
 case "$*" in
-"plugin list --marketplace openai-curated-remote --available --json")
-    echo '{"installed":[{"pluginId":"github@openai-curated-remote","source":{"id":"plugin_test"}}]}' ;;
 "plugin list --json --disable remote_plugin") echo '{"installed":[]}' ;;
 "plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
-"plugin add github@openai-curated-remote")
-    [ ! -e "$HOME/offline" ] || exit 1
-    cache="$HOME/.codex/plugins/cache/openai-curated-remote/github"
-    mkdir -p "$cache"
-    echo '{"remote_plugin_id":"plugin_test"}' >"$cache/.codex-remote-plugin-install.json" ;;
-*) echo "Unexpected call: codex $*" >&2; exit 1 ;;
+*) echo "chatgpt authentication required: codex $*" >&2; exit 1 ;;
 esac
 STUB
     chmod +x "$HOME/bin/codex"
-    touch "$HOME/offline"
-    if bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1; then
-        echo "Install ignored a Codex plugin that it could not fetch" >&2
-        exit 1
-    fi
-    grep -Fq 'github (plugin_test)' "$scratch/out"
-    rm "$HOME/offline"
-    bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
+    sync="$DOTFILES_DIR/sync-agents.sh"
+    bash "$sync" install >"$scratch/out" 2>&1 || {
         cat "$scratch/out" >&2
         exit 1
     }
+    DOTFILES_SCOPE=plugins bash "$sync" --quiet state-plan >"$scratch/out"
+    grep -q '^PASS.plugins' "$scratch/out"
+    if grep -q audiogen "$scratch/out"; then exit 1; fi
+    bash "$sync" plugins-export >/dev/null
+    jq -e '.plugins == {} and (.codexPlugins // []) == []' "$PLUGIN_MANIFEST" >/dev/null
+    # A checkout that still lists one gets a reason, not a silent install.
+    echo '{"marketplaces":{},"plugins":{"audiogen":{"codex":"plugin_test"}}}' >"$PLUGIN_MANIFEST"
+    if bash "$sync" install >"$scratch/out" 2>&1; then exit 1; fi
+    grep -q 'Codex account plugin' "$scratch/out"
 )
 # Use the real installer with one offline source and a disposable HOME.
 (

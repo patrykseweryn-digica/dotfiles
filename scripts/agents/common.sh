@@ -172,8 +172,8 @@ skipped_runtime_rows() {
 }
 
 # Print the excluded repository elements of one kind as a JSON array.
-# Kinds: skills, mcp, claudePlugins, codexPlugins, codexRemotePlugins,
-# marketplaces, codexMarketplaces.
+# Kinds: skills, mcp, claudePlugins, codexPlugins, marketplaces,
+# codexMarketplaces.
 excluded_agent_json() {
     if [ -n "$AGENT_EXCLUDED_FILE" ]; then
         jq -c --arg kind "$1" '.[$kind]' "$AGENT_EXCLUDED_FILE"

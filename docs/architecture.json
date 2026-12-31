@@ -761,8 +761,7 @@
           "todoist"
         ],
         "plugins_by_harness": {
-          "claude": 23,
-          "codex": 17
+          "claude": 23
         }
       }
     },

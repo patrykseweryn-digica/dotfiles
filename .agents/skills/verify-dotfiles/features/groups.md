@@ -182,8 +182,8 @@ report skipped elements with `<path>` and their reason.
   `editors/vscode/extensions` dependency skip.
 - `export` and `pull-*` read every runtime, also one whose harness the
   selection excludes.
-- Apply does not remove a Codex remote plugin that the selection excludes.
-  The Codex account owns it; remove it in Codex.
+- Codex account plugins are never in the manifest, the status or an export.
+  OpenAI changes them; manage them in Codex with `/plugins`.
 - An unselected category (`agents/skills`, `agents/plugins`, `agents/mcp`)
   keeps its installed elements, like `just disable`.
 - Run `just sync` and `just status` on the target machine to verify live

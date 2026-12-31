@@ -31,7 +31,6 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     PLUGIN_MANIFEST="${PLUGIN_MANIFEST:-${DOTFILES_DIR}/.agents/plugin-manifest.json}"
     CLAUDE_MANIFEST="${CLAUDE_MANIFEST:-${PLUGIN_MANIFEST}}"
     CODEX_PLUGIN_MANIFEST="${CODEX_PLUGIN_MANIFEST:-${PLUGIN_MANIFEST}}"
-    CODEX_REMOTE_PLUGIN_CACHE="${CODEX_REMOTE_PLUGIN_CACHE:-${CODEX_HOME}/plugins/cache/openai-curated-remote}"
     CLAUDE_TEMPLATE_FILE="${CLAUDE_TEMPLATE_FILE:-${DOTFILES_DIR}/config/claude/settings.json}"
     CLAUDE_SETTINGS_FILE="${CLAUDE_SETTINGS_FILE:-${HOME}/.claude/settings.json}"
     CLAUDE_USER_CONFIG="${CLAUDE_USER_CONFIG:-${HOME}/.claude.json}"
@@ -300,7 +299,7 @@ cmd_install() {
     if path_active agents/plugins; then
         ! runtime_active claude || cmd_claude_plugins_push || return 1
         if runtime_active codex; then
-            cmd_codex_plugins_push || return 1
+            cmd_codex_marketplace_plugins_push || return 1
             cmd_codex_marketplace_plugins_check || return 1
         fi
     fi
@@ -412,10 +411,10 @@ codex-check)
     cmd_codex_check
     ;;
 codex-plugins-check)
-    cmd_codex_plugins_check
+    cmd_codex_marketplace_plugins_check
     ;;
 codex-plugins-export)
-    cmd_codex_plugins_export
+    cmd_codex_marketplace_plugins_export
     ;;
 plugins-check)
     cmd_plugins_check

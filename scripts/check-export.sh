@@ -53,7 +53,7 @@ cd "$sandbox"
     }
     validate_mcp_candidate() { :; }
     build_plugin_candidate() {
-        echo '{"plugins":{"one":{"claude":"one@store"},"two":{"codex":"plugin_two"}},"marketplaces":{"store":{"repo":"test/store"}}}' >"$1"
+        echo '{"plugins":{"one":{"claude":"one@store"},"two":{"claude":"two@store"}},"marketplaces":{"store":{"repo":"test/store"}}}' >"$1"
     }
     build_skill_export_candidate() { echo '{"skills":{"other":{}}}' >"$1"; }
     preflight_skill_candidate() { exit 1; } # Unmarked skills must not trigger a fetch.
@@ -111,8 +111,6 @@ cd "$sandbox"
     echo '{"marketplaces":{},"plugins":{}}' >plugins.json
     if mark=absent undo=store cmd_export plugins <<<y >log 2>&1; then exit 1; fi
     grep -q 'needs store' log
-    if mark=absent undo='two.codex' cmd_export plugins <<<y >log 2>&1; then exit 1; fi
-    grep -q 'Codex account' log
     echo 'Selective export passed'
 )
 

@@ -292,6 +292,11 @@ class TreeResolver:
         return False
 
 
+# Branches that left the tree for good. A machine can still name one in its
+# saved selection, and that must not stop its next sync.
+RETIRED_BRANCHES = ("agents/plugins/openai-curated",)
+
+
 def parse_selection(tree: InstallTree, raw: str, env_file: str) -> Selection:
     entries: dict[InstallPath, bool] = {}
     resolver = TreeResolver(tree, entries)
@@ -301,6 +306,8 @@ def parse_selection(tree: InstallTree, raw: str, env_file: str) -> Selection:
             continue
         include = not word.startswith("-")
         path = InstallPath(word.removeprefix("-"))
+        if f"{path}/".startswith(tuple(f"{old}/" for old in RETIRED_BRANCHES)):
+            continue
         if path not in tree.by_path:
             raise InvalidSelection(f'Unknown install tree path "{path}" in {where}')
         if entries.get(path, include) != include:

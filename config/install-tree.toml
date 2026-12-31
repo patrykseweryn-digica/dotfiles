@@ -539,10 +539,6 @@ label = "Claude official plugins"
 label = "Anthropic agent skills"
 requires = ["agents/harness/claude-code"]
 
-["agents/plugins/openai-curated"]
-label = "OpenAI curated Codex plugins"
-requires = ["agents/harness/codex"]
-
 ["agents/plugins/pydantic-skills"]
 label = "Pydantic skills"
 

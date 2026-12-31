@@ -89,8 +89,6 @@ def keep_reason(kind, path, action):
     """Say why this machine cannot undo a change, or return an empty string."""
     if path == ("dismissed",):
         return "the skills CLI owns this list."
-    if kind == "plugins" and path[-1] == "codex":
-        return "this plugin belongs to your Codex account, not to one machine."
     if action == "CHANGE" and path[0] in ("marketplaces", "codexMarketplaces"):
         return "remove the marketplace and run sync instead."
     if action != "ADD" and kind in ("mcp", "tools"):
