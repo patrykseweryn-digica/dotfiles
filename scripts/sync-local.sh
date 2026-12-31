@@ -123,6 +123,28 @@ if [ "$merge_status" -ne 0 ]; then
     exit 1
 fi
 
+# A branch without the newest default-branch commits would undo them here.
+if [ "${DOTFILES_ALLOW_STALE:-0}" != 1 ]; then
+    if ! missing="$(checkout_missing_commits "$DOTFILES_DIR" 2>"$step_err")"; then
+        print_sync_error "dotfiles repo" "compare with origin/HEAD" \
+            "could not list the commits this branch lacks" \
+            "Check: git log HEAD..origin/HEAD"
+        print_sync_fail
+        exit 1
+    fi
+    if [ -n "$missing" ]; then
+        count="$(wc -l <<<"$missing" | tr -d ' ')"
+        base="$(git -C "$DOTFILES_DIR" rev-parse --abbrev-ref origin/HEAD)"
+        print_sync_error "dotfiles repo" "check branch" \
+            "$(git -C "$DOTFILES_DIR" branch --show-current) lacks ${count} commit(s) from ${base}; ${mode} would undo them on this machine" \
+            "git merge ${base}, then run: ${runner} ${mode}  ·  To apply this branch anyway: DOTFILES_ALLOW_STALE=1 ${runner} ${mode}"
+        head -n 5 <<<"$missing" | sed 's/^/    /' >&2
+        [ "$count" -le 5 ] || echo "    and $((count - 5)) more" >&2
+        print_sync_fail
+        exit 1
+    fi
+fi
+
 head_after="$(git -C "$DOTFILES_DIR" rev-parse --short HEAD 2>/dev/null || true)"
 if [ -n "$head_before" ] && [ -n "$head_after" ] && [ "$head_before" != "$head_after" ]; then
     export DOTFILES_REPO_CHANGED="${head_before}..${head_after}"

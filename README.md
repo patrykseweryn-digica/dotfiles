@@ -226,7 +226,9 @@ additions enter the repository only through `export`.
 - **`just sync`**: requires a clean checkout. It fetches upstream,
   fast-forwards, applies settings, managed links, MCP, and the Herdr hook, and
   installs missing tools, skills, and plugins without upgrading installed
-  versions.
+  versions. On a branch that lacks commits from `master`, `sync` and `upgrade`
+  list them and stop before changing this machine. Merge `master`, or set
+  `DOTFILES_ALLOW_STALE=1` to apply the branch as it is.
 - **`just upgrade`**: applies the repo configuration and updates tools,
   Node LTS, Pi packages, skills, plugins and apps. Only `upgrade` removes
   older unused tool versions, after checking the active version starts.

@@ -11,7 +11,9 @@ Install or apply dotfiles while preserving runtime credentials and sessions.
   changes. A blocking failure stops local application without undoing the
   pull. An `EXPORT` row holds back only its own category; a settings row also
   holds MCP and hooks, which write the same files. `update` applies the rest,
-  then checks the final state. Undeclared plugins only warn.
+  then checks the final state. Undeclared plugins only warn. Both stop after
+  the pull if the branch lacks commits from `origin/HEAD`, unless
+  `DOTFILES_ALLOW_STALE=1` is set.
 - `export` prepares settings, MCP, skills, plugins, and recognized tools in one
   transaction. In a terminal, users can mark changes across all categories
   or limit the picker to one category.

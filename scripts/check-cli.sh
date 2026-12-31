@@ -333,6 +333,29 @@ EOF
         grep -qx 'core update' "$HOME/calls"
         [ ! -e "$versions/1.9.0" ]
         for ver in 1.8.0 1.10.0 2.0.0 1.5.0-rc; do [ -e "$versions/$ver" ]; done
+        # A branch behind the default one must not undo newer settings.
+        stale="stale-$runner"
+        git -C "$DOTFILES_DIR" switch -q -c "$stale"
+        git -C "$DOTFILES_DIR" push -q -u origin "$stale"
+        git -C "$DOTFILES_DIR" remote set-head origin "$branch"
+        git -C "$DOTFILES_DIR" switch -q "$branch"
+        git -C "$DOTFILES_DIR" -c user.name=test -c user.email=test@example.org \
+            commit -q --allow-empty -m "newer font"
+        git -C "$DOTFILES_DIR" push -q origin "$branch"
+        git -C "$DOTFILES_DIR" switch -q "$stale"
+        for action in sync upgrade; do
+            : >"$HOME/calls"
+            if output="$("$runner" "$action" "${sync_args[@]}" 2>&1)"; then exit 1; fi
+            [[ "$output" == *"$stale lacks 1 commit"* && "$output" == *"newer font"* ]] || exit 1
+            [ ! -s "$HOME/calls" ] || exit 1
+        done
+        DOTFILES_ALLOW_STALE=1 "$runner" sync "${sync_args[@]}" >/dev/null
+        [ -s "$HOME/calls" ] || exit 1
+        : >"$HOME/calls"
+        git -C "$DOTFILES_DIR" merge -q "origin/$branch"
+        "$runner" sync "${sync_args[@]}" >/dev/null
+        [ -s "$HOME/calls" ] || exit 1
+        git -C "$DOTFILES_DIR" switch -q "$branch"
     done
 )
 printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository\n' >"$DOTFILES_ENV_FILE"
