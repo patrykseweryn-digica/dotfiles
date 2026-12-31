@@ -515,6 +515,9 @@ inventories, and install groups. Both reflect the current checkout, not
 
 - **`EXPORT` stops `sync` or `upgrade`** -> Run `just export` to save portable
   additions, or revert the local change and rerun.
+- **`BLOCKED` stops the first `install`** -> Move the listed skills out of
+  `~/.claude/skills` and `~/.agents/skills`, then rerun. Export works only
+  after an install has finished.
 - **Network step fails or times out** -> Check
   `${XDG_STATE_HOME:-~/.local/state}/dotfiles/sync.log` (replaced on each
   run). Independent phases continue; dependent phases print `NOT RUN`.
