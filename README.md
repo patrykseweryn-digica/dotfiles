@@ -391,7 +391,8 @@ pinned versions without rewriting the inventory.
 - **Codex account plugins**: OpenAI adds and removes plugins in your ChatGPT
   account. They follow the account, not the machine, so status, sync and
   export ignore them. Review them in Codex with `/plugins`.
-- **Claude Code**: managed under `config/claude/`.
+- **Claude Code**: managed under `config/claude/`. The effort chosen for each
+  model (`modelSettings`) stays local.
 - **Codex**: `config/codex/settings.toml` owns portable settings. Project
   trust, notices, and hook hashes stay local. Declare new portable keys in the
   template before exporting live values.

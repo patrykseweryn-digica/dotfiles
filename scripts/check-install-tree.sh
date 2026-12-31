@@ -335,6 +335,12 @@ STUB
         (cd "$HOME" && find .agents .claude .codex .claude.json -type f -exec cksum {} + | LC_ALL=C sort)
     }
     touch "$HOME/online"
+    # Claude Code writes this choice itself. No run may report or undo it.
+    settings="$HOME/.claude/settings.json"
+    jq -S '.modelSettings = {"new-model":{"effortLevel":"low"}}' "$settings" >"$settings.new"
+    mv "$settings.new" "$settings"
+    DOTFILES_SCOPE=settings bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan >"$scratch/out"
+    grep -q '^PASS.settings:claude' "$scratch/out"
     for run in first second; do
         bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
             cat "$scratch/out" >&2
@@ -343,6 +349,7 @@ STUB
         snapshot >"$scratch/$run"
     done
     cmp "$scratch/first" "$scratch/second"
+    jq -e '.modelSettings["new-model"].effortLevel == "low"' "$settings" >/dev/null
 )
 # OpenAI adds plugins to the ChatGPT account without asking. A logged-out Codex,
 # a new account plugin and an old selection must not stop or change anything.
