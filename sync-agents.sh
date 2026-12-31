@@ -31,7 +31,6 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     PLUGIN_MANIFEST="${PLUGIN_MANIFEST:-${DOTFILES_DIR}/.agents/plugin-manifest.json}"
     CLAUDE_MANIFEST="${CLAUDE_MANIFEST:-${PLUGIN_MANIFEST}}"
     CODEX_PLUGIN_MANIFEST="${CODEX_PLUGIN_MANIFEST:-${PLUGIN_MANIFEST}}"
-    CODEX_REMOTE_PLUGIN_CACHE="${CODEX_REMOTE_PLUGIN_CACHE:-${CODEX_HOME}/plugins/cache/openai-curated-remote}"
     CLAUDE_TEMPLATE_FILE="${CLAUDE_TEMPLATE_FILE:-${DOTFILES_DIR}/config/claude/settings.json}"
     CLAUDE_SETTINGS_FILE="${CLAUDE_SETTINGS_FILE:-${HOME}/.claude/settings.json}"
     CLAUDE_USER_CONFIG="${CLAUDE_USER_CONFIG:-${HOME}/.claude.json}"
@@ -283,28 +282,39 @@ cmd_settings_install() {
     esac
 }
 
-# Sync each selected category into the runtimes whose harness is active.
+# Sync each selected category into the runtimes whose harness is active. The
+# categories are independent, so one failure must not keep the others away.
 cmd_install() {
-    ! path_active agents/plugins || cmd_plugin_provider_preflight || return 1
-    ! path_active agents/skills || cmd_install_skills || return 1
+    local plugins_ready=true
+    local -a failed=()
+    if path_active agents/plugins && ! cmd_plugin_provider_preflight; then
+        plugins_ready=false
+        failed+=(plugins)
+    fi
+    ! path_active agents/skills || cmd_install_skills || failed+=(skills)
     if runtime_active codex && path_active agents/config/codex; then
-        cmd_codex_install || return 1
+        cmd_codex_install || failed+=("Codex config")
     fi
     if runtime_active pi && path_active agents/config/pi-packages; then
-        install_pi_config || return 1
+        install_pi_config || failed+=("Pi config")
     fi
     if runtime_active claude && path_active agents/config/claude; then
-        install_claude_config || return 1
+        install_claude_config || failed+=("Claude config")
     fi
-    ! path_active agents/mcp || cmd_push_mcp || return 1
-    if path_active agents/plugins; then
-        ! runtime_active claude || cmd_claude_plugins_push || return 1
+    ! path_active agents/mcp || cmd_push_mcp || failed+=(MCP)
+    if path_active agents/plugins && [ "$plugins_ready" = true ]; then
+        ! runtime_active claude || cmd_claude_plugins_push ||
+            failed+=("Claude plugins")
         if runtime_active codex; then
-            cmd_codex_plugins_push || return 1
-            cmd_codex_marketplace_plugins_check || return 1
+            cmd_codex_marketplace_plugins_push && cmd_codex_marketplace_plugins_check ||
+                failed+=("Codex plugins")
         fi
     fi
 
+    if [ "${#failed[@]}" -gt 0 ]; then
+        echo "[ERROR] Agent config incomplete: $(format_plan_list "$(printf '%s\n' "${failed[@]}")" 0). The rest is applied; see the errors above" >&2
+        return 1
+    fi
     log_info "Agent config sync complete"
 }
 
@@ -412,10 +422,10 @@ codex-check)
     cmd_codex_check
     ;;
 codex-plugins-check)
-    cmd_codex_plugins_check
+    cmd_codex_marketplace_plugins_check
     ;;
 codex-plugins-export)
-    cmd_codex_plugins_export
+    cmd_codex_marketplace_plugins_export
     ;;
 plugins-check)
     cmd_plugins_check

@@ -602,12 +602,22 @@ cmd_claude_plugins_push() {
             failed=true
     done < <(jq -r '.marketplaces | keys[]' "$CLAUDE_MANIFEST")
 
-    local installed_keys="" plugin
+    local installed_keys="" plugin refreshed=$'\n'
     [ -f "$plugins_json" ] &&
         installed_keys=$(jq -r '.plugins | keys[]' "$plugins_json")
     while IFS= read -r plugin; do
         [ -n "$plugin" ] || continue
         echo "$installed_keys" | grep -qxF "$plugin" && continue
+        # An old local copy of the marketplace does not list newer plugins.
+        mp_name="${plugin##*@}"
+        if grep -qxF "$mp_name" <<<"$known_mp_keys" &&
+            [[ "$refreshed" != *$'\n'"$mp_name"$'\n'* ]]; then
+            refreshed+="${mp_name}"$'\n'
+            log_info "Refreshing marketplace: $mp_name"
+            operation_run "Claude marketplace $mp_name" update fetch -- \
+                env CLAUDECODE='' claude plugin marketplace update "$mp_name" ||
+                failed=true
+        fi
         log_info "Installing plugin: $plugin"
         if operation_run "Claude plugin $plugin" install install -- \
             env CLAUDECODE='' claude plugin install "$plugin"; then

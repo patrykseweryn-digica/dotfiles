@@ -63,15 +63,6 @@
     "ai": {
       "claude": "ai@pydantic-skills"
     },
-    "app-6943b73823548191a9f9216c6790c453": {
-      "codex": "plugin_asdk_app_6943b73823548191a9f9216c6790c453"
-    },
-    "app-69ea4ed2cf7c8191b742ef3622479ddd": {
-      "codex": "plugin_asdk_app_69ea4ed2cf7c8191b742ef3622479ddd"
-    },
-    "audiogen": {
-      "codex": "plugin_connector_1p_3b7a8c828c708191999cd6312f9ca521"
-    },
     "chrome-devtools-mcp": {
       "claude": "chrome-devtools-mcp@claude-plugins-official"
     },
@@ -81,9 +72,6 @@
     "claude-md-management": {
       "claude": "claude-md-management@claude-plugins-official"
     },
-    "cloud-environment": {
-      "codex": "plugin_connector_1p_c5b7d5df5d7081918f2c4be5a633ed5d"
-    },
     "code-review": {
       "claude": "code-review@claude-plugins-official"
     },
@@ -91,8 +79,7 @@
       "claude": "code-simplifier@claude-plugins-official"
     },
     "context7": {
-      "claude": "context7@claude-plugins-official",
-      "codex": "plugin_asdk_app_69ef18c674308191a2f952431f91ea61"
+      "claude": "context7@claude-plugins-official"
     },
     "document-skills": {
       "claude": "document-skills@anthropic-agent-skills"
@@ -103,41 +90,17 @@
     "figma": {
       "claude": "figma@claude-plugins-official"
     },
-    "github": {
-      "codex": "plugin_connector_1p_1a69035c238881919c4190932b2df699"
-    },
-    "gmail": {
-      "codex": "plugin_connector_1p_95d39881713c8191931482a62d6edff9"
-    },
-    "google-calendar": {
-      "codex": "plugin_connector_1p_f8509de903288191b14a160c6c5d20b0"
-    },
-    "google-drive": {
-      "codex": "plugin_connector_1p_ab21a553bfbc81919ea8fd1858e3ffa7"
-    },
     "impeccable": {
       "claude": "impeccable@impeccable"
     },
     "last30days": {
       "claude": "last30days@last30days-skill"
     },
-    "mermaid-chart": {
-      "codex": "plugin_asdk_app_696609ce0304819185fafa6a660e0f1e"
-    },
     "obsidian": {
       "claude": "obsidian@obsidian-skills"
     },
-    "openai-templates": {
-      "codex": "plugin_connector_1p_2330815c823c8191941e5dc465bb899f"
-    },
-    "pages": {
-      "codex": "plugin_connector_1p_4a72ddeef4c481918f92d8e8df18fb2c"
-    },
     "plain-talk": {
       "claude": "plain-talk@p-severin-skills"
-    },
-    "plugin-management": {
-      "codex": "plugin_connector_1p_b3438d6beb9081918fba3625bc988128"
     },
     "pydantic-ai": {
       "claude": "pydantic-ai@claude-plugins-official"
@@ -150,9 +113,6 @@
     },
     "security-guidance": {
       "claude": "security-guidance@claude-plugins-official"
-    },
-    "sites": {
-      "codex": "plugin_connector_1p_689987207de08191979cf68eca2941c6"
     },
     "skill-creator": {
       "claude": "skill-creator@claude-plugins-official"
@@ -168,15 +128,6 @@
     },
     "ui-ux-pro-max": {
       "claude": "ui-ux-pro-max@ui-ux-pro-max-skill"
-    },
-    "video-tool": {
-      "codex": "plugin_connector_1p_d3fcf9f3f67c81918a46a9873c8145e2"
-    },
-    "visualize": {
-      "codex": "plugin_connector_1p_e27075fa9af48191968b90b68ab08ba3"
-    },
-    "work-pets": {
-      "codex": "plugin_connector_1p_bccf6c8660c08191ae4470d9ae4877fa"
     }
   }
 }

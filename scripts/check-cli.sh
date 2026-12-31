@@ -24,6 +24,7 @@ install_node() { :; }
 activate_node() { :; }
 install_developer_tools() { :; }
 install_tmux_plugins() { :; }
+sync_agent_config() { return "${AGENTS_EXIT:-0}"; }
 setup_dotfiles() {
     echo "Reached setup"
     if [ -n "${TEST_LINKS:-}" ]; then update_managed_links; fi
@@ -112,9 +113,25 @@ for runner in make just; do
     output="$("$runner" install)"
     [[ "$output" == *"Installation complete!"* ]]
     [[ "$output" == *"needs a screen"* && "$output" == *"requires dev/hooks/prek"* ]] || exit 1
+    if [ "$runner" = make ]; then
+        # The PyPI package named just is not the command runner.
+        mkdir -p "$scratch/wrong-just" "$scratch/right-just"
+        printf '#!/bin/sh\necho ModuleNotFoundError >&2\nexit 1\n' >"$scratch/wrong-just/just"
+        printf '#!/bin/sh\necho just 1.60.0\n' >"$scratch/right-just/just"
+        chmod +x "$scratch"/{wrong,right}-just/just
+        output="$(PATH="$scratch/wrong-just:$PATH" make install)"
+        [[ "$output" == *"uv tool install rust-just"* && "$output" == *"wrong-just/just is not"* ]] || exit 1
+        output="$(PATH="$scratch/right-just:$PATH" make install)"
+        [[ "$output" != *"rust-just"* ]] || exit 1
+    fi
     if output="$(TOOLS_EXIT=42 "$runner" install 2>&1)"; then exit 1; fi
     [[ "$output" == *"Reached setup"* && "$output" == *"failed: CLI tools"* ]] || exit 1
     [[ "$output" == *"Installation incomplete"* && "$output" != *"Installation complete!"* ]] || exit 1
+    # An external agent provider must not stop the steps after it.
+    printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository,agents/config\n' >"$DOTFILES_ENV_FILE"
+    if output="$(AGENTS_EXIT=44 "$runner" install 2>&1)"; then exit 1; fi
+    [[ "$output" == *"failed: agent config"* && "$output" == *"ok: tmux plugins"* ]] || exit 1
+    printf 'EMAIL=test@example.org\nDOTFILES_SELECTION=dev/hooks/repository\n' >"$DOTFILES_ENV_FILE"
     if output="$(JQ_EXIT=43 "$runner" install 2>&1)"; then exit 1; fi
     [[ "$output" == *"failed: jq"* && "$output" != *"Running optional step"* ]] || exit 1
     [[ "$output" != *"Reached setup"* && "$output" != *"Installation complete!"* ]] || exit 1
@@ -234,7 +251,19 @@ case "$1" in
         else
             printf 'UPDATE\ttools\tupdate\tMissing tool\n'
         fi ;;
-    skills | all) printf 'PASS\t%s\tnone\tReady\n' "$1" ;;
+    all)
+        if [ ! -e "$HOME/local-skill" ]; then
+            printf 'PASS\tall\tnone\tReady\n'
+            exit
+        fi
+        printf 'FAIL\tskills\tupdate\tStale links\n'
+        printf 'EXPORT\tskills\texport\tLocal skill mine\n'
+        if grep -qx 'agents push-mcp' "$HOME/calls"; then
+            printf 'PASS\tmcp\tnone\tReady\n'
+        else
+            printf 'UPDATE\tmcp\tupdate\tMissing server\n'
+        fi ;;
+    skills) printf 'PASS\t%s\tnone\tReady\n' "$1" ;;
     *) exit 1 ;;
 esac
 EOF
@@ -258,7 +287,20 @@ EOF
             sync_args=(tools)
             upgrade_args=(skills)
         fi
-        # A local addition must stop both operations even after a successful pull.
+        # A local skill holds back the skills only. The rest still applies.
+        touch "$HOME/local-skill"
+        for action in sync upgrade; do
+            : >"$HOME/calls"
+            if output="$("$runner" "$action" 2>&1)"; then exit 1; fi
+            [[ "$output" == *"[BLOCKED] skills: Local skill mine"* && "$output" == *"$runner export"* ]] || exit 1
+            [[ "$output" == *"[RESULT] EXPORT"* && "$output" != *"[PROBLEM]"* ]] || exit 1
+            grep -qx 'agents push-mcp' "$HOME/calls"
+            if grep -E 'push-skills|skills-update' "$HOME/calls"; then exit 1; fi
+        done
+        rm "$HOME/local-skill"
+        touch "$versions/1.9.0"
+        : >"$HOME/calls"
+        # Settings share files with MCP and hooks, so nothing here may run.
         scope=settings
         [ "$runner" != make ] || scope=ARGS=settings
         for action in sync upgrade; do

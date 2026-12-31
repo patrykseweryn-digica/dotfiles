@@ -155,6 +155,14 @@ write_expected_skill_names() {
     jq -r '.skills | keys[]' "$SKILL_LOCK_REPO" | sort -u >"$1"
 }
 
+# sync-claude.sh, replaced by the shared skill lock, linked skills to clones in
+# this cache. Such a link is stale even when its target still exists.
+# Without the cache the link dangles, so skip the readlink process.
+is_legacy_skill_link() {
+    local cache="${HOME}/.cache/claude-skill-repos"
+    [ -d "$cache" ] && [ -L "$1" ] && [[ "$(readlink "$1")" == "$cache"/* ]]
+}
+
 write_live_skill_names() {
     local root="$1"
     local target_file="$2"
@@ -165,6 +173,7 @@ write_live_skill_names() {
 
     for skill_path in "$root"/*; do
         is_rex_stub "$skill_path" && continue
+        is_legacy_skill_link "$skill_path" && continue
         if { [ -L "$skill_path" ] && [ -e "$skill_path" ]; } ||
             { [ -d "$skill_path" ] && [ -f "${skill_path}/SKILL.md" ]; } ||
             { [ -f "$skill_path" ] && [[ "$skill_path" == *.skill ]]; }; then
@@ -182,12 +191,14 @@ selected_skill_paths() {
     fi
 }
 
-# Print dangling and looping links in a skill root. The test builtin needs no
-# process per link; find errors stay on stderr and do not count as stale links.
+# Print dangling, looping and legacy links in a skill root. The test builtin needs
+# no process per link; find errors stay on stderr and do not count as stale links.
 list_stale_skill_links() {
     local link
     while IFS= read -r link; do
-        [ -e "$link" ] || printf '%s\n' "$link"
+        if [ ! -e "$link" ] || is_legacy_skill_link "$link"; then
+            printf '%s\n' "$link"
+        fi
     done < <(find -H "$1" -mindepth 1 -maxdepth 1 -type l) | selected_skill_paths
 }
 
@@ -829,6 +840,11 @@ cmd_install_skills() {
         EXPORT:skills:export)
             [ -z "$failure" ] || echo "[ERROR] $failure" >&2
             echo "[BLOCKED] $message" >&2
+            if [ ! -f "$SKILL_LOCK_LIVE" ] && [ ! -e "$APPLIED_SKILL_LOCK" ]; then
+                # Export needs the lock, and only a finished install writes it.
+                echo "Move these skills out of $CLAUDE_SKILLS_DIR and $AGENT_SKILLS_DIR, then run: ${DOTFILES_RUNNER:-just} install" >&2
+                return 1
+            fi
             echo "Run: ${DOTFILES_RUNNER:-just} export to save portable skills before reinstalling." >&2
             if [ -n "$failure" ]; then
                 echo "If the skill lock is missing or invalid, restore $SKILL_LOCK_LIVE before exporting." >&2

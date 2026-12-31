@@ -315,17 +315,8 @@ sync_agent_config() {
 
 # Setup and link configuration files
 setup_dotfiles() {
-    local has_agent_sync=false
-
     echo "[INFO] Setting up dotfile configurations..."
     paths_load || return 1
-    if path_active agents/config || path_active agents/skills ||
-        path_active agents/plugins || path_active agents/mcp; then
-        has_agent_sync=true
-    else
-        echo "[SKIP] agent config (agents): not selected"
-    fi
-
     # Fail on dispatch conflicts before changing unrelated configuration.
     if path_active agents/firstmate; then
         setup_firstmate || return $?
@@ -366,10 +357,6 @@ setup_dotfiles() {
         chmod +x "$script"
         deploy_symlink_target "$script" "${BIN_DIR}/$(basename "$script")"
     done
-
-    if [ "$has_agent_sync" = true ]; then
-        sync_agent_config || return 1
-    fi
 
     echo "[INFO] Using environment variables defined in $ENV_FILE"
 
@@ -514,6 +501,13 @@ main() {
         print_step_summary
         return "$LAST_RUN_STEP_STATUS"
     fi
+    # Agent providers are external. Their failures must not stop the local setup.
+    if path_active agents/config || path_active agents/skills ||
+        path_active agents/plugins || path_active agents/mcp; then
+        run_optional_step "agent config" sync_agent_config
+    else
+        echo "[SKIP] agent config (agents): not selected"
+    fi
     run_path_step shell/tmux/plugins optional "tmux plugins" install_tmux_plugins
 
     if ! path_active dev/hooks/repository; then
@@ -533,6 +527,17 @@ main() {
         echo "[INFO] Please restart your shell or run: source ~/.zshrc"
     else
         echo "[INFO] Please restart your shell or run: exec zsh -l"
+    fi
+    suggest_just
+}
+
+# Make installs no just. PyPI also has an unrelated package named just.
+suggest_just() {
+    [ "${DOTFILES_RUNNER:-just}" = make ] && path_active cli/utils/just || return 0
+    [[ "$(just --version 2>/dev/null)" != "just "[0-9]* ]] || return 0
+    echo "[INFO] To use just instead of make, run: uv tool install rust-just"
+    if command -v just >/dev/null 2>&1; then
+        echo "[WARN] $(command -v just) is not the just command runner. If uv installed it, first run: uv tool uninstall just"
     fi
 }
 

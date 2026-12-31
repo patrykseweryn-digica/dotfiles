@@ -218,11 +218,20 @@ queue_export() {
 
 plan_settings_export() {
     local root="$1" candidate="$1/codex.toml" label target runtime live
-    codex_toml import "$candidate" || return 1
-    validate_settings_candidate "Codex settings" "$candidate" || return 1
-    queue_export "$CODEX_SETTINGS_TEMPLATE" "$candidate" "Codex settings" || return 1
+    # Before the first install a machine has no settings to export.
+    if [ -f "$CODEX_CONFIG" ]; then
+        codex_toml import "$candidate" || return 1
+        validate_settings_candidate "Codex settings" "$candidate" || return 1
+        queue_export "$CODEX_SETTINGS_TEMPLATE" "$candidate" "Codex settings" || return 1
+    else
+        echo "[SKIP] Codex settings: $CODEX_CONFIG does not exist"
+    fi
 
     while IFS='|' read -r label target candidate runtime live; do
+        if [ ! -f "$live" ]; then
+            echo "[SKIP] ${label}: $live does not exist"
+            continue
+        fi
         build_json_settings_candidate "$runtime" "$live" "$target" "$candidate" || return 1
         validate_settings_candidate "$label" "$candidate" || return 1
         if ! jq -e --slurpfile candidate "$candidate" '. == $candidate[0]' "$target" >/dev/null; then

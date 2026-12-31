@@ -53,7 +53,7 @@ PREVIEWS = {
     "sync": "Pull the whole repo, then apply the selection without upgrading versions.",
     "upgrade": "Pull the whole repo, then check upstream and upgrade selected items.",
     "install": "Install selected items and configure links, SSH and hooks.",
-    "components": "Type a name to find a component, or browse the selection.",
+    "components": "Type a name to find a component, or browse by group.",
     "test": "Run pre-commit checks. This may install test dependencies.",
     "architecture": "Rewrite docs/architecture.svg and docs/architecture.json.",
     "git": "List changed files. No commit or stash.",
@@ -78,6 +78,7 @@ class Choice:
     operation: Operation | None = None
     page: str = ""
     keyword: str = ""
+    group: str = ""
 
 
 def summary(report: Report | None) -> str:
@@ -137,7 +138,9 @@ def changes(report: Report | None) -> list[str]:
 
 class Components:
     def __init__(self, report):
-        self.items = [
+        self.rows = []
+        self.leaves = {}
+        self.actions = [
             Choice(
                 "Review install groups",
                 "List the selection and skipped items.",
@@ -150,7 +153,7 @@ class Components:
             ),
         ]
         if report is None:
-            self.items.append(Choice("Cannot load components", CHECK_HINT))
+            self.actions.append(Choice("Cannot load components", CHECK_HINT))
             return
         self.tree = load_tree(Path(__file__).resolve().parents[1])
         self.selection = parse_selection(self.tree, report.selection, "local selection")
@@ -174,14 +177,43 @@ class Components:
                 )
             if isinstance(row.state, DependencyUnmet):
                 note += f": requires {row.state.dependency}"
-            self.items.append(
+            self.leaves[node.path] = Choice(
+                f"[{mark}] {node.path}",
+                note,
+                op,
+                keyword=f"{node.path} {node.label}".casefold(),
+            )
+
+    def search(self, query):
+        return [c for c in self.leaves.values() if query.casefold() in c.keyword]
+
+    def browse(self, group):
+        """List one level of the tree, without components that cannot change."""
+        optional = [r for r in self.rows if not r.node.branch and not r.required]
+        level = []
+        for row in self.rows:
+            path = row.node.path
+            if path.rpartition("/")[0] != group:
+                continue
+            inside = [r for r in optional if f"{r.node.path}/".startswith(f"{path}/")]
+            if inside:
+                level.append((row.node, inside))
+        width = max((len(node.path) for node, _ in level if node.branch), default=0)
+        items = [] if group else list(self.actions)
+        for node, inside in level:
+            if not node.branch:
+                items.append(self.leaves[node.path])
+                continue
+            on = sum(isinstance(r.state, Selected) for r in inside)
+            items.append(
                 Choice(
-                    f"[{mark}] {node.path}",
-                    note,
-                    op,
-                    keyword=f"{node.path} {node.label}".casefold(),
+                    f"{node.path:<{width}}   {on} of {len(inside)} on",
+                    node.label,
+                    page="components",
+                    group=node.path,
                 )
             )
+        return items
 
     def preview(self, op):
         after = change_selection(
@@ -228,7 +260,7 @@ def git_changes():
 class Menu:
     def __init__(self, workflow):
         self.workflow = workflow
-        self.page = ""
+        self.page = self.group = ""
         self.index = self.scope_index = 0
         self.history = []
         self.query = self.result = ""
@@ -236,15 +268,15 @@ class Menu:
         self.help = False
         self.components = None
 
-    def open(self, page):
-        self.history.append((self.page, self.index, self.scope_index))
-        self.page, self.index, self.scope_index = page, 0, 0
+    def open(self, page, group=""):
+        self.history.append((self.page, self.group, self.index, self.scope_index))
+        self.page, self.group, self.index, self.scope_index = page, group, 0, 0
 
     def back(self):
         if self.query:
             self.query, self.index = "", 0
         elif self.history:
-            self.page, self.index, self.scope_index = self.history.pop()
+            self.page, self.group, self.index, self.scope_index = self.history.pop()
         else:
             return False
         return True
@@ -260,10 +292,11 @@ class Menu:
         if self.page == "components":
             if self.components is None:
                 self.components = Components(self.snapshot(screen))
-            matches = [
-                c for c in self.components.items if self.query.casefold() in c.keyword
-            ]
-            return f"Find: {self.query or 'type a name'}  ({len(matches)})", matches, ""
+            if self.query:
+                matches = self.components.search(self.query)
+                return f"Find: {self.query}  ({len(matches)})", matches, ""
+            title = f"{self.group}   ·   " if self.group else ""
+            return f"{title}Find: type a name", self.components.browse(self.group), ""
         if not self.page:
             return home(self.snapshot(screen))
         actions = GROUPS[self.page]
@@ -339,7 +372,7 @@ class Menu:
             if choice.page == "git":
                 self.result = "\n".join(git_changes())
             elif choice.page:
-                self.open(choice.page)
+                self.open(choice.page, choice.group)
             elif choice.operation:
                 return choice.operation
         elif key == 18 or (key == ord("r") and self.page not in ("", "components")):

@@ -227,6 +227,33 @@ PYTHON
     plan="$(bash "$sync" --quiet state-plan)"
     [[ "$plan" == PASS* && "$plan" != *"Jev:"* ]]
 )
+# A machine with an old copy of a marketplace refreshes it once, then installs.
+(
+    export HOME="$scratch/old-market" PATH="$scratch/old-market/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/old-market.json"
+    mkdir -p "$HOME/bin" "$HOME/.claude/plugins"
+    printf 'DOTFILES_SELECTION=agents/harness/claude-code,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    echo '{"marketplaces":{"store":{"source":"github","repo":"test/store"}},
+        "plugins":{"one":{"claude":"one@store"},"two":{"claude":"two@store"}}}' >"$PLUGIN_MANIFEST"
+    echo '{"store":{"source":{"source":"github","repo":"test/store"}}}' \
+        >"$HOME/.claude/plugins/known_marketplaces.json"
+    cat >"$HOME/bin/claude" <<'STUB'
+#!/bin/bash
+echo "$*" >>"$HOME/calls"
+case "$*" in
+"plugin marketplace update store") touch "$HOME/fresh" ;;
+"plugin install "*) [ -e "$HOME/fresh" ] ;;
+*) exit 1 ;;
+esac
+STUB
+    chmod +x "$HOME/bin/claude"
+    bash "$DOTFILES_DIR/sync-agents.sh" push-plugins >"$scratch/out" 2>&1 || {
+        cat "$scratch/out" >&2
+        exit 1
+    }
+    [ "$(grep -c 'marketplace update' "$HOME/calls")" = 1 ]
+    [ "$(grep -c 'plugin install' "$HOME/calls")" = 2 ]
+)
 # Disabling one server must survive a rewrite for a different server.
 for runner in just make; do
     (
@@ -254,40 +281,110 @@ for runner in just make; do
         bash sync-agents.sh state-plan | grep '^PASS[[:space:]]mcp[[:space:]]'
     )
 done
-# Setup must fetch a Codex account plugin that this machine has not cached yet.
+# An old, logged-out machine: every external provider fails at first. Install
+# still applies the local config, and a repeated install changes nothing.
 (
-    export HOME="$scratch/remote" PATH="$scratch/remote/bin:$PATH"
-    export PLUGIN_MANIFEST="$scratch/plugins.json"
-    mkdir -p "$HOME/bin" "$HOME/.codex/.tmp/marketplaces"
-    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/plugins\n' >"$DOTFILES_ENV_FILE"
-    printf '{"marketplaces":{},"plugins":{"github":{"codex":"plugin_test"}}}\n' >"$PLUGIN_MANIFEST"
+    export HOME="$scratch/old-machine" PATH="$scratch/old-machine/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/old-plugins.json" DOTFILES_RUNNER=just
+    export SKILL_LOCK_REPO="$scratch/old-skills.json" SKILLS_CLI="$HOME/bin/skills"
+    export GITHUB_TOKEN=test
+    mkdir -p "$HOME/bin" "$HOME/state/market"
+    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/harness/claude-code,agents/config,agents/skills,agents/plugins,agents/mcp/exa\n' >"$DOTFILES_ENV_FILE"
+    echo '{"skills":{"managed":{"source":"test/repo"}}}' >"$SKILL_LOCK_REPO"
+    echo '{"marketplaces":{},"plugins":{"one":{"claude":"one@store"}},
+        "codexMarketplaces":{},"codexPlugins":["two@market"]}' >"$PLUGIN_MANIFEST"
+    cat >"$HOME/bin/skills" <<'STUB'
+#!/bin/bash
+[ -e "$REAL_HOME/online" ] || { echo "HTTP 403" >&2; exit 1; }
+mkdir -p "$HOME/.agents/skills/managed"
+touch "$HOME/.agents/skills/managed/SKILL.md"
+cp "$SKILL_LOCK_REPO" "$HOME/.agents/.skill-lock.json"
+STUB
+    cat >"$HOME/bin/claude" <<'STUB'
+#!/bin/bash
+[ "$*" = "plugin install one@store" ] && [ -e "$HOME/online" ] || exit 1
+mkdir -p "$HOME/.claude/plugins"
+echo '{"plugins":{"one@store":[{"scope":"user"}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+STUB
     cat >"$HOME/bin/codex" <<'STUB'
 #!/bin/bash
 case "$*" in
-"plugin list --marketplace openai-curated-remote --available --json")
-    echo '{"installed":[{"pluginId":"github@openai-curated-remote","source":{"id":"plugin_test"}}]}' ;;
-"plugin list --json --disable remote_plugin") echo '{"installed":[]}' ;;
+"plugin list --json --disable remote_plugin")
+    [ -e "$HOME/state/two" ] || { echo '{"installed":[]}'; exit; }
+    echo '{"installed":[{"pluginId":"two@market","installed":true,"enabled":true,"marketplaceSource":{"sourceType":"git"}}]}' ;;
 "plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
-"plugin add github@openai-curated-remote")
-    [ ! -e "$HOME/offline" ] || exit 1
-    cache="$HOME/.codex/plugins/cache/openai-curated-remote/github"
-    mkdir -p "$cache"
-    echo '{"remote_plugin_id":"plugin_test"}' >"$cache/.codex-remote-plugin-install.json" ;;
-*) echo "Unexpected call: codex $*" >&2; exit 1 ;;
+"plugin add two@market")
+    [ -e "$HOME/online" ] || { echo "authentication required" >&2; exit 1; }
+    mkdir -p "$HOME/.codex/.tmp/marketplaces"
+    touch "$HOME/state/two" ;;
+*) exit 1 ;;
 esac
 STUB
-    chmod +x "$HOME/bin/codex"
-    touch "$HOME/offline"
-    if bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1; then
-        echo "Install ignored a Codex plugin that it could not fetch" >&2
-        exit 1
-    fi
-    grep -Fq 'github (plugin_test)' "$scratch/out"
-    rm "$HOME/offline"
-    bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
+    chmod +x "$HOME"/bin/*
+    export REAL_HOME="$HOME"
+    if bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1; then exit 1; fi
+    grep -q 'Agent config incomplete: Claude plugins, Codex plugins, skills' "$scratch/out" || {
         cat "$scratch/out" >&2
         exit 1
     }
+    [ -s "$HOME/.claude/settings.json" ] && [ -L "$HOME/.claude/CLAUDE.md" ]
+    grep -q '^\[mcp_servers\.exa\]' "$HOME/.codex/config.toml"
+    jq -e '.mcpServers.exa' "$HOME/.claude.json" >/dev/null
+
+    snapshot() {
+        (cd "$HOME" && find .agents .claude .codex .claude.json -type f -exec cksum {} + | LC_ALL=C sort)
+    }
+    touch "$HOME/online"
+    # Claude Code writes this choice itself. No run may report or undo it.
+    settings="$HOME/.claude/settings.json"
+    jq -S '.modelSettings = {"new-model":{"effortLevel":"low"}}' "$settings" >"$settings.new"
+    mv "$settings.new" "$settings"
+    DOTFILES_SCOPE=settings bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan >"$scratch/out"
+    grep -q '^PASS.settings:claude' "$scratch/out"
+    for run in first second; do
+        bash "$DOTFILES_DIR/sync-agents.sh" install >"$scratch/out" 2>&1 || {
+            cat "$scratch/out" >&2
+            exit 1
+        }
+        snapshot >"$scratch/$run"
+    done
+    cmp "$scratch/first" "$scratch/second"
+    jq -e '.modelSettings["new-model"].effortLevel == "low"' "$settings" >/dev/null
+)
+# OpenAI adds plugins to the ChatGPT account without asking. A logged-out Codex,
+# a new account plugin and an old selection must not stop or change anything.
+(
+    export HOME="$scratch/account" PATH="$scratch/account/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/plugins.json"
+    cache="$HOME/.codex/plugins/cache/openai-curated-remote/audiogen"
+    mkdir -p "$HOME/bin" "$HOME/.codex/.tmp/marketplaces" "$cache"
+    echo '{"remote_plugin_id":"plugin_test"}' >"$cache/.codex-remote-plugin-install.json"
+    touch "$HOME/.codex/config.toml"
+    printf 'DOTFILES_SELECTION=agents/harness/codex,agents/plugins,-agents/plugins/openai-curated/audiogen\n' >"$DOTFILES_ENV_FILE"
+    printf '{"marketplaces":{},"plugins":{}}\n' >"$PLUGIN_MANIFEST"
+    cat >"$HOME/bin/codex" <<'STUB'
+#!/bin/bash
+case "$*" in
+"plugin list --json --disable remote_plugin") echo '{"installed":[]}' ;;
+"plugin marketplace list --json") echo '{"marketplaces":[]}' ;;
+*) echo "chatgpt authentication required: codex $*" >&2; exit 1 ;;
+esac
+STUB
+    chmod +x "$HOME/bin/codex"
+    sync="$DOTFILES_DIR/sync-agents.sh"
+    bash "$sync" install >"$scratch/out" 2>&1 || {
+        cat "$scratch/out" >&2
+        exit 1
+    }
+    DOTFILES_SCOPE=plugins bash "$sync" --quiet state-plan >"$scratch/out"
+    grep -q '^PASS.plugins' "$scratch/out"
+    if grep -q audiogen "$scratch/out"; then exit 1; fi
+    bash "$sync" plugins-export >/dev/null
+    jq -e '.plugins == {} and (.codexPlugins // []) == []' "$PLUGIN_MANIFEST" >/dev/null
+    # A checkout that still lists one gets a reason, not a silent install.
+    echo '{"marketplaces":{},"plugins":{"audiogen":{"codex":"plugin_test"}}}' >"$PLUGIN_MANIFEST"
+    if bash "$sync" install >"$scratch/out" 2>&1; then exit 1; fi
+    grep -q 'Codex account plugin' "$scratch/out"
 )
 # Use the real installer with one offline source and a disposable HOME.
 (
@@ -369,6 +466,19 @@ STUB
     export GIT_ANSWER=""
     DOTFILES_UPDATE_MODE=sync plan_skills >"$scratch/out"
     grep -q '^UPDATE.skills.*hidden' "$scratch/out"
+)
+# A plugin that the repository does not declare warns. It never blocks sync.
+(
+    export HOME="$scratch/unknown" PATH="$scratch/unknown/bin:$PATH"
+    export PLUGIN_MANIFEST="$scratch/unknown.json"
+    mkdir -p "$HOME/bin" "$HOME/.claude/plugins"
+    printf 'DOTFILES_SELECTION=agents/harness/claude-code,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    echo '{"marketplaces":{},"plugins":{}}' >"$PLUGIN_MANIFEST"
+    echo '{"plugins":{"surprise@store":[{"scope":"user"}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+    DOTFILES_SCOPE=plugins bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan >"$scratch/out"
+    grep -q '^PASS.plugins.none' "$scratch/out"
+    grep -q '^WARN.plugins.none.*surprise' "$scratch/out"
+    if grep -q '^EXPORT' "$scratch/out"; then exit 1; fi
 )
 # Both runners must keep help usable in pipes.
 menu="$(DOTFILES_RUNNER='just' bash "$DOTFILES_DIR/scripts/menu.sh")"

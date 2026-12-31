@@ -112,7 +112,9 @@ render_claude_settings() {
         .extraKnownMarketplaces = ($m[0].marketplaces // {} | to_entries |
             map({(.key): {"source": .value}}) | add // {}) |
         .enabledPlugins += ($live[0].enabledPlugins | preserved($off[0].claudePlugins // [])) |
-        .extraKnownMarketplaces += ($live[0].extraKnownMarketplaces | preserved($off[0].marketplaces // []))
+        .extraKnownMarketplaces += ($live[0].extraKnownMarketplaces | preserved($off[0].marketplaces // [])) |
+        # Claude Code saves the effort chosen for each model here, on its own.
+        if $live[0].modelSettings then .modelSettings = $live[0].modelSettings else . end
     ' "$CLAUDE_TEMPLATE_FILE" >"$target_file"
 }
 

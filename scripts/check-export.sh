@@ -53,7 +53,7 @@ cd "$sandbox"
     }
     validate_mcp_candidate() { :; }
     build_plugin_candidate() {
-        echo '{"plugins":{"one":{"claude":"one@store"},"two":{"codex":"plugin_two"}},"marketplaces":{"store":{"repo":"test/store"}}}' >"$1"
+        echo '{"plugins":{"one":{"claude":"one@store"},"two":{"claude":"two@store"}},"marketplaces":{"store":{"repo":"test/store"}}}' >"$1"
     }
     build_skill_export_candidate() { echo '{"skills":{"other":{}}}' >"$1"; }
     preflight_skill_candidate() { exit 1; } # Unmarked skills must not trigger a fetch.
@@ -83,6 +83,15 @@ cd "$sandbox"
     jq -e '.plugins == {one:{claude:"one@store"}}' plugins.json >/dev/null
     mark=two cmd_export tools <<<y >log
     jq -e '[.tools[].name] == ["two"]' tools.json >/dev/null
+    # Before the first install no live settings exist. Skip them, change nothing.
+    (
+        codex_toml() { exit 1; }
+        CODEX_CONFIG=none CLAUDE_SETTINGS_FILE=none PI_SETTINGS_FILE=none
+        cat pi.json claude.json codex.toml >before
+        cmd_export settings >log
+        [ "$(grep -c '^\[SKIP\] .* settings: none does not exist$' log)" = 3 ]
+        cat pi.json claude.json codex.toml | cmp - before
+    )
     # Exercise selection across categories without requiring a terminal in CI.
     root="$sandbox/staging"
     command mkdir "$root"
@@ -111,8 +120,6 @@ cd "$sandbox"
     echo '{"marketplaces":{},"plugins":{}}' >plugins.json
     if mark=absent undo=store cmd_export plugins <<<y >log 2>&1; then exit 1; fi
     grep -q 'needs store' log
-    if mark=absent undo='two.codex' cmd_export plugins <<<y >log 2>&1; then exit 1; fi
-    grep -q 'Codex account' log
     echo 'Selective export passed'
 )
 

@@ -421,40 +421,45 @@ render_changes_summary() {
     done <<<"$rows"
 }
 
-print_blocked_plan_report() {
-    local is_fail="$1" run_cmd="$2"
-    shift 2
-    local elapsed dur row b_cat b_msg log_disp
-    operation_ui_clear
-    elapsed="$(operation_elapsed_seconds "$DOTFILES_RUN_START_EPOCH")"
-    dur="$(operation_format_duration "$elapsed")"
+print_blocked_rows() {
+    local color="$1" row b_cat b_msg
+    shift
     for row in "$@"; do
         IFS=$'\t' read -r b_cat b_msg <<<"$row"
         operation_log_note "blocked ${b_cat}: ${b_msg}"
-        if [ "$is_fail" = true ]; then
-            operation_wrap_print "[BLOCKED] " "${OP_RED}[BLOCKED]${OP_RESET} " \
-                "${b_cat}: ${b_msg}" "  "
-        else
-            operation_wrap_print "[BLOCKED] " "${OP_YELLOW}[BLOCKED]${OP_RESET} " \
-                "${b_cat}: ${b_msg}" "  "
-        fi
+        operation_wrap_print "[BLOCKED] " "${color}[BLOCKED]${OP_RESET} " \
+            "${b_cat}: ${b_msg}" "  "
     done
-    if [ "$is_fail" = true ]; then
-        operation_wrap_print "Fix " "Fix " \
-            "the reported local state, then run: ${run_cmd} status" "  "
-        log_disp="$(operation_display_log_path "$DOTFILES_OPERATION_LOG")"
-        operation_wrap_print "[LOG] " "${OP_DIM}[LOG]${OP_RESET} " "$log_disp" "  "
-        operation_log_note "result FAIL (blocked, elapsed ${dur})"
-        operation_wrap_print "[RESULT] FAIL " \
-            "${OP_BOLD}${OP_RED}[RESULT] FAIL${OP_RESET} " "(${dur})"
-        return 1
-    fi
+}
+
+print_blocked_plan_report() {
+    local run_cmd="$1" dur log_disp
+    shift
+    operation_ui_clear
+    dur="$(operation_format_duration "$(operation_elapsed_seconds "$DOTFILES_RUN_START_EPOCH")")"
+    print_blocked_rows "$OP_RED" "$@"
+    operation_wrap_print "Fix " "Fix " \
+        "the reported local state, then run: ${run_cmd} status" "  "
+    log_disp="$(operation_display_log_path "$DOTFILES_OPERATION_LOG")"
+    operation_wrap_print "[LOG] " "${OP_DIM}[LOG]${OP_RESET} " "$log_disp" "  "
+    operation_log_note "result FAIL (blocked, elapsed ${dur})"
+    operation_wrap_print "[RESULT] FAIL " \
+        "${OP_BOLD}${OP_RED}[RESULT] FAIL${OP_RESET} " "(${dur})"
+}
+
+# Everything else is applied. Only the categories with local additions wait.
+print_export_report() {
+    local run_cmd="$1" mode="$2" dur
+    shift 2
+    operation_ui_clear
+    dur="$(operation_format_duration "$(operation_elapsed_seconds "$DOTFILES_RUN_START_EPOCH")")"
+    [ ! -s "$DOTFILES_OPERATION_CHANGES" ] || render_changes_summary
+    print_blocked_rows "$OP_YELLOW" "$@"
     operation_wrap_print "Run: " "Run: " \
-        "${run_cmd} export to keep the additions, or remove them; then run: ${run_cmd} sync" "  "
-    operation_log_note "result EXPORT (blocked, elapsed ${dur})"
+        "${run_cmd} export to keep the additions, or remove them; then run: ${run_cmd} ${mode}" "  "
+    operation_log_note "result EXPORT (elapsed ${dur})"
     operation_wrap_print "[RESULT] EXPORT " \
-        "${OP_BOLD}${OP_YELLOW}[RESULT] EXPORT${OP_RESET} " "(${dur})"
-    return 1
+        "${OP_BOLD}${OP_YELLOW}[RESULT] EXPORT${OP_RESET} " "- the rest is applied (${dur})"
 }
 
 print_final_report() {

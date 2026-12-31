@@ -66,9 +66,9 @@ def _skill_author(entry: Mapping[str, str]) -> str:
 
 
 def _plugin_marketplace(entry: Mapping[str, str]) -> str:
-    if "claude" in entry:
-        return entry["claude"].rpartition("@")[2]
-    return "openai-curated"
+    if "claude" not in entry:
+        raise _invalid_json(_PLUGINS)
+    return entry["claude"].rpartition("@")[2]
 
 
 def _derived_elements(

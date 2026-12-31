@@ -144,6 +144,8 @@ without `just` or sudo.
 
 Use ↑/↓ to preview a task and ←/→ to change its scope where shown. Type a
 component name on the first screen to search. Press `?` for the direct command.
+**Choose components** lists groups; Enter opens one and Esc goes back. Groups
+hide required components, which only search shows.
 
 Enter runs the highlighted action. The menu adds no confirmation. Commands
 keep their own prompts, including the export diff review. The menu refreshes
@@ -389,7 +391,11 @@ pinned versions without rewriting the inventory.
   reconciliation. Keep each runtime's plugins explicit in
   `.agents/plugin-manifest.json`; Codex uses native
   `.codex-plugin/plugin.json` plugins rather than converted Claude packages.
-- **Claude Code**: managed under `config/claude/`.
+- **Codex account plugins**: OpenAI adds and removes plugins in your ChatGPT
+  account. They follow the account, not the machine, so status, sync and
+  export ignore them. Review them in Codex with `/plugins`.
+- **Claude Code**: managed under `config/claude/`. The effort chosen for each
+  model (`modelSettings`) stays local.
 - **Codex**: `config/codex/settings.toml` owns portable settings. Project
   trust, notices, and hook hashes stay local. Declare new portable keys in the
   template before exporting live values.
@@ -511,8 +517,15 @@ inventories, and install groups. Both reflect the current checkout, not
 
 ## Troubleshooting
 
-- **`EXPORT` stops `sync` or `upgrade`** -> Run `just export` to save portable
-  additions, or revert the local change and rerun.
+- **`sync` or `upgrade` ends with `EXPORT`** -> It left the named categories
+  unchanged and applied the rest. Run `just export` to save the additions, or
+  revert them, and rerun.
+- **`[WARN] plugins: Not in the repository`** -> Something other than this
+  repository installed them. Uninstall them, or keep them with
+  `just export plugins`. They never stop `sync`.
+- **`BLOCKED` stops the first `install`** -> Move the listed skills out of
+  `~/.claude/skills` and `~/.agents/skills`, then rerun. Export works only
+  after an install has finished.
 - **Network step fails or times out** -> Check
   `${XDG_STATE_HOME:-~/.local/state}/dotfiles/sync.log` (replaced on each
   run). Independent phases continue; dependent phases print `NOT RUN`.
