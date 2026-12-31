@@ -92,7 +92,11 @@ report skipped elements with `<path>` and their reason.
   other shared step. Status reports each skipped runtime in
   one row, such as `[SKIP] mcp: Codex MCP (agents/harness/codex): not
   selected`: `mcp` for every harness, `skills` for Claude and Pi, and
-  `plugins` for Codex and Claude.
+  `plugins` for Codex and Claude. When a harness without a marketplace
+  (`cursor-cli` or `kimi-code`) and `agents/plugins/p-severin-skills/plain-talk`
+  are active, `sync-agents.sh` also maintains the shared upstream cache at
+  `~/.agents/plugins/plain-talk` (`plain-talk-sync` / `plain-talk-check`)
+  and skips it without network access when none of those harnesses is active.
 - Git links default to selected. See [Git links per machine](../../../../README.md#git-links-per-machine)
   for per-file exclusions and `DOTFILES_GIT_VARIANT`.
 - `work/identity`: employer Git identity (`~/.config/git/config-work` rendered

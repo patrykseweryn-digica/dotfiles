@@ -249,11 +249,12 @@ cmd_plugin_provider_preflight() {
     log_info "Plugin provider ownership preflight passed"
 }
 
-# Plugin commands act on Codex and Claude when their harness is active.
+# Plugin commands act on Codex, Claude and the shared plain-talk cache.
 cmd_plugins_check() {
     local failed=false
     ! runtime_active codex || cmd_codex_marketplace_plugins_check || failed=true
     ! runtime_active claude || cmd_claude_plugins_export --check || failed=true
+    cmd_plain_talk_check || failed=true
     [ "$failed" = false ]
 }
 
@@ -267,6 +268,7 @@ cmd_plugins_update() {
     local failed=false
     ! runtime_active codex || cmd_codex_plugins_update || failed=true
     ! runtime_active claude || cmd_claude_plugins_update || failed=true
+    cmd_plain_talk_sync --refresh || failed=true
     [ "$failed" = false ]
 }
 
@@ -335,6 +337,7 @@ cmd_push_plugins() {
     local failed=false
     ! runtime_active codex || cmd_codex_marketplace_plugins_push || failed=true
     ! runtime_active claude || cmd_claude_plugins_push || failed=true
+    cmd_plain_talk_sync || failed=true
     [ "$failed" = false ]
 }
 

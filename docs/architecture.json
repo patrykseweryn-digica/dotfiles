@@ -359,6 +359,10 @@
     },
     {
       "from": "sync-agents.sh",
+      "to": "scripts/agents/plain-talk.sh"
+    },
+    {
+      "from": "sync-agents.sh",
       "to": "scripts/agents/plugins-claude.sh"
     },
     {

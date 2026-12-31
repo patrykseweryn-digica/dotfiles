@@ -467,6 +467,80 @@ STUB
     DOTFILES_UPDATE_MODE=sync plan_skills >"$scratch/out"
     grep -q '^UPDATE.skills.*hidden' "$scratch/out"
 )
+# Shared plain-talk cache fetches upstream into ~/.agents/plugins/plain-talk,
+# keeps the previous copy on failure, and skips when no non-marketplace harness is active.
+(
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+    export HOME="$scratch/plain-talk-home"
+    export DOTFILES_ENV_FILE="$scratch/plain-talk.env"
+    export DOTFILES_SCOPE=plugins
+    upstream="$scratch/plain-talk-upstream"
+    mkdir -p "$HOME" "$upstream/plugins/plain-talk/rules" \
+        "$upstream/plugins/plain-talk/cursor-rules" \
+        "$upstream/plugins/plain-talk/scripts"
+    printf '{"name":"plain-talk"}\n' >"$upstream/plugins/plain-talk/plugin.json"
+    printf '{"plain-talk-reminder":{}}\n' >"$upstream/plugins/plain-talk/hooks.json"
+    printf '# Plain talk v1\n' >"$upstream/plugins/plain-talk/rules/AGENTS.md"
+    printf '%s\n' '---' 'alwaysApply: true' '---' 'v1' \
+        >"$upstream/plugins/plain-talk/cursor-rules/plain-talk.mdc"
+    printf '#!/usr/bin/env python3\n' >"$upstream/plugins/plain-talk/scripts/agy_reminder.py"
+    printf 'Be brief.\n' >"$upstream/plugins/plain-talk/scripts/reminder.txt"
+    git -C "$upstream" init -q
+    git -C "$upstream" config user.email test@example.org
+    git -C "$upstream" config user.name Test
+    git -C "$upstream" config core.hooksPath /dev/null
+    git -C "$upstream" add .
+    git -C "$upstream" commit -q -m "v1"
+
+    # E4: no non-marketplace harness active -> SKIP without network access.
+    printf 'DOTFILES_SELECTION=agents/harness/claude-code,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    PLAIN_TALK_SOURCE_URL="file://$scratch/nonexistent-upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet plain-talk-sync
+    [ ! -e "$HOME/.agents/plugins/plain-talk" ]
+    plan="$(bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^SKIP	plugins	none	plain-talk shared cache:' <<<"$plan"
+
+    # E1: clean HOME without ~/apps/personal/skills populates required files.
+    printf 'DOTFILES_SELECTION=agents/harness/cursor-cli,agents/plugins\n' >"$DOTFILES_ENV_FILE"
+    plan="$(bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^UPDATE	plugins	update	Shared plain-talk cache is missing$' <<<"$plan"
+    PLAIN_TALK_SOURCE_URL="$upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet plain-talk-sync
+    cache="$HOME/.agents/plugins/plain-talk"
+    for rel in plugin.json hooks.json rules/AGENTS.md cursor-rules/plain-talk.mdc \
+        scripts/agy_reminder.py scripts/reminder.txt; do
+        [ -s "$cache/$rel" ]
+    done
+    plan="$(bash "$DOTFILES_DIR/sync-agents.sh" --quiet state-plan)"
+    grep -q '^PASS	plugins	none	Shared plain-talk cache matches repository intent$' <<<"$plan"
+
+    # E3a: failed upstream fetch preserves existing cache.
+    if PLAIN_TALK_SOURCE_URL="file://$scratch/missing-repo" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet plain-talk-sync --refresh 2>/dev/null; then
+        echo "plain-talk-sync succeeded on unreachable upstream" >&2
+        exit 1
+    fi
+    grep -Fxq '# Plain talk v1' "$cache/rules/AGENTS.md"
+
+    # E3b: incomplete upstream (missing rules/AGENTS.md) fails and preserves cache.
+    git -C "$upstream" rm -q plugins/plain-talk/rules/AGENTS.md
+    git -C "$upstream" commit -q -m "drop rules"
+    if PLAIN_TALK_SOURCE_URL="$upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet plain-talk-sync --refresh 2>/dev/null; then
+        echo "plain-talk-sync accepted incomplete upstream" >&2
+        exit 1
+    fi
+    grep -Fxq '# Plain talk v1' "$cache/rules/AGENTS.md"
+
+    # Refresh succeeds once upstream is valid again.
+    mkdir -p "$upstream/plugins/plain-talk/rules"
+    printf '# Plain talk v2\n' >"$upstream/plugins/plain-talk/rules/AGENTS.md"
+    git -C "$upstream" add plugins/plain-talk/rules/AGENTS.md
+    git -C "$upstream" commit -q -m "v2"
+    PLAIN_TALK_SOURCE_URL="$upstream" \
+        bash "$DOTFILES_DIR/sync-agents.sh" --quiet plain-talk-sync --refresh
+    grep -Fxq '# Plain talk v2' "$cache/rules/AGENTS.md"
+)
 # A plugin that the repository does not declare warns. It never blocks sync.
 (
     export HOME="$scratch/unknown" PATH="$scratch/unknown/bin:$PATH"

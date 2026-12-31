@@ -29,6 +29,7 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     PI_DOCS_DIR="${PI_SKILLS_DIR%/*}/docs"
     PI_MCP_CONFIG="${PI_MCP_CONFIG:-${PI_AGENT_DIR}/mcp.json}"
     PLUGIN_MANIFEST="${PLUGIN_MANIFEST:-${DOTFILES_DIR}/.agents/plugin-manifest.json}"
+    PLAIN_TALK_CACHE_DIR="${PLAIN_TALK_CACHE_DIR:-${HOME}/.agents/plugins/plain-talk}"
     CLAUDE_MANIFEST="${CLAUDE_MANIFEST:-${PLUGIN_MANIFEST}}"
     CODEX_PLUGIN_MANIFEST="${CODEX_PLUGIN_MANIFEST:-${PLUGIN_MANIFEST}}"
     CLAUDE_TEMPLATE_FILE="${CLAUDE_TEMPLATE_FILE:-${DOTFILES_DIR}/config/claude/settings.json}"
@@ -109,6 +110,8 @@ source "${DOTFILES_DIR}/scripts/agents/plugins.sh"
 source "${DOTFILES_DIR}/scripts/agents/plugins-codex.sh"
 # shellcheck source=scripts/agents/plugins-claude.sh
 source "${DOTFILES_DIR}/scripts/agents/plugins-claude.sh"
+# shellcheck source=scripts/agents/plain-talk.sh
+source "${DOTFILES_DIR}/scripts/agents/plain-talk.sh"
 # shellcheck source=scripts/agents/mcp.sh
 source "${DOTFILES_DIR}/scripts/agents/mcp.sh"
 # shellcheck source=scripts/agents/pi.sh
@@ -247,6 +250,7 @@ cmd_state_plan() {
             if runtime_active codex || runtime_active claude; then
                 cmd_plugins_plan || return 1
             fi
+            cmd_plain_talk_plan || return 1
             skipped_runtime_rows plugins plugins codex claude
             skipped_agent_elements plugin plugins
         else
@@ -309,6 +313,7 @@ cmd_install() {
             cmd_codex_marketplace_plugins_push && cmd_codex_marketplace_plugins_check ||
                 failed+=("Codex plugins")
         fi
+        cmd_plain_talk_sync || return 1
     fi
 
     if [ "${#failed[@]}" -gt 0 ]; then
@@ -339,7 +344,8 @@ done
 case "${1:-}" in
 state-plan | settings-install | install | push-mcp | mcp-check | \
     push-skills | skills-check | skills-update | push-plugins | \
-    plugins-check | plugins-update | codex-install | codex-check | \
+    plugins-check | plugins-update | plain-talk-sync | plain-talk-check | \
+    codex-install | codex-check | \
     codex-plugins-check | pi-install | pi-check | claude-install | \
     claude-prune | claude-settings-check)
     # Ask Git before writing skills. Sync plans ask again only after a refusal,
@@ -436,6 +442,13 @@ plugins-export)
 plugins-update)
     cmd_plugins_update
     ;;
+plain-talk-sync)
+    shift
+    cmd_plain_talk_sync "$@"
+    ;;
+plain-talk-check)
+    cmd_plain_talk_check
+    ;;
 export)
     shift
     cmd_export "$@"
@@ -490,6 +503,8 @@ claude-settings-check)
     echo "  plugins-check    Check Codex and Claude against shared plugin manifest"
     echo "  plugins-export   Export Codex and Claude into shared plugin manifest"
     echo "  plugins-update   Update Codex marketplaces and installed Claude plugins"
+    echo "  plain-talk-sync  Populate or refresh shared plain-talk cache from upstream"
+    echo "  plain-talk-check Validate shared plain-talk cache offline"
     echo "  export [settings|mcp|skills|plugins|tools]  Select portable changes to save"
     echo "  codex-install    Link AGENTS.md and generate Codex config"
     echo "  codex-check      Exit 1 if Codex config is out of sync"
